@@ -271,7 +271,6 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
                       dynamic_done, result) -> list:
     """Name what a competent analyst would still want."""
     missing: list[MissingItem] = []
-    keys = {_get(item, "key", "") for item in evidence_items}
     values_blob = " ".join(str(_get(item, "value", "")) for item in evidence_items).lower()
 
     # 1. Expected categories that were never reached.

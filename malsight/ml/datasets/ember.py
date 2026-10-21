@@ -43,7 +43,7 @@ from typing import Iterator
 
 from malsight.core.logging_conf import get_logger
 from malsight.features.schema import FEATURE_NAMES
-from malsight.tools.api_intel import classify_imports, lookup, match_combinations
+from malsight.tools.api_intel import classify_imports, match_combinations
 
 log = get_logger("malsight.ml.ember")
 

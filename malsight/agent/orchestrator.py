@@ -42,7 +42,7 @@ from malsight.features.engineering import FeatureInput, build_features
 from malsight.features.schema import SCHEMA_VERSION
 from malsight.intel import correlation as correlation_module
 from malsight.intel import ioc as ioc_module
-from malsight.ingest.magic import FileIdentification, identify
+from malsight.ingest.magic import identify
 from malsight.ml import explain as explain_module
 from malsight.ml.classifier import get_classifier
 from malsight.router import analysis_router

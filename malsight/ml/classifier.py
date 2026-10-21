@@ -30,7 +30,7 @@ from pathlib import Path
 
 from malsight.config import settings
 from malsight.core.logging_conf import get_logger
-from malsight.features.schema import FEATURE_NAMES, SCHEMA_VERSION, SPEC_BY_NAME
+from malsight.features.schema import FEATURE_NAMES, SCHEMA_VERSION
 from malsight.ml.synthetic import archetype_catalog, generate_corpus
 
 log = get_logger("malsight.ml")

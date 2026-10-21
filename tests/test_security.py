@@ -6,7 +6,6 @@ is not tested is a control that quietly stops working.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest

@@ -20,7 +20,6 @@ import datetime as dt
 import hashlib
 import html
 import json
-from pathlib import Path
 
 from malsight.config import settings
 from malsight.core.logging_conf import get_logger
@@ -141,7 +140,7 @@ footer{{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);
             ts=e(payload["meta"]["generated_at"][:19].replace("T", " ") + " UTC")))
 
     # ---- verdict ------------------------------------------------------
-    add('<p><span class="verdict">{v}</span></p>'.format(e_=None, v=e(verdict["verdict"])))
+    add('<p><span class="verdict">{v}</span></p>'.format(v=e(verdict["verdict"])))
     add('<div class="grid">')
     for label, value in (
         ("Threat score", "{0:.0f} / 100".format(verdict["threat_score"])),

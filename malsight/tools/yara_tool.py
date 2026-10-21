@@ -16,7 +16,6 @@ it says so explicitly rather than quietly skipping them.
 """
 from __future__ import annotations
 
-import json
 import re
 import time
 from pathlib import Path
