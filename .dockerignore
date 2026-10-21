@@ -1,0 +1,11 @@
+# Keep the build context small and free of sample material and keys.
+.python312/
+data/
+samples/
+.env
+.git/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.bin.vir
+.defang.key

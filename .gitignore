@@ -1,0 +1,41 @@
+# ---------------------------------------------------------------------------
+# MalSight :: never commit sample material, keys, or analysis output.
+# ---------------------------------------------------------------------------
+
+# SC-1 / SC-3 :: quarantined malware and the key that unseals it
+data/
+!data/.gitkeep
+*.bin.vir
+.defang.key
+
+# Live sample drop zone
+samples/*
+!samples/README.md
+
+# Secrets
+.env
+*.pem
+*.key
+
+# Local embedded interpreter (machine-specific, ~100 MB)
+.python312/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

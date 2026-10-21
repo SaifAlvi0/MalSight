@@ -1,0 +1,345 @@
+# MalSight
+
+**Agentic Malware Analysis Architecture**
+
+A Windows PE analysis platform built around an orchestrator agent that decides
+what to investigate next, records why it decided it, and says plainly what it
+could not see.
+
+---
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+python tests/make_fixtures.py     # generate inert test samples
+python main.py                    # dashboard on http://127.0.0.1:8000
+```
+
+That is the whole setup. No database server, no native analysis tools, no API
+keys. Every component has a working implementation out of the box.
+
+```bash
+python main.py analyze samples/*.exe --report html   # command line
+python main.py status                                # what this host can see
+python main.py datasets                              # training corpora
+python -m pytest tests/ -q                           # 119 tests
+docker compose up --build                            # with PostgreSQL
+```
+
+---
+
+## What it does
+
+Upload a PE file. MalSight seals it, identifies it, runs a static analysis
+pipeline, decides whether it has enough evidence, escalates if not, classifies
+it, explains the classification, maps it to ATT&CK, extracts indicators,
+writes a narrative, and produces a report.
+
+```
+                        ┌──────────────────────────────────────┐
+  upload ──► seal ──►   │  ORCHESTRATOR AGENT                  │
+   (SC-1)   (vault)     │                                      │
+                        │   route ──► collect ──► assess ──┐   │
+                        │               ▲                  │   │
+                        │               │   insufficient   │   │
+                        │               └──────────────────┘   │
+                        │                         │ sufficient │
+                        └─────────────────────────┼────────────┘
+                                                  ▼
+              classify ──► explain ──► correlate ──► narrate ──► report
+```
+
+The loop is the point. A packed binary with an unreachable payload pulls in
+more tools and escalates to behavioural analysis; a clean signed library stops
+after the baseline. Both paths are recorded step by step.
+
+---
+
+## The fifteen components
+
+| # | Component | Where it lives |
+|---|-----------|----------------|
+| 1 | Sample input | `malsight/ingest/pipeline.py`, `malsight/web/app.py` |
+| 2 | Pre-processing | `malsight/ingest/magic.py`, `malsight/core/hashing.py` |
+| 3 | Analysis router | `malsight/router/analysis_router.py` |
+| 4 | **Orchestrator agent** | `malsight/agent/orchestrator.py` |
+| 5 | Static analysis tool layer | `malsight/tools/` |
+| 6 | Evidence store | `malsight/db/models.py`, `repository.py` |
+| 7 | Feature engineering | `malsight/features/` |
+| 8 | ML classification | `malsight/ml/classifier.py` |
+| 9 | Explainability | `malsight/ml/explain.py` |
+| 10 | Evidence assessment | `malsight/assessment/evaluator.py` |
+| 11 | Behavioural projection (no sandbox) | `malsight/dynamic/sandbox.py` |
+| 12 | Correlation & intelligence | `malsight/intel/` |
+| 13 | AI investigation layer | `malsight/ai/investigator.py` |
+| 14 | SOC reporting engine | `malsight/reporting/` |
+| 15 | Web dashboard | `malsight/web/` |
+
+---
+
+## Native tools are optional, and MalSight tells you which ran
+
+Every tool in Component 5 has two implementations: the real one, and an
+internal parser that reaches the same *kind* of conclusion from the sample
+bytes. The fallbacks are not stubs — they parse real structure:
+
+| Tool | Native | Fallback does |
+|------|--------|---------------|
+| Detect It Easy | `diec -j` | Signature DB over byte markers, section names, entry-point prologues, Rich header |
+| LIEF | `lief` | Bounds-checked PE parser that never raises on hostile input |
+| pefile | `pefile` | Header self-consistency validation + real PE checksum recomputation |
+| YARA | `yara-python` | Evaluates the same rule declarations the `.yar` file is generated from |
+| FLOSS | `floss --json` | Stack-string reconstruction, inverted single-byte XOR search |
+| capa | `capa -j` | Capability rules over imports, strings and structure, mapped to ATT&CK + MBC |
+| Ghidra | `analyzeHeadless` | Opcode-level control-flow scan: functions, call graph, indirect-call ratio |
+| TLSH/ssdeep | native libs | Pure-Python spamsum (format-compatible) + locality-sensitive digest |
+
+Every finding carries its `implementation` into the database, the UI and the
+report. You are never left guessing whether a claim came from Ghidra or from a
+byte-pattern estimate. `python main.py status` shows the whole picture.
+
+---
+
+## Security controls
+
+**SC-1 — Defang staging.** Samples are never written to disk in executable
+form. Bytes are sealed into a `MSVIR\x01` container (AES-256-GCM, XOR-0x55
+fallback) with the plaintext SHA-256 embedded, written atomically as
+`MS-YYYY-XXXXX.bin.vir` with 0600 permissions. The `MZ` magic does not survive.
+The only code path that puts live bytes on disk is `vault.materialize()` — a
+private temp directory, non-executable suffix, overwritten and unlinked in a
+`finally`.
+
+**SC-2 — Hardened tool execution.** `shell=False` always; binaries must be on
+an allowlist and resolve to a real file; every argv element is character-class
+validated; the child gets a scrubbed environment (the defang key and API keys
+never reach it); hard wall-clock timeouts; bounded output capture. A test
+asserts the control across the whole package.
+
+**SC-3 — Storage.** All sample material lives under `data/`, which is never
+mounted by the web server. `resolve_within()` blocks `..`, absolute and
+symlinked escapes; `assert_not_web_readable()` fails closed if anything targets
+the static root. Reports are served by database id, never by client path.
+
+> MalSight ships **without authentication**. It is designed for an analyst
+> workstation or an already-authenticated SOC network. A half-built login
+> screen would imply protection it does not provide. Put it behind your SSO
+> proxy; it reads `X-Forwarded-User` for attribution.
+
+---
+
+## Things this project is honest about
+
+A malware analysis tool that overstates itself is worse than one that does
+less. Four claims MalSight deliberately does not make:
+
+**The default classifier is not trained on real malware.** It bootstraps from a
+synthetic corpus of documented archetypes. It learns the relationships those
+archetypes encode — useful for triage, ideal for demonstrating explainability —
+but its accuracy figure describes the generator, not the threat landscape.
+Every classification is tagged `bootstrap`, and the UI and report say so.
+
+Training on real data is wired up — see **Training on EMBER** below. The
+trainer also refuses to let a suspiciously perfect score pass quietly: any run
+reporting accuracy ≥ 0.995 or Brier ≤ 0.005 is flagged as trivially separable
+(leakage, duplicates across the split, or a synthetic corpus) rather than
+reported as a detection rate.
+
+**MalSight has no sandbox. It does not execute samples.** Component 11 ships a
+*projection* backend: it forecasts the telemetry the static findings imply and
+renders it in Sysmon/Procmon/FakeNet shapes. The forecast is grounded — a
+registry write appears only if the static layer found both registry APIs and a
+concrete key path — but it describes what the code is **equipped to do**, never
+what it did. The `vmware` and `cape` backends are documented integration points
+that **refuse to run**.
+
+Projected events therefore carry **zero evidential weight** and map no ATT&CK
+technique. That is arithmetic, not caution: a projection restates a static
+finding that was already scored, so counting it scores the same fact twice.
+During development that bug alone pushed `notepad.exe` from "benign" to
+"suspicious".
+
+The honest consequence: against a packed or obfuscated sample, where static
+analysis sees an unpacking stub and little else, MalSight has no second
+opinion to offer. It is a static-first triage platform with agentic
+orchestration — not a sandbox. See [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md)
+for the CAPEv2 integration design.
+
+**Packing means negative findings prove nothing.** When a sample is packed,
+static analysis describes the unpacking stub. Capabilities that were *not*
+found cannot be ruled out, and the report says so every time.
+
+**Live detonation is an integration point, not an implementation.** The VMware
+and Cuckoo backends document their call sequence and then refuse. Executing
+malware needs a physically isolated analysis network this project does not
+provision, and a half-configured detonation path is more dangerous than none.
+
+### A worked example of why the tuning matters
+
+Early in development the pipeline scored a stock Windows `notepad.exe` at
+**78.6/100, "malicious"** — three YARA hits, twenty "domains", sixteen ATT&CK
+techniques. Every one was a false positive with a specific cause:
+
+- `WINSPOOL.DRV` and `Microsoft.Notepad` matched a domain regex → the TLD check
+  became an allow-list, and CamelCase labels are rejected.
+- `6.0.0.0` matched an IPv4 regex → version-shaped quads are filtered.
+- A YARA rule fired on `ShellExecute` + `CreateProcess` → removed; those are in
+  every GUI app.
+- Anti-debug rules fired on `IsDebuggerPresent` → it is MSVC CRT boilerplate.
+- 98 "stack strings" came from the `push imm32` opcode matching the letter `h`
+  inside ordinary `.rdata` literals → the scan is restricted to executable
+  sections, requires chained pushes, and discards anything that already exists
+  as a plain literal.
+- Import *categories* were scored as supporting evidence → programs were being
+  scored for being programs. Categories are now context; only API *chains* and
+  individually high-signal APIs carry weight.
+
+Same binary now: **18.9/100, "benign"**. The fixtures land at 72–80.
+`tests/test_pipeline.py` pins both ends so the regression cannot come back.
+
+---
+
+## Training on EMBER
+
+[EMBER](https://github.com/elastic/ember) publishes ~1.1M labelled PE samples
+as **pre-extracted features** — no binaries, so no malware handling, no
+isolated machine, no legal exposure.
+
+```bash
+python main.py datasets                                      # what's available
+python main.py train --dataset ember --data-path ./ember2018 --limit 200000
+```
+
+Then set `MALSIGHT_ML_TRAINED_SCHEMA=v1-ember` so the corpus-trained model is
+used in preference to the bootstrap one.
+
+### The feature-subset problem, and why it isn't zero-filled
+
+Of the 89 features in the v1 schema, EMBER can supply **51** — structural,
+header, import, export and string-derived. It cannot supply the other **38**,
+because YARA matches, capa capabilities, Ghidra control-flow metrics, DIE
+packer detections and corpus similarity all come from *running tools over the
+binary*, and EMBER has no binaries.
+
+Zero-filling them would be the easy mistake. A model trained that way sees
+those columns as permanently zero, learns nothing from them, and is then handed
+non-zero values at inference — out-of-distribution input on features it never
+learned. Quietly wrong, and hard to notice.
+
+So an EMBER-trained model is trained on an **explicit named subset**, records
+which subset in its bundle, and the classifier projects the live 89-feature
+vector onto exactly those columns at predict time. `tests/test_datasets.py`
+pins the mapping, because a misalignment produces confident nonsense rather
+than an error.
+
+The cost is real and belongs in any write-up: an EMBER-trained model cannot see
+YARA or capa evidence. Those signals still reach the verdict — they carry
+weight in the Component 10 assessment and the Component 12 correlation — just
+not through the classifier.
+
+### Trying it without the download
+
+```bash
+python tests/make_ember_fixture.py data/ember_fixture --count 4000
+python main.py train --dataset ember --data-path data/ember_fixture
+```
+
+That generates a small file in EMBER's exact JSON Lines schema so the adapter,
+the mapping and the training path can be exercised in seconds. It is a **format
+fixture, not a substitute for the dataset** — a model trained on it has learned
+the generator, exactly as the bootstrap corpus does.
+
+---
+
+## Test fixtures
+
+`python tests/make_fixtures.py` writes five synthetic PE files to `samples/`.
+They are **inert**: structurally valid PEs whose entry point is a single `ret`,
+with no payload and no logic. The malicious appearance is entirely in metadata
+and marker strings — which is exactly what a static analyser reads.
+
+| Fixture | Verdict | Score |
+|---------|---------|-------|
+| `benign_tool.exe` | benign | 6 |
+| `packed_dropper.exe` | suspicious | 60 |
+| `injector_sim.exe` | malicious | 72 |
+| `ransomware_sim.exe` | malicious | 74 |
+| `stealer_sim.exe` | malicious | 79 |
+| *(real)* `notepad.exe` | benign | 19 |
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env`. Everything is optional; defaults run standalone.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `MALSIGHT_DATABASE_URL` | SQLite | `postgresql+psycopg://…` for Postgres |
+| `MALSIGHT_DEFANG_METHOD` | `aes` | or `xor` |
+| `MALSIGHT_DEFANG_AES_KEY` | auto | **Back this up** — losing it makes the vault unreadable |
+| `MALSIGHT_ALLOW_EXTERNAL_TOOLS` | `1` | `0` = pure-fallback, no subprocesses at all |
+| `MALSIGHT_DYNAMIC_BACKEND` | `projection` | never executes; `vmware` / `cape` refuse to run |
+| `MALSIGHT_ML_TRAINED_SCHEMA` | `v1` | `v1-ember` to use a corpus-trained model |
+| `MALSIGHT_AGENT_SUFFICIENCY` | `0.72` | When the agent stops collecting |
+| `MALSIGHT_AI_BACKEND` | `local` | `anthropic` for LLM narrative |
+
+Custom YARA rules: drop `.yar` files into `rules/yara/`. They are compiled
+alongside the built-ins when `yara-python` is installed. (The fallback matcher
+understands MalSight's own declarations, not arbitrary YARA syntax, and says so
+rather than skipping them silently.)
+
+---
+
+## API
+
+Everything the UI does is available as JSON.
+
+```
+GET  /api/health              GET  /api/stats
+GET  /api/samples             GET  /api/sample/{sample_id}
+GET  /api/run/{run_id}        GET  /api/run/{run_id}/status
+GET  /api/tools               GET  /api/schema         GET /api/audit
+POST /upload                  (Accept: application/json)
+POST /model/retrain
+```
+
+Interactive docs at `/api/docs`.
+
+---
+
+## Project layout
+
+```
+malsight/
+  config.py          settings, one source of truth
+  core/              security (SC-1/SC-3), exec guard (SC-2), hashing, ids, logging
+  ingest/            magic-byte identification, validation, sealing
+  router/            pipeline selection
+  agent/             orchestrator loop + thread-pool runner
+  tools/             the eight static tools, PE parser, API intel, YARA rules
+  features/          v1 schema + vectoriser
+  ml/                synthetic corpus, classifier, explainer
+  assessment/        sufficiency and gap analysis
+  dynamic/           simulated / VMware / Cuckoo backends
+  intel/             ATT&CK catalogue, IOC extraction, correlation
+  ai/                narrative synthesis
+  reporting/         payload builder + JSON/HTML/PDF renderers
+  web/               FastAPI app + Jinja templates
+tests/               119 tests + the fixture generators
+```
+
+---
+
+## Requirements
+
+Python 3.11+. All dependencies are pure-Python or ship prebuilt wheels.
+Optional extras — `xgboost`, `shap`, `python-tlsh`, `ssdeep`, `flare-capa`,
+`flare-floss` — are listed commented-out in `requirements.txt`; MalSight
+detects and uses them automatically if present.
+
+---
+
+MalSight is analysis assistance. It does not replace analyst judgement, and
+every report says so.

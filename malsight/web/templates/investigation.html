@@ -1,0 +1,625 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge, severity_badge, impl_badge %}
+{% block title %}{{ sample.sample_id }} &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+{% set running = run.status in ('queued','running') %}
+
+<!-- ============ header ============ -->
+<div class="card mb-5 overflow-hidden">
+  <div class="flex flex-wrap items-start justify-between gap-4 p-5">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="font-mono text-lg font-bold text-brand-400">{{ sample.sample_id }}</h1>
+        {% if running %}
+          <span class="inline-flex items-center gap-1.5 rounded-md bg-brand-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-300 ring-1 ring-inset ring-brand-500/30">
+            <span class="relative flex h-1.5 w-1.5">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-400"></span>
+              <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-brand-400"></span>
+            </span>{{ run.status }}
+          </span>
+        {% elif run.status == 'failed' %}
+          <span class="rounded-md bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-red-300 ring-1 ring-inset ring-red-500/30">failed</span>
+        {% else %}{{ verdict_badge(run.verdict, 'lg') }}{{ severity_badge(run.severity) }}{% endif %}
+        {% if run.malware_family %}
+          <span class="rounded-md bg-ink-700 px-2 py-0.5 text-[11px] text-slate-300">{{ run.malware_family }}</span>
+        {% endif %}
+      </div>
+      <p class="mt-1.5 truncate text-sm text-slate-300">{{ sample.safe_filename }}</p>
+      <p class="mt-0.5 font-mono text-[11px] text-slate-600">{{ sample.sha256 }}</p>
+    </div>
+
+    {% if not running and run.status != 'failed' %}
+    {%- set band = 'red' if run.threat_score >= 70 else ('amber' if run.threat_score >= 45 else 'emerald') -%}
+    <div class="shrink-0 text-right">
+      <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Threat score</div>
+      <div class="mt-1 flex items-baseline justify-end gap-1">
+        <span class="text-[52px] font-bold leading-none tabular-nums text-{{ band }}-400 figure-glow">
+          {{ '%.0f'|format(run.threat_score) }}</span>
+        <span class="text-base font-semibold text-slate-600">/100</span>
+      </div>
+      <!-- the score as a bar, so it reads without doing arithmetic -->
+      <div class="mt-2.5 h-1.5 w-40 overflow-hidden rounded-full bg-white/[0.06]">
+        <div class="h-full rounded-full bg-gradient-to-r
+                    {% if band == 'red' %}from-orange-500 to-red-500
+                    {% elif band == 'amber' %}from-amber-400 to-orange-500
+                    {% else %}from-cyan-400 to-emerald-400{% endif %}
+                    shadow-[0_0_14px_-2px_currentColor]"
+             style="width: {{ run.threat_score|round(0) }}%"></div>
+      </div>
+      <div class="mt-2 text-[11px] text-slate-500">{{ '%.0f'|format(run.confidence * 100) }}% confidence</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if run.error %}
+  <div class="border-t border-red-900/40 bg-red-950/30 px-5 py-3">
+    <div class="text-xs font-semibold text-red-300">Analysis failed</div>
+    <pre class="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-red-200/80">{{ run.error }}</pre>
+  </div>
+  {% endif %}
+
+  <!-- action bar -->
+  <div class="flex flex-wrap items-center gap-2 border-t border-ink-700 bg-ink-850/60 px-5 py-3">
+    <form action="/run/{{ run.run_id }}/report" method="post" class="flex items-center gap-1.5">
+      <select name="fmt" class="rounded-lg border border-ink-600 bg-ink-800 px-2.5 py-1.5 text-xs text-slate-300 focus:border-brand-500 focus:outline-none">
+        {% for f in formats %}<option value="{{ f }}">{{ f|upper }}</option>{% endfor %}
+      </select>
+      <button class="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-500">Export report</button>
+    </form>
+
+    <a href="/run/{{ run.run_id }}/preview" target="_blank" rel="noopener"
+       class="rounded-lg bg-ink-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-ink-600">Preview report</a>
+    <a href="/api/run/{{ run.run_id }}" target="_blank" rel="noopener"
+       class="rounded-lg bg-ink-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-ink-600">JSON</a>
+
+    <form action="/run/{{ run.run_id }}/reanalyze" method="post">
+      <button class="rounded-lg bg-ink-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-ink-600">Re-analyse</button>
+    </form>
+
+    {% if not dynamic %}
+    <details class="relative">
+      <summary class="rounded-lg bg-ink-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-ink-600">Dynamic analysis…</summary>
+      <form action="/run/{{ run.run_id }}/dynamic" method="post"
+            class="absolute z-20 mt-2 w-80 rounded-xl border border-ink-600 bg-ink-850 p-4 shadow-2xl">
+        <p class="text-xs leading-relaxed text-slate-400">
+          The active backend is <strong class="text-slate-200">{{ run.config_snapshot.get('dynamic_backend', 'simulated') }}</strong>.
+          A simulated run never executes the sample. A real backend will not detonate
+          without the approval note below.
+        </p>
+        <input name="approve" placeholder="Approval note (e.g. ticket ref)"
+               class="mt-3 w-full rounded-lg border border-ink-600 bg-ink-800 px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-600 focus:border-brand-500 focus:outline-none">
+        <button class="mt-3 w-full rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500">
+          Request dynamic analysis
+        </button>
+      </form>
+    </details>
+    {% endif %}
+
+    <div class="ml-auto flex items-center gap-1.5">
+      <span class="text-[11px] text-slate-500">Analyst label:</span>
+      {% set tags = sample.tags or [] %}
+      {% for value, label, cls in [
+        ('confirmed-malicious','Malicious','bg-red-600 hover:bg-red-500'),
+        ('confirmed-benign','Benign','bg-emerald-600 hover:bg-emerald-500'),
+        ('clear','Clear','bg-ink-700 hover:bg-ink-600')] %}
+      <form action="/sample/{{ sample.sample_id }}/label" method="post">
+        <input type="hidden" name="label" value="{{ value }}">
+        <button class="rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white {{ cls }}
+          {% if value in tags %}ring-2 ring-white/40{% endif %}">{{ label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% if running %}
+<div class="card mb-5 p-5" id="progress">
+  <div class="flex items-center gap-3">
+    <svg class="h-5 w-5 animate-spin text-brand-500" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity=".25"/>
+      <path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <div class="text-sm font-medium">The orchestrator agent is investigating</div>
+      <div class="text-xs text-slate-500" id="progressPhase">{{ job.phase if job else 'queued' }}</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ============ tabs ============ -->
+<div class="mb-5 flex flex-wrap gap-1 border-b border-white/[0.07]">
+  {% set tabs = [
+    ('narrative', 'Narrative', run.insights|length),
+    ('evidence', 'Evidence', run.evidence|length),
+    ('attack', 'ATT&CK', run.attack_mappings|length),
+    ('iocs', 'IOCs', actionable_iocs|length),
+    ('ml', 'Classification', shap|length),
+    ('behaviour', 'Projection', dynamic.events|length if dynamic else 0),
+    ('timeline', 'Agent timeline', run.steps|length),
+    ('tooling', 'Tooling', run.tool_executions|length)] %}
+  {% for key, label, count in tabs %}
+  <button data-tab="{{ key }}"
+          class="tabbtn -mb-px border-b-2 px-4 py-2.5 text-[13px] font-medium transition
+                 {% if loop.first %}border-brand-500 text-white{% else %}border-transparent text-slate-400 hover:text-slate-100{% endif %}">
+    {{ label }}
+    {% if count %}<span class="ml-1.5 rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 ring-1 ring-inset ring-white/5">{{ count }}</span>{% endif %}
+  </button>
+  {% endfor %}
+</div>
+
+<!-- ---------- narrative ---------- -->
+<section data-panel="narrative" class="space-y-3">
+  {% for insight in run.insights %}
+  <div class="card p-5 {% if insight.kind == 'verification' %}border-l-4 border-l-amber-500{% elif insight.kind == 'recommendation' %}border-l-4 border-l-brand-500{% endif %}">
+    <div class="flex items-start justify-between gap-3">
+      <h3 class="text-sm font-semibold">{{ insight.title }}</h3>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <span class="rounded bg-ink-700 px-1.5 py-0.5 text-[10px] text-slate-400">{{ insight.kind }}</span>
+        <span class="rounded bg-ink-700 px-1.5 py-0.5 text-[10px] text-slate-500">{{ insight.backend }}</span>
+      </div>
+    </div>
+    <div class="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-300">{{ insight.body }}</div>
+    {% if insight.grounded_in %}
+      <div class="mt-3 text-[10px] text-slate-600">
+        Grounded in {{ insight.grounded_in|length }} evidence record(s)
+      </div>
+    {% endif %}
+  </div>
+  {% else %}
+    <div class="card p-10 text-center text-sm text-slate-500">No narrative yet.</div>
+  {% endfor %}
+</section>
+
+<!-- ---------- evidence ---------- -->
+<section data-panel="evidence" class="hidden space-y-5">
+  {% if assessment %}
+  <div class="card p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="text-sm font-semibold">Evidence assessment</h3>
+      <span class="text-xs text-slate-500">
+        sufficiency <strong class="font-mono text-slate-300">{{ '%.3f'|format(assessment.sufficiency_score) }}</strong>
+        &middot; {{ assessment.recommendation }}
+      </span>
+    </div>
+    <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {% for label, count, weight, colour in [
+        ('Supporting', assessment.supporting_count, assessment.supporting_weight, 'text-red-400'),
+        ('Contradictory', assessment.contradictory_count, assessment.contradictory_weight, 'text-emerald-400'),
+        ('Context', assessment.neutral_count, None, 'text-slate-400'),
+        ('Gaps', assessment.missing_evidence|length, None, 'text-amber-400')] %}
+      <div class="rounded-lg bg-ink-800 p-3">
+        <div class="text-[10px] uppercase tracking-wide text-slate-500">{{ label }}</div>
+        <div class="mt-0.5 text-xl font-bold {{ colour }}">{{ count }}</div>
+        {% if weight is not none %}<div class="text-[10px] text-slate-600">weight {{ '%.1f'|format(weight) }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="mt-3 text-xs leading-relaxed text-slate-400">{{ assessment.rationale }}</p>
+
+    {% if assessment.missing_evidence %}
+    <div class="mt-4">
+      <h4 class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Missing evidence</h4>
+      <div class="space-y-2">
+        {% for gap in assessment.missing_evidence %}
+        <div class="rounded-lg border border-amber-900/40 bg-amber-950/20 p-3">
+          <div class="text-xs font-medium text-amber-200">
+            {{ gap.description }}{% if gap.blocking %} <span class="ml-1 rounded bg-amber-600 px-1 text-[9px] text-white">BLOCKING</span>{% endif %}
+          </div>
+          <div class="mt-1 text-[11px] leading-relaxed text-slate-400">{{ gap.why_it_matters }}</div>
+          <div class="mt-1 text-[11px] text-slate-500">&rarr; {{ gap.suggested_action }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% for title, rows, accent in [
+      ('Supporting evidence', supporting, 'border-l-red-500'),
+      ('Contradictory evidence', contradictory, 'border-l-emerald-500'),
+      ('Context', context_evidence, 'border-l-slate-600')] %}
+    {% if rows %}
+    <div class="card overflow-hidden">
+      <div class="border-b border-ink-700 px-5 py-3">
+        <h3 class="text-sm font-semibold">{{ title }} <span class="ml-1 text-xs font-normal text-slate-500">({{ rows|length }})</span></h3>
+      </div>
+      <div class="max-h-[640px] overflow-y-auto">
+        <table class="tbl w-full text-sm">
+          <thead class="sticky top-0 bg-ink-850"><tr>
+            <th class="text-left">Severity</th><th class="text-left">Finding</th>
+            <th class="text-left">Source</th><th class="text-right">Weight</th>
+          </tr></thead>
+          <tbody>
+          {% for e in rows %}
+            <tr class="border-l-2 {{ accent }}">
+              <td class="whitespace-nowrap">{{ severity_badge(e.severity) }}</td>
+              <td>
+                <div class="font-mono text-xs text-slate-300">{{ e.key }}</div>
+                <div class="mt-0.5 text-xs leading-relaxed text-slate-400">{{ e.description }}</div>
+                {% if e.attack_technique %}
+                  <a href="https://attack.mitre.org/techniques/{{ e.attack_technique.replace('.', '/') }}/"
+                     target="_blank" rel="noopener"
+                     class="mt-1 inline-block font-mono text-[10px] text-brand-400 hover:underline">{{ e.attack_technique }}</a>
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap text-xs text-slate-400">
+                {{ e.source_tool }}<br>{{ impl_badge(e.implementation) }}
+              </td>
+              <td class="text-right font-mono text-xs text-slate-400">
+                {{ '%.2f'|format(e.weight) }}
+                <div class="text-[10px] text-slate-600">c {{ '%.2f'|format(e.confidence) }}</div>
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  {% endfor %}
+</section>
+
+<!-- ---------- ATT&CK ---------- -->
+<section data-panel="attack" class="hidden space-y-4">
+  {% if attack_matrix %}
+    <p class="text-xs text-slate-500">
+      Techniques are only listed when specific evidence supports them. Confidence rises
+      with the number of independent tools that agreed, not with the number of findings.
+    </p>
+    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {% for tactic in attack_matrix %}
+      <div class="card p-4">
+        <div class="mb-3 flex items-center justify-between">
+          <h3 class="text-sm font-semibold">{{ tactic.tactic }}</h3>
+          <span class="font-mono text-[10px] text-slate-600">{{ tactic.tactic_id }}</span>
+        </div>
+        <div class="space-y-2">
+          {% for t in tactic.techniques %}
+          <div class="rounded-lg bg-ink-800 p-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <a href="{{ t.to_dict().url }}" target="_blank" rel="noopener"
+                 class="font-mono text-xs text-brand-400 hover:underline">{{ t.full_id }}</a>
+              <span class="shrink-0 font-mono text-[10px] text-slate-500">{{ '%.0f'|format(t.confidence * 100) }}%</span>
+            </div>
+            <div class="mt-0.5 text-xs text-slate-300">{{ t.subtechnique_name or t.technique_name }}</div>
+            <div class="mt-1 text-[10px] leading-relaxed text-slate-500">{{ t.rationale }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card p-10 text-center text-sm text-slate-500">
+      No ATT&amp;CK techniques were mapped from weighted evidence.
+    </div>
+  {% endif %}
+</section>
+
+<!-- ---------- IOCs ---------- -->
+<section data-panel="iocs" class="hidden space-y-4">
+  <p class="text-xs text-slate-500">
+    Indicators are rendered <strong class="text-slate-300">defanged</strong>.
+    Hunt before you block &mdash; blocking first destroys the telemetry that shows scope.
+  </p>
+  {% if actionable_iocs %}
+  <div class="card overflow-hidden">
+    <div class="border-b border-ink-700 px-5 py-3"><h3 class="text-sm font-semibold">Actionable ({{ actionable_iocs|length }})</h3></div>
+    <table class="tbl w-full text-sm">
+      <thead><tr><th class="text-left">Type</th><th class="text-left">Indicator</th>
+        <th class="text-left">Context</th><th class="text-left">Source</th><th class="text-right">Conf.</th></tr></thead>
+      <tbody>
+        {% for i in actionable_iocs %}
+        <tr>
+          <td><span class="rounded bg-ink-700 px-1.5 py-0.5 text-[10px] uppercase text-slate-300">{{ i.ioc_type }}</span></td>
+          <td class="break-all font-mono text-xs text-slate-200">{{ i.defanged_value or i.value }}</td>
+          <td class="text-xs text-slate-500">{{ i.context }}</td>
+          <td class="text-xs text-slate-500">{{ i.source_tool }} / {{ i.source_component }}</td>
+          <td class="text-right font-mono text-xs text-slate-400">{{ '%.2f'|format(i.confidence) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="card p-10 text-center text-sm text-slate-500">No actionable indicators were recovered.</div>
+  {% endif %}
+
+  {% if benign_iocs %}
+  <details class="card p-4">
+    <summary class="text-xs text-slate-400">
+      {{ benign_iocs|length }} known-benign indicator(s) suppressed &mdash; click to show
+    </summary>
+    <div class="mt-3 flex flex-wrap gap-1.5">
+      {% for i in benign_iocs %}
+        <span class="rounded bg-ink-800 px-2 py-1 font-mono text-[10px] text-slate-500">{{ i.defanged_value or i.value }}</span>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+</section>
+
+<!-- ---------- classification ---------- -->
+<section data-panel="ml" class="hidden space-y-4">
+  {% if classification %}
+  <div class="card p-5">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h3 class="text-sm font-semibold">Model output</h3>
+        <p class="mt-1 text-xs text-slate-500">
+          {{ classification.model_name }} ({{ classification.model_source }}),
+          {{ classification.calibration_method }} calibration
+        </p>
+      </div>
+      <div class="text-right">
+        <div class="text-2xl font-bold tabular-nums {% if classification.label == 'malicious' %}text-red-400{% else %}text-emerald-400{% endif %}">
+          {{ '%.1f'|format(classification.calibrated_probability * 100) }}%
+        </div>
+        <div class="text-[11px] text-slate-500">{{ classification.confidence_band.replace('_',' ') }} confidence</div>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <div class="relative h-2.5 overflow-hidden rounded-full bg-ink-800">
+        <div class="h-full rounded-full {% if classification.label == 'malicious' %}bg-red-500{% else %}bg-emerald-500{% endif %}"
+             style="width: {{ (classification.calibrated_probability * 100)|round(1) }}%"></div>
+        <div class="absolute top-0 h-full w-px bg-white/50"
+             style="left: {{ (classification.decision_threshold * 100)|round(1) }}%"
+             title="decision threshold"></div>
+      </div>
+      <div class="mt-1 flex justify-between text-[10px] text-slate-600">
+        <span>benign</span>
+        <span>threshold {{ '%.2f'|format(classification.decision_threshold) }}</span>
+        <span>malicious</span>
+      </div>
+    </div>
+
+    {% if classification.model_source == 'bootstrap' %}
+    <div class="mt-4 rounded-lg border border-amber-900/40 bg-amber-950/20 p-3 text-[11px] leading-relaxed text-amber-200/90">
+      This is a <strong>bootstrap</strong> model trained on a synthetic archetype corpus, not on
+      real malware. The probability expresses resemblance to those archetypes &mdash; it is not a
+      measured detection rate. Label samples in this UI and retrain to move it onto real data.
+    </div>
+    {% endif %}
+  </div>
+
+  {% if shap %}
+  <div class="card p-5">
+    {% set tm = classification.training_metrics or {} %}
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="text-sm font-semibold">Why the model decided this</h3>
+      {% if tm.get('shap_engine') %}
+      <span class="rounded-md bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-slate-400 ring-1 ring-inset ring-white/10">
+        {{ tm.shap_engine }}{% if tm.get('shap_units') %} &middot; {{ tm.shap_units }}{% endif %}
+      </span>
+      {% endif %}
+    </div>
+    <p class="mt-1 text-xs text-slate-500">
+      Top {{ shap|length }} feature contributions. Positive values push toward malicious,
+      negative toward benign.
+      {%- if tm.get('shap_note') %} {{ tm.shap_note }}{% endif %}
+    </p>
+    <div class="mt-4 space-y-3">
+      {% set peak = shap|map(attribute='shap_value')|map('abs')|max %}
+      {% for s in shap %}
+      <div>
+        <div class="flex items-baseline justify-between gap-3 text-xs">
+          <span class="text-slate-200">{{ s.feature_label }}</span>
+          <span class="shrink-0 font-mono {% if s.shap_value > 0 %}text-red-400{% else %}text-emerald-400{% endif %}">
+            {{ '%+.4f'|format(s.shap_value) }}
+          </span>
+        </div>
+        <div class="mt-1.5 flex h-2 items-center">
+          <div class="flex w-1/2 justify-end">
+            {% if s.shap_value < 0 %}
+              <div class="h-2 rounded-l bg-emerald-500" style="width: {{ (100 * (s.shap_value|abs) / peak)|round(1) }}%"></div>
+            {% endif %}
+          </div>
+          <div class="h-3 w-px bg-ink-600"></div>
+          <div class="flex w-1/2">
+            {% if s.shap_value > 0 %}
+              <div class="h-2 rounded-r bg-red-500" style="width: {{ (100 * s.shap_value / peak)|round(1) }}%"></div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="mt-1 text-[11px] leading-relaxed text-slate-500">{{ s.explanation }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+    <div class="card p-10 text-center text-sm text-slate-500">No classification was produced.</div>
+  {% endif %}
+</section>
+
+<!-- ---------- behaviour ---------- -->
+<section data-panel="behaviour" class="hidden space-y-4">
+  {% if dynamic %}
+    <div class="card p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h3 class="text-sm font-semibold">
+          {% if dynamic.simulated %}Behavioural projection{% else %}Behavioural analysis{% endif %}
+          <span class="font-normal text-slate-500">&mdash; {{ dynamic.backend }}</span>
+        </h3>
+        <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] ring-1 ring-inset
+          {% if dynamic.simulated %}bg-amber-500/[0.18] text-amber-300 ring-amber-400/40
+          {% else %}bg-red-500/[0.18] text-red-300 ring-red-400/40 chip{% endif %}">
+          {{ 'projected · not executed' if dynamic.simulated else 'observed · live detonation' }}
+        </span>
+      </div>
+      {% if dynamic.simulated %}
+      <div class="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] p-4">
+        <div class="flex items-start gap-2.5">
+          <svg class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/>
+          </svg>
+          <div class="text-[11.5px] leading-relaxed text-amber-200/90">
+            <strong class="text-amber-200">This is a projection, not an observation.
+            No sample was executed.</strong>
+            Each event below is forecast from a specific static finding, named in its
+            "derived from" column, and describes what the code is <em>equipped</em> to do
+            &mdash; not what it did. Projected events carry <strong>no evidential
+            weight</strong> and map no ATT&amp;CK technique, because they restate findings
+            that were already scored. MalSight has no sandbox: see the Tooling page for
+            the detonation backends and why they are not enabled.
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      {% if dynamic.approved_by %}
+        <p class="mt-2 text-[11px] text-slate-500">Approved by {{ dynamic.approved_by }}</p>
+      {% endif %}
+    </div>
+
+    <div class="card overflow-hidden">
+      <table class="tbl w-full text-sm">
+        <thead><tr>
+          <th class="text-right">+ms</th><th class="text-left">Source</th>
+          <th class="text-left">Operation</th><th class="text-left">Target</th>
+          <th class="text-left">Derived from</th><th class="text-left">Sev</th>
+        </tr></thead>
+        <tbody>
+          {% for e in dynamic.events %}
+          <tr>
+            <td class="text-right font-mono text-xs text-slate-500">{{ e.offset_ms }}</td>
+            <td><span class="rounded bg-ink-700 px-1.5 py-0.5 text-[10px] text-slate-300">{{ e.source }}</span></td>
+            <td class="text-xs text-slate-200">{{ e.operation }}</td>
+            <td class="break-all font-mono text-[11px] text-slate-400">{{ e.target }}</td>
+            <td class="text-[10px] text-slate-600">{{ (e.detail or {}).get('derived_from', '') }}</td>
+            <td>{{ severity_badge(e.severity) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="card p-10 text-center">
+      <p class="text-sm text-slate-400">No behavioural projection was produced for this run.</p>
+      <p class="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-slate-600">
+        MalSight does not execute samples. The projection forecasts behaviour from static
+        findings; the agent requests it only when the static record is inconclusive.
+        Use &quot;Dynamic analysis…&quot; above to request one.
+      </p>
+    </div>
+  {% endif %}
+</section>
+
+<!-- ---------- agent timeline ---------- -->
+<section data-panel="timeline" class="hidden">
+  <div class="card p-5">
+    <h3 class="text-sm font-semibold">Orchestrator decisions</h3>
+    <p class="mt-1 text-xs text-slate-500">
+      Every action the agent took and the reasoning recorded at the time.
+      {{ run.iterations }} iteration(s); stopped because <strong class="text-slate-400">{{ run.stop_reason }}</strong>.
+    </p>
+    <ol class="mt-5 space-y-0">
+      {% for step in run.steps %}
+      <li class="relative flex gap-4 pb-5 last:pb-0">
+        {% if not loop.last %}<div class="absolute left-[11px] top-6 h-full w-px bg-ink-700"></div>{% endif %}
+        <div class="relative z-10 mt-1 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[10px] font-bold
+          {% if step.status == 'failed' %}bg-red-500/20 text-red-300 ring-1 ring-red-500/40
+          {% elif step.phase in ('conclude','correlate') %}bg-brand-500/20 text-brand-300 ring-1 ring-brand-500/40
+          {% else %}bg-ink-700 text-slate-400 ring-1 ring-ink-600{% endif %}">
+          {{ step.step_index }}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-200">{{ step.action }}</span>
+            <span class="rounded bg-ink-800 px-1.5 py-0.5 text-[10px] text-slate-500">{{ step.phase }}</span>
+            {% if step.target %}<span class="font-mono text-[10px] text-brand-400">{{ step.target }}</span>{% endif %}
+            {% if step.decision %}<span class="text-[10px] text-slate-600">&rarr; {{ step.decision }}</span>{% endif %}
+            <span class="ml-auto font-mono text-[10px] text-slate-600">it {{ step.iteration }} &middot; {{ step.duration_ms }} ms</span>
+          </div>
+          <p class="mt-1 text-xs leading-relaxed text-slate-400">{{ step.rationale }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+
+<!-- ---------- tooling ---------- -->
+<section data-panel="tooling" class="hidden">
+  <div class="card overflow-hidden">
+    <div class="border-b border-ink-700 px-5 py-3">
+      <h3 class="text-sm font-semibold">Tool executions</h3>
+      <p class="mt-0.5 text-xs text-slate-500">
+        Every finding traces back to one of these. "fallback" means MalSight's internal
+        parser produced the result because the native tool is not installed.
+      </p>
+    </div>
+    <table class="tbl w-full text-sm">
+      <thead><tr>
+        <th class="text-left">Tool</th><th class="text-left">Implementation</th>
+        <th class="text-left">Version</th><th class="text-left">Status</th>
+        <th class="text-right">Evidence</th><th class="text-right">Duration</th>
+      </tr></thead>
+      <tbody>
+        {% for t in run.tool_executions %}
+        <tr>
+          <td class="text-xs font-medium text-slate-200">{{ t.tool_name }}</td>
+          <td>{{ impl_badge(t.implementation) }}</td>
+          <td class="font-mono text-[11px] text-slate-500">{{ t.tool_version or '—' }}</td>
+          <td class="text-xs {% if t.status != 'completed' %}text-red-400{% else %}text-slate-400{% endif %}">
+            {{ t.status }}{% if t.error %}<div class="text-[10px] text-red-400/80">{{ t.error|truncate(90) }}</div>{% endif %}
+          </td>
+          <td class="text-right font-mono text-xs text-slate-400">{{ t.evidence_count }}</td>
+          <td class="text-right font-mono text-xs text-slate-500">{{ t.duration_ms }} ms</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const buttons = document.querySelectorAll('.tabbtn');
+  const panels = document.querySelectorAll('[data-panel]');
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      buttons.forEach(function (b) {
+        b.classList.remove('border-brand-500', 'text-white');
+        b.classList.add('border-transparent', 'text-slate-400');
+      });
+      btn.classList.add('border-brand-500', 'text-white');
+      btn.classList.remove('border-transparent', 'text-slate-400');
+      panels.forEach(function (p) {
+        p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab);
+      });
+      history.replaceState(null, '', '#' + btn.dataset.tab);
+    });
+  });
+  const hash = location.hash.slice(1);
+  if (hash) {
+    const target = document.querySelector('.tabbtn[data-tab="' + hash + '"]');
+    if (target) target.click();
+  }
+})();
+
+{% if running %}
+// Poll until the agent finishes, then reload once to render the full result.
+(function () {
+  const phase = document.getElementById('progressPhase');
+  let misses = 0;
+  const timer = setInterval(function () {
+    fetch('/api/run/{{ run.run_id }}/status')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.job && d.job.phase && phase) {
+          phase.textContent = d.job.phase + (d.steps ? ' — ' + d.steps + ' steps' : '');
+        }
+        if (d.done) { clearInterval(timer); location.reload(); }
+      })
+      .catch(function () { if (++misses > 10) clearInterval(timer); });
+  }, 1500);
+})();
+{% endif %}
+</script>
+{% endblock %}

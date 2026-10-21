@@ -1,0 +1,474 @@
+"""
+MalSight :: Component 15 - web application (FastAPI + Jinja2).
+
+Serves both the analyst dashboard and a JSON API over the same handlers, so a
+future SPA or an automation client can use every capability the UI has.
+
+Security posture of this layer
+------------------------------
+* ``data/`` is **never** mounted. Only ``malsight/web/static`` is served by
+  StaticFiles. Samples and reports leave the server exclusively through
+  handlers that resolve a database record and re-validate the path (SC-3).
+* Sample ids and run ids are validated against their format before they reach
+  a query or a filesystem call.
+* Uploads are size-capped during the read, not after it.
+* Every mutating route records an audit entry with the actor and source IP.
+* Templates autoescape, and indicators are additionally defanged before they
+  are rendered - a report is read in a browser, and a live URL in one is a
+  click away from an infection.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from malsight.agent.runner import get_runner
+from malsight.config import settings
+from malsight.core.exceptions import MalSightError
+from malsight.core.exec_guard import tool_inventory
+from malsight.core.ids import is_valid_sample_id
+from malsight.core.logging_conf import get_logger
+from malsight.db import repository as repo
+from malsight.db.base import get_session, healthcheck, init_db
+from malsight.db.models import RunStatus
+from malsight.dynamic.sandbox import backend_status
+from malsight.features.schema import schema_dict
+from malsight.ingest.pipeline import ingest_sample, read_upload
+from malsight.ml.classifier import get_classifier, sklearn_available
+from malsight.ml.explain import global_importances
+from malsight.reporting import service as report_service
+from malsight.reporting.renderers import available_formats
+from malsight.router.analysis_router import describe_pipelines
+from malsight.tools.base import tool_catalog
+
+log = get_logger("malsight.web")
+
+BASE_DIR = Path(__file__).resolve().parent
+TEMPLATE_DIR = BASE_DIR / "templates"
+STATIC_DIR = BASE_DIR / "static"
+
+CONFIRMED_TAGS = {"confirmed-malicious", "confirmed-benign"}
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="{0} - {1}".format(settings.APP_NAME, settings.APP_TAGLINE),
+        version=settings.VERSION,
+        docs_url="/api/docs",
+        redoc_url=None,
+    )
+
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
+    templates.env.filters["human_bytes"] = _human_bytes
+    templates.env.filters["short"] = _short
+    templates.env.globals.update(
+        app_name=settings.APP_NAME, app_tagline=settings.APP_TAGLINE,
+        version=settings.VERSION,
+    )
+
+    @app.on_event("startup")
+    def _startup() -> None:
+        init_db()
+        log.info("MalSight web layer ready", extra=settings.describe())
+
+    @app.on_event("shutdown")
+    def _shutdown() -> None:
+        get_runner().shutdown(wait=False)
+
+    @app.exception_handler(MalSightError)
+    async def _malsight_error(request: Request, exc: MalSightError):
+        # Honour the Accept header as well as the path: an automation client
+        # POSTing to /upload asked for JSON and should not be handed a styled
+        # error page it has to scrape.
+        if request.url.path.startswith("/api/") or _wants_json(request):
+            return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
+        return templates.TemplateResponse(
+            "error.html",
+            {"request": request, "error": exc.to_dict(), "status": exc.http_status},
+            status_code=exc.http_status,
+        )
+
+    # ==================================================================
+    # Pages
+    # ==================================================================
+    @app.get("/", response_class=HTMLResponse)
+    def dashboard(request: Request, session: Session = Depends(get_session)):
+        return templates.TemplateResponse("dashboard.html", {
+            "request": request,
+            "stats": repo.dashboard_stats(session),
+            "runs": repo.list_runs(session, limit=12),
+            "allowed": sorted(settings.ALLOWED_EXTENSIONS),
+            "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
+            "active_jobs": get_runner().active(),
+            "nav": "dashboard",
+        })
+
+    @app.get("/samples", response_class=HTMLResponse)
+    def samples_page(request: Request, q: str = "", status: str = "",
+                     verdict: str = "", page: int = 1,
+                     session: Session = Depends(get_session)):
+        page = max(1, page)
+        per_page = 25
+        rows, total = repo.list_samples(
+            session, search=q, status=status, verdict=verdict,
+            limit=per_page, offset=(page - 1) * per_page,
+        )
+        return templates.TemplateResponse("samples.html", {
+            "request": request, "samples": rows, "total": total,
+            "q": q, "status": status, "verdict": verdict,
+            "page": page, "pages": max(1, (total + per_page - 1) // per_page),
+            "nav": "samples",
+        })
+
+    @app.get("/sample/{sample_id}", response_class=HTMLResponse)
+    def sample_redirect(sample_id: str, session: Session = Depends(get_session)):
+        sample = _require_sample(session, sample_id)
+        run = repo.latest_run_for_sample(session, sample)
+        if run is None:
+            return RedirectResponse("/samples?q={0}".format(sample_id), status_code=303)
+        return RedirectResponse("/run/{0}".format(run.run_id), status_code=303)
+
+    @app.get("/run/{run_id}", response_class=HTMLResponse)
+    def investigation(run_id: str, request: Request,
+                      session: Session = Depends(get_session)):
+        run = repo.get_run_full(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+
+        classification = run.classifications[0] if run.classifications else None
+        assessment = run.assessments[-1] if run.assessments else None
+        evidence = sorted(run.evidence, key=lambda e: e.weight * e.confidence,
+                          reverse=True)
+        return templates.TemplateResponse("investigation.html", {
+            "request": request, "run": run, "sample": run.sample,
+            "classification": classification,
+            "shap": classification.shap_values if classification else [],
+            "assessment": assessment,
+            "supporting": [e for e in evidence if e.direction == "supporting"],
+            "contradictory": [e for e in evidence if e.direction == "contradictory"],
+            "context_evidence": [e for e in evidence if e.direction == "neutral"],
+            "attack_matrix": _attack_by_tactic(run.attack_mappings),
+            "actionable_iocs": [i for i in run.iocs
+                                if not i.is_benign_known and i.confidence >= 0.6],
+            "benign_iocs": [i for i in run.iocs if i.is_benign_known],
+            "dynamic": run.dynamic_runs[0] if run.dynamic_runs else None,
+            "formats": available_formats(),
+            "job": get_runner().status(run.run_id),
+            "nav": "samples",
+        })
+
+    @app.get("/tools", response_class=HTMLResponse)
+    def tools_page(request: Request):
+        classifier = get_classifier()
+        return templates.TemplateResponse("tools.html", {
+            "request": request,
+            "catalog": tool_catalog(),
+            "native": tool_inventory(),
+            "pipelines": describe_pipelines(),
+            "dynamic_backends": backend_status(),
+            "settings": settings.describe(),
+            "schema": schema_dict(),
+            "model_card": classifier.model_card(),
+            "importances": global_importances(classifier, top_k=15),
+            "sklearn": sklearn_available(),
+            "nav": "tools",
+        })
+
+    # ==================================================================
+    # Actions
+    # ==================================================================
+    @app.post("/upload")
+    async def upload(request: Request, file: UploadFile,
+                     analyze: str = Form("1"),
+                     session: Session = Depends(get_session)):
+        data = await read_upload(file)
+        result = ingest_sample(
+            session, filename=file.filename or "unnamed", data=data,
+            submitted_by=_actor(request), source_ip=_client_ip(request),
+            channel="web",
+        )
+        session.commit()
+
+        run_id = None
+        if analyze == "1":
+            latest = repo.latest_run_for_sample(session, result.sample)
+            if result.is_duplicate and latest is not None \
+                    and latest.status == RunStatus.COMPLETED:
+                run_id = latest.run_id
+            else:
+                run = repo.create_run(session, result.sample,
+                                      config_snapshot=settings.describe())
+                session.commit()
+                get_runner().submit(result.sample.sample_id, run.run_id)
+                run_id = run.run_id
+
+        if _wants_json(request):
+            return JSONResponse({**result.to_dict(), "run_id": run_id})
+        if run_id:
+            return RedirectResponse("/run/{0}".format(run_id), status_code=303)
+        return RedirectResponse("/sample/{0}".format(result.sample.sample_id),
+                                status_code=303)
+
+    @app.post("/run/{run_id}/report")
+    def generate_report(run_id: str, request: Request, fmt: str = Form("html"),
+                        session: Session = Depends(get_session)):
+        report = report_service.generate(session, run_id, fmt,
+                                         actor=_actor(request))
+        return RedirectResponse("/report/{0}".format(report.report_id), status_code=303)
+
+    @app.get("/report/{report_id}")
+    def download_report(report_id: str, session: Session = Depends(get_session)):
+        blob, content_type, name = report_service.read_report(session, report_id)
+        disposition = "inline" if content_type.startswith("text/html") else "attachment"
+        return Response(
+            content=blob, media_type=content_type,
+            headers={"Content-Disposition": '{0}; filename="{1}"'.format(
+                disposition, name)},
+        )
+
+    @app.get("/run/{run_id}/preview", response_class=HTMLResponse)
+    def preview_report(run_id: str, session: Session = Depends(get_session)):
+        blob = report_service.render_inline(session, run_id, "html")
+        return HTMLResponse(content=blob.decode("utf-8"))
+
+    @app.post("/run/{run_id}/dynamic")
+    def request_dynamic(run_id: str, request: Request,
+                        approve: str = Form(""),
+                        session: Session = Depends(get_session)):
+        """Analyst-triggered dynamic analysis.
+
+        The approval string is recorded verbatim. For a real (non-simulated)
+        backend the agent refuses to detonate without it - that is the
+        human-in-the-loop gate the architecture requires.
+        """
+        run = repo.get_run(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+
+        actor = _actor(request)
+        approved_by = "{0} ({1})".format(actor, approve.strip()) if approve.strip() else None
+        new_run = repo.create_run(session, run.sample,
+                                  config_snapshot=settings.describe())
+        repo.audit(session, action="dynamic.request", actor=actor,
+                   target_type="run", target_id=new_run.run_id,
+                   source_ip=_client_ip(request),
+                   detail={"origin_run": run_id, "approved": bool(approved_by),
+                           "backend": settings.DYNAMIC_BACKEND})
+        session.commit()
+        get_runner().submit(run.sample.sample_id, new_run.run_id,
+                            approved_by=approved_by)
+        return RedirectResponse("/run/{0}".format(new_run.run_id), status_code=303)
+
+    @app.post("/run/{run_id}/reanalyze")
+    def reanalyze(run_id: str, request: Request,
+                  session: Session = Depends(get_session)):
+        run = repo.get_run(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+        new_run = repo.create_run(session, run.sample,
+                                  config_snapshot=settings.describe())
+        repo.audit(session, action="run.reanalyze", actor=_actor(request),
+                   target_type="run", target_id=new_run.run_id,
+                   source_ip=_client_ip(request), detail={"origin_run": run_id})
+        session.commit()
+        get_runner().submit(run.sample.sample_id, new_run.run_id)
+        return RedirectResponse("/run/{0}".format(new_run.run_id), status_code=303)
+
+    @app.post("/sample/{sample_id}/label")
+    def label_sample(sample_id: str, request: Request, label: str = Form(...),
+                     session: Session = Depends(get_session)):
+        """Record an analyst's ground-truth label.
+
+        These tags are the training labels for model retraining - the path off
+        the synthetic bootstrap corpus.
+        """
+        sample = _require_sample(session, sample_id)
+        label = label.strip().lower()
+        if label not in CONFIRMED_TAGS and label != "clear":
+            raise HTTPException(status_code=400, detail="Unknown label")
+
+        tags = [t for t in (sample.tags or []) if t not in CONFIRMED_TAGS]
+        if label != "clear":
+            tags.append(label)
+        sample.tags = tags
+        repo.audit(session, action="sample.label", actor=_actor(request),
+                   target_type="sample", target_id=sample_id,
+                   source_ip=_client_ip(request), detail={"label": label})
+        session.commit()
+        return RedirectResponse("/sample/{0}".format(sample_id), status_code=303)
+
+    @app.post("/model/retrain")
+    def retrain(request: Request, session: Session = Depends(get_session)):
+        classifier = get_classifier()
+        try:
+            metrics = classifier.retrain_from_corpus(session)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        repo.audit(session, action="model.retrain", actor=_actor(request),
+                   target_type="model", target_id=classifier.model_name,
+                   outcome=metrics.get("status", "unknown"), detail=metrics)
+        session.commit()
+        return JSONResponse(metrics)
+
+    # ==================================================================
+    # JSON API
+    # ==================================================================
+    @app.get("/api/health")
+    def api_health():
+        return {
+            "status": "ok", **settings.describe(), **healthcheck(),
+            "sklearn": sklearn_available(),
+            "report_formats": available_formats(),
+            "active_jobs": len(get_runner().active()),
+            "time": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }
+
+    @app.get("/api/stats")
+    def api_stats(session: Session = Depends(get_session)):
+        return repo.dashboard_stats(session)
+
+    @app.get("/api/samples")
+    def api_samples(q: str = "", status: str = "", verdict: str = "",
+                    limit: int = 50, offset: int = 0,
+                    session: Session = Depends(get_session)):
+        rows, total = repo.list_samples(session, search=q, status=status,
+                                        verdict=verdict, limit=limit, offset=offset)
+        return {
+            "total": total, "count": len(rows),
+            "samples": [
+                {**s.to_dict(),
+                 "latest_run": s.latest_run.to_dict() if s.latest_run else None}
+                for s in rows
+            ],
+        }
+
+    @app.get("/api/sample/{sample_id}")
+    def api_sample(sample_id: str, session: Session = Depends(get_session)):
+        sample = _require_sample(session, sample_id)
+        return {**sample.to_dict(),
+                "runs": [r.to_dict() for r in sample.runs]}
+
+    @app.get("/api/run/{run_id}")
+    def api_run(run_id: str, tier: str = "full",
+                session: Session = Depends(get_session)):
+        from malsight.reporting.builder import build_payload
+
+        run = repo.get_run_full(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+        return build_payload(run, tier=tier)
+
+    @app.get("/api/run/{run_id}/status")
+    def api_run_status(run_id: str, session: Session = Depends(get_session)):
+        """Polled by the investigation page while an analysis is in flight."""
+        run = repo.get_run(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+        job = get_runner().status(run_id)
+        steps = len(run.steps) if run.status == RunStatus.RUNNING else None
+        return {
+            "run_id": run_id, "status": run.status, "verdict": run.verdict,
+            "threat_score": run.threat_score, "severity": run.severity,
+            "iterations": run.iterations, "steps": steps,
+            "job": job.to_dict() if job else None,
+            "done": run.status in (RunStatus.COMPLETED, RunStatus.FAILED,
+                                   RunStatus.CANCELLED),
+        }
+
+    @app.get("/api/tools")
+    def api_tools():
+        return {"catalog": tool_catalog(), "native": tool_inventory(),
+                "pipelines": describe_pipelines(),
+                "dynamic_backends": backend_status()}
+
+    @app.get("/api/schema")
+    def api_schema():
+        return schema_dict()
+
+    @app.get("/api/audit")
+    def api_audit(limit: int = 50, session: Session = Depends(get_session)):
+        return {"entries": [a.to_dict() for a in repo.recent_audit(session, limit)]}
+
+    return app
+
+
+# ==========================================================================
+# Helpers
+# ==========================================================================
+def _require_sample(session: Session, sample_id: str):
+    if not is_valid_sample_id(sample_id):
+        raise HTTPException(status_code=400, detail="Malformed sample id")
+    sample = repo.get_sample(session, sample_id)
+    if sample is None:
+        raise HTTPException(status_code=404, detail="No such sample")
+    return sample
+
+
+def _wants_json(request: Request) -> bool:
+    """Does this caller want JSON rather than a rendered page?"""
+    accept = request.headers.get("accept", "")
+    return "application/json" in accept and "text/html" not in accept
+
+
+def _actor(request: Request) -> str:
+    """Identify the submitter.
+
+    MalSight ships without authentication because it is designed to run on an
+    analyst workstation or inside an already-authenticated SOC network. Putting
+    a half-built login screen in front of it would imply a protection it does
+    not provide. Deploy it behind your existing SSO proxy, which is where the
+    identity header below comes from.
+    """
+    for header in ("x-forwarded-user", "x-remote-user", "x-auth-request-user"):
+        value = request.headers.get(header)
+        if value:
+            return value[:120]
+    return "analyst"
+
+
+def _client_ip(request: Request) -> str | None:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:64]
+    return request.client.host if request.client else None
+
+
+def _attack_by_tactic(mappings) -> list:
+    buckets: dict[str, dict] = {}
+    for mapping in mappings:
+        bucket = buckets.setdefault(mapping.tactic_id, {
+            "tactic_id": mapping.tactic_id,
+            "tactic": mapping.tactic_name,
+            "techniques": [],
+        })
+        bucket["techniques"].append(mapping)
+    return sorted(buckets.values(), key=lambda b: b["tactic_id"])
+
+
+def _human_bytes(value) -> str:
+    try:
+        size = float(value)
+    except (TypeError, ValueError):
+        return "-"
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if size < 1024 or unit == "GiB":
+            return "{0:,.1f} {1}".format(size, unit) if unit != "B" \
+                else "{0:,.0f} B".format(size)
+        size /= 1024
+    return "{0:,.1f} GiB".format(size)
+
+
+def _short(value, length: int = 16) -> str:
+    text = str(value or "")
+    return text if len(text) <= length else text[:length] + "..."
+
+
+app = create_app()

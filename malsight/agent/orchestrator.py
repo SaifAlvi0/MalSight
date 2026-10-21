@@ -1,0 +1,762 @@
+"""
+MalSight :: Component 4 - the Orchestrator Agent.
+
+A stateful investigation loop, not a fixed pipeline.  The distinction is the
+whole point of the architecture, and it shows up in three behaviours:
+
+1. **The agent chooses its next tool from what is missing.**  Component 10
+   names the gaps in the evidence record and which tool would close each one;
+   the agent reads that and dispatches accordingly.  Two samples therefore get
+   different tool sequences - a packed binary pulls in Ghidra and escalates to
+   dynamic analysis, a clean signed library concludes after the baseline.
+
+2. **It stops when it knows enough.**  The loop terminates on sufficiency, not
+   on having run everything.  Running every tool on every sample would be a
+   pipeline wearing an agent's clothes.
+
+3. **Every decision is recorded with its reasoning.**  Each iteration writes
+   ``AgentStep`` rows carrying the state the agent saw, the action it chose and
+   why.  The dashboard renders those as the investigation timeline, and the
+   report cites them.  An agent whose reasoning cannot be inspected is not
+   auditable, and an unauditable verdict is not usable in a SOC.
+
+The loop is deliberately bounded: ``AGENT_MAX_ITERATIONS`` caps the work, and
+exceeding it concludes with reduced confidence rather than spinning.
+"""
+from __future__ import annotations
+
+import time
+import traceback
+from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
+
+from malsight.ai.investigator import InvestigationContext, get_investigator
+from malsight.assessment.evaluator import AssessmentResult, assess
+from malsight.config import settings
+from malsight.core.logging_conf import get_logger
+from malsight.db import repository as repo
+from malsight.db.models import AnalysisRun, RunStatus, Sample, SampleStatus
+from malsight.dynamic import sandbox
+from malsight.features.engineering import FeatureInput, build_features
+from malsight.features.schema import SCHEMA_VERSION
+from malsight.intel import correlation as correlation_module
+from malsight.intel import ioc as ioc_module
+from malsight.ingest.magic import FileIdentification, identify
+from malsight.ml import explain as explain_module
+from malsight.ml.classifier import get_classifier
+from malsight.router import analysis_router
+from malsight.tools import base as tool_base
+from malsight.tools.api_intel import capability_api_names
+from malsight.tools.pe_structure import PEStructure, parse_pe
+
+log = get_logger("malsight.agent")
+
+
+class Phase:
+    PREPARE = "prepare"
+    ROUTE = "route"
+    COLLECT = "collect"
+    ASSESS = "assess"
+    ESCALATE = "escalate"
+    DYNAMIC = "dynamic"
+    CLASSIFY = "classify"
+    EXPLAIN = "explain"
+    CORRELATE = "correlate"
+    INVESTIGATE = "investigate"
+    CONCLUDE = "conclude"
+
+
+@dataclass
+class InvestigationState:
+    """Everything the agent knows at a point in the loop."""
+
+    sample_id: str
+    run_id: str
+    variant: str = "pe-exe"
+    iteration: int = 0
+    tools_run: set = field(default_factory=set)
+    tools_failed: set = field(default_factory=set)
+    evidence: list = field(default_factory=list)
+    tool_summaries: dict = field(default_factory=dict)
+    tool_implementations: dict = field(default_factory=dict)
+    dynamic_done: bool = False
+    dynamic_requested: bool = False
+    stop_reason: str | None = None
+    assessment: AssessmentResult | None = None
+
+    def snapshot(self) -> dict:
+        return {
+            "iteration": self.iteration,
+            "evidence_count": len(self.evidence),
+            "tools_run": sorted(self.tools_run),
+            "tools_failed": sorted(self.tools_failed),
+            "dynamic_done": self.dynamic_done,
+            "sufficiency": (round(self.assessment.sufficiency_score, 4)
+                            if self.assessment else 0.0),
+        }
+
+
+class OrchestratorAgent:
+    """Drives one sample from ingested bytes to a finished investigation."""
+
+    def __init__(self, session: Session, *, approved_by: str | None = None) -> None:
+        self.session = session
+        self.approved_by = approved_by
+        self._step_index = 0
+
+    # ------------------------------------------------------------------
+    def run(self, sample: Sample, run: AnalysisRun, data: bytes) -> AnalysisRun:
+        started = time.perf_counter()
+        repo.mark_run_started(self.session, run)
+        repo.set_sample_status(self.session, sample, SampleStatus.ANALYZING)
+        self.session.commit()
+
+        try:
+            self._execute(sample, run, data)
+            repo.mark_run_finished(self.session, run, status=RunStatus.COMPLETED)
+            repo.set_sample_status(self.session, sample, SampleStatus.COMPLETED)
+        except Exception as exc:  # noqa: BLE001 - a failed run must be recorded, not lost
+            log.exception("Investigation failed",
+                          extra={"sample_id": sample.sample_id, "run_id": run.run_id})
+            self.session.rollback()
+            run = repo.get_run(self.session, run.run_id) or run
+            repo.mark_run_finished(
+                self.session, run, status=RunStatus.FAILED,
+                error="{0}: {1}\n{2}".format(
+                    type(exc).__name__, exc, traceback.format_exc()[-2000:]),
+            )
+            failed_sample = repo.get_sample(self.session, sample.sample_id)
+            if failed_sample:
+                repo.set_sample_status(self.session, failed_sample, SampleStatus.FAILED)
+        finally:
+            self.session.commit()
+
+        log.info("Investigation finished", extra={
+            "run_id": run.run_id, "status": run.status, "verdict": run.verdict,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+        })
+        return run
+
+    # ------------------------------------------------------------------
+    def _execute(self, sample: Sample, run: AnalysisRun, data: bytes) -> None:
+        # ---- prepare -------------------------------------------------
+        step_start = time.perf_counter()
+        identification = identify(data, sample.extension)
+        pe: PEStructure = parse_pe(data)
+        self._step(run, Phase.PREPARE, "identify_and_parse",
+                   rationale=(
+                       "Identified the sample from its magic bytes as {0} and parsed "
+                       "its PE structure: {1} section(s), {2} import(s), entry point "
+                       "0x{3:08X} in '{4}'."
+                   ).format(identification.label, len(pe.sections), pe.import_count,
+                            pe.entry_point, pe.entry_point_section or "<none>"),
+                   decision="parsed", duration_ms=_ms(step_start),
+                   state_delta={"anomalies": len(pe.anomalies),
+                                "parse_errors": len(pe.parse_errors)})
+
+        # ---- route ---------------------------------------------------
+        step_start = time.perf_counter()
+        decision = analysis_router.route(identification)
+        if not decision.accepted:
+            self._step(run, Phase.ROUTE, "reject", rationale=decision.reason,
+                       decision="rejected", status="failed", duration_ms=_ms(step_start))
+            raise ValueError(decision.reason)
+
+        run.pipeline = decision.pipeline.name if decision.pipeline else "pe"
+        state = InvestigationState(sample_id=sample.sample_id, run_id=run.run_id,
+                                   variant=decision.variant)
+        self._step(run, Phase.ROUTE, "select_pipeline", target=decision.variant,
+                   rationale="{0} Planned tool sequence: {1}. {2}".format(
+                       decision.reason, ", ".join(decision.tool_plan),
+                       " ".join(decision.notes)),
+                   decision=decision.variant, duration_ms=_ms(step_start),
+                   state_delta={"tool_plan": decision.tool_plan})
+
+        ctx = tool_base.ToolContext(
+            sample_id=sample.sample_id, data=data, identification=identification,
+            variant=decision.variant, run_id=run.run_id,
+            session=self.session, sample_pk=sample.id,
+            hashes={"tlsh": sample.tlsh, "ssdeep": sample.ssdeep,
+                    "tlsh_impl": sample.tlsh_impl, "ssdeep_impl": sample.ssdeep_impl},
+        )
+        ctx.cache["pe_structure"] = pe
+
+        # ---- baseline collection -------------------------------------
+        self._collect(run, sample, ctx, state, decision.tool_plan, baseline=True)
+        self.session.commit()
+
+        # ---- the loop -------------------------------------------------
+        while True:
+            state.assessment = self._assess(run, state)
+            recommendation = state.assessment.recommendation
+
+            if recommendation in ("conclude", "conclude_on_budget"):
+                state.stop_reason = recommendation
+                break
+
+            if state.iteration + 1 >= settings.AGENT_MAX_ITERATIONS:
+                state.stop_reason = "iteration_budget_exhausted"
+                self._step(run, Phase.ASSESS, "stop_on_budget",
+                           rationale=("Reached the {0}-iteration budget with "
+                                      "sufficiency {1:.2f}. Concluding with the "
+                                      "evidence collected.").format(
+                               settings.AGENT_MAX_ITERATIONS,
+                               state.assessment.sufficiency_score),
+                           decision="stop", iteration=state.iteration)
+                break
+
+            if recommendation == "request_dynamic":
+                if self._maybe_dynamic(run, sample, ctx, state, pe):
+                    state.iteration += 1
+                    continue
+                # Dynamic was declined or unavailable; fall through to tools.
+
+            next_tools = self._select_tools(state, decision)
+
+            # Static collection is exhausted but the record is still thin. This
+            # is the architecture's "insufficient / ambiguous" branch: the
+            # remaining uncertainty is about behaviour, and no further static
+            # tool can resolve it. Try dynamic analysis before giving up.
+            if not next_tools and not state.dynamic_done:
+                self._step(run, Phase.ASSESS, "escalate_to_dynamic",
+                           rationale=("Every applicable static tool has run and "
+                                      "sufficiency is still {0:.2f}, below the "
+                                      "{1:.2f} threshold. The outstanding questions "
+                                      "are behavioural, so escalating to dynamic "
+                                      "analysis.").format(
+                               state.assessment.sufficiency_score,
+                               settings.AGENT_EVIDENCE_SUFFICIENCY),
+                           decision="request_dynamic", iteration=state.iteration)
+                if self._maybe_dynamic(run, sample, ctx, state, pe):
+                    state.iteration += 1
+                    continue
+
+            if not next_tools:
+                state.stop_reason = "no_further_tools"
+                self._step(run, Phase.ASSESS, "stop_no_options",
+                           rationale=("Sufficiency is {0:.2f}, below the {1:.2f} "
+                                      "threshold, but every applicable tool has "
+                                      "already run and dynamic analysis is not "
+                                      "available. Concluding on an incomplete "
+                                      "record and recording {2} gap(s).").format(
+                               state.assessment.sufficiency_score,
+                               settings.AGENT_EVIDENCE_SUFFICIENCY,
+                               len(state.assessment.missing)),
+                           decision="stop", iteration=state.iteration)
+                break
+
+            state.iteration += 1
+            self._collect(run, sample, ctx, state, next_tools, baseline=False)
+            self.session.commit()
+
+        run.iterations = state.iteration + 1
+        run.stop_reason = state.stop_reason
+        run.sufficiency_score = state.assessment.sufficiency_score if state.assessment else 0.0
+
+        # ---- synthesis ------------------------------------------------
+        self._synthesise(run, sample, ctx, state, pe, data)
+
+    # ------------------------------------------------------------------
+    # Collection
+    # ------------------------------------------------------------------
+    def _collect(self, run, sample, ctx, state: InvestigationState,
+                 tool_names: list, *, baseline: bool) -> None:
+        phase = Phase.COLLECT if baseline else Phase.ESCALATE
+        for name in tool_names:
+            if name in state.tools_run:
+                continue
+            tool = tool_base.get_tool(name)
+            if tool is None:
+                log.warning("Unknown tool requested", extra={"tool_name": name})
+                continue
+
+            step_start = time.perf_counter()
+            result = tool.run(ctx)
+            state.tools_run.add(name)
+
+            execution = repo.record_tool_execution(
+                self.session, run, tool_name=name,
+                implementation=result.implementation, component=result.component,
+                status=result.status, returncode=result.returncode,
+                duration_ms=result.duration_ms, argv=result.argv,
+                summary=result.summary, tool_version=result.version,
+                binary_path=result.binary_path, error=result.error,
+            )
+            if result.evidence:
+                rows = repo.add_evidence(self.session, run, sample, result.evidence,
+                                         tool_execution=execution)
+                # Keep the in-memory view in sync with what was persisted so
+                # the assessment reasons over exactly the records the report
+                # shows - including the provenance the repository filled in for
+                # tools that did not stamp it themselves.
+                for item, row in zip(result.evidence, rows):
+                    item["evidence_id"] = row.evidence_id
+                    item["source_tool"] = row.source_tool
+                    item["implementation"] = row.implementation
+                    item["source_component"] = row.source_component
+                state.evidence.extend(result.evidence)
+
+            state.tool_summaries[name] = result.summary
+            state.tool_implementations[name] = result.implementation
+            if not result.ok:
+                state.tools_failed.add(name)
+
+            self._step(
+                run, phase, "run_tool", target=name,
+                rationale=(
+                    "{0} {1} using the {2} implementation, producing {3} evidence "
+                    "item(s) in {4} ms.{5}"
+                ).format(
+                    "Ran baseline tool" if baseline else "Escalated to",
+                    name, result.implementation, len(result.evidence),
+                    result.duration_ms,
+                    " Error: {0}".format(result.error) if result.error else "",
+                ),
+                decision=result.status, iteration=state.iteration,
+                duration_ms=_ms(step_start),
+                state_delta={"implementation": result.implementation,
+                             "evidence_added": len(result.evidence)},
+                status="completed" if result.ok else "failed",
+            )
+
+    # ------------------------------------------------------------------
+    # Assessment
+    # ------------------------------------------------------------------
+    def _assess(self, run, state: InvestigationState) -> AssessmentResult:
+        step_start = time.perf_counter()
+        result = assess(
+            state.evidence, iteration=state.iteration, variant=state.variant,
+            tools_run=state.tools_run, dynamic_done=state.dynamic_done,
+        )
+        repo.save_assessment(self.session, run, result.to_payload())
+        self._step(
+            run, Phase.ASSESS, "evaluate_sufficiency",
+            rationale=result.rationale, decision=result.recommendation,
+            iteration=state.iteration, duration_ms=_ms(step_start),
+            state_delta={
+                "sufficiency": result.sufficiency_score,
+                "supporting": result.supporting_count,
+                "contradictory": result.contradictory_count,
+                "missing": [m.key for m in result.missing],
+            },
+        )
+        return result
+
+    def _select_tools(self, state: InvestigationState, decision) -> list:
+        """Choose the next tools from the gaps the assessment named.
+
+        This is the agent's actual decision. It does not walk a fixed list: it
+        reads which tool would close each outstanding gap and picks the
+        cheapest ones that have not been tried.
+        """
+        wanted: list[str] = []
+        for item in (state.assessment.missing if state.assessment else []):
+            name = item.tool
+            if not name or name == "dynamic":
+                continue
+            if name in state.tools_run or name in wanted:
+                continue
+            wanted.append(name)
+
+        # Fall back to any unrun tool in the pipeline plan.
+        if not wanted and decision.pipeline is not None:
+            for name in decision.pipeline.all_tools:
+                if name not in state.tools_run:
+                    wanted.append(name)
+
+        available = tool_base.all_tools()
+        wanted = [n for n in wanted if n in available]
+        # Cheapest first: a cheap tool that closes a gap beats an expensive one.
+        wanted.sort(key=lambda n: available[n].cost)
+        return wanted[:3]
+
+    # ------------------------------------------------------------------
+    # Dynamic analysis
+    # ------------------------------------------------------------------
+    def _maybe_dynamic(self, run, sample, ctx, state: InvestigationState,
+                       pe: PEStructure) -> bool:
+        """Request dynamic analysis. Returns True when telemetry was obtained."""
+        step_start = time.perf_counter()
+        state.dynamic_requested = True
+        run.dynamic_requested = True
+
+        if not settings.DYNAMIC_ENABLED:
+            self._step(run, Phase.DYNAMIC, "decline_dynamic",
+                       rationale="Static evidence is inconclusive and dynamic "
+                                 "analysis would help, but it is disabled by "
+                                 "configuration (MALSIGHT_DYNAMIC_ENABLED=0).",
+                       decision="unavailable", iteration=state.iteration,
+                       duration_ms=_ms(step_start))
+            run.dynamic_reason = "Disabled by configuration"
+            return False
+
+        backend = sandbox.get_backend()
+        available, reason = backend.available()
+        if not available:
+            self._step(run, Phase.DYNAMIC, "decline_dynamic", target=backend.name,
+                       rationale="Dynamic analysis was indicated but the '{0}' "
+                                 "backend is not usable: {1}".format(backend.name, reason),
+                       decision="unavailable", iteration=state.iteration,
+                       duration_ms=_ms(step_start))
+            run.dynamic_reason = reason
+            return False
+
+        # Human-in-the-loop gate: a real detonation needs a recorded approval.
+        if not backend.simulated and settings.DYNAMIC_REQUIRE_APPROVAL \
+                and not self.approved_by:
+            self._step(run, Phase.DYNAMIC, "await_approval", target=backend.name,
+                       rationale=("Live detonation on the '{0}' backend requires "
+                                  "explicit human approval, which has not been "
+                                  "recorded for this sample. Continuing with static "
+                                  "analysis only.").format(backend.name),
+                       decision="approval_required", iteration=state.iteration,
+                       duration_ms=_ms(step_start))
+            run.dynamic_reason = "Awaiting human approval for live detonation"
+            return False
+
+        harvest = ctx.cache.get("string_harvest")
+        string_values = harvest.values if harvest else []
+        indicators = ioc_module.extract_from_strings(string_values)
+        capabilities = [
+            str(c.get("namespace", "")) + " " + str(c.get("name", ""))
+            for c in (state.tool_summaries.get("capa", {}).get("capabilities", []) or [])
+        ]
+
+        detonation = sandbox.DetonationContext(
+            sample_id=sample.sample_id, sha256=sample.sha256,
+            filename=sample.safe_filename, file_format=sample.file_format,
+            variant=state.variant, capabilities=capabilities,
+            # The behavioural subset, not the raw import table: a forwarder DLL
+            # re-exports the injection primitives it imports, and projecting
+            # from those gave kernel32.dll a CreateRemoteThread timeline.
+            api_names=capability_api_names(pe)[0][:400],
+            strings=string_values[:1000],
+            urls=[i.value for i in indicators if i.ioc_type == "url" and not i.known_benign],
+            domains=[i.value for i in indicators
+                     if i.ioc_type == "domain" and not i.known_benign],
+            ips=[i.value for i in indicators if i.ioc_type == "ipv4" and not i.known_benign],
+            registry_paths=[i.value for i in indicators if i.ioc_type == "registry"],
+            file_paths=[i.value for i in indicators if i.ioc_type == "filepath"],
+            mutexes=[i.value for i in indicators if i.ioc_type == "mutex"],
+            is_packed=bool(pe.packer_indicators),
+            is_api_provider=bool(capability_api_names(pe)[1]["is_api_provider"]),
+            approved_by=self.approved_by,
+        )
+
+        try:
+            report = backend.detonate(detonation)
+        except Exception as exc:  # noqa: BLE001
+            self._step(run, Phase.DYNAMIC, "dynamic_failed", target=backend.name,
+                       rationale="Dynamic analysis failed: {0}".format(exc),
+                       decision="failed", status="failed",
+                       iteration=state.iteration, duration_ms=_ms(step_start))
+            run.dynamic_reason = str(exc)[:500]
+            return False
+
+        counts = report.counts()
+        dynamic_run = repo.create_dynamic_run(
+            self.session, run, backend=report.backend, simulated=report.simulated,
+            status=report.status,
+            approval_required=settings.DYNAMIC_REQUIRE_APPROVAL and not report.simulated,
+            approved_by=self.approved_by, vm_name=report.vm_name,
+            snapshot=report.snapshot, reverted=report.reverted,
+            execution_seconds=report.execution_seconds,
+            process_count=counts["process"], network_count=counts["network"],
+            registry_count=counts["registry"], file_count=counts["file"],
+            artifacts=report.artifacts, error=report.error,
+        )
+        repo.add_dynamic_events(self.session, dynamic_run, report.events)
+
+        behavioural = _behavioural_evidence(report)
+        if behavioural:
+            rows = repo.add_evidence(self.session, run, sample, behavioural)
+            for item, row in zip(behavioural, rows):
+                item["evidence_id"] = row.evidence_id
+            state.evidence.extend(behavioural)
+
+        state.dynamic_done = True
+        run.dynamic_performed = True
+        run.dynamic_reason = (
+            "Behavioural projection from static findings (nothing executed)" if report.simulated
+            else "Detonated on the {0} backend".format(report.backend)
+        )
+        ctx.cache["dynamic_report"] = report
+
+        self._step(
+            run, Phase.DYNAMIC, "dynamic_analysis", target=backend.name,
+            rationale=(
+                "{0} produced {1} telemetry event(s) ({2} process, {3} network, "
+                "{4} registry, {5} file). {6}"
+            ).format(
+                "Behavioural projection" if report.simulated else "Live detonation",
+                len(report.events), counts["process"], counts["network"],
+                counts["registry"], counts["file"],
+                "Nothing was executed - each event is forecast from a named static "
+                "finding and carries no evidential weight."
+                if report.simulated else "Sample was executed in the isolated sandbox.",
+            ),
+            decision="completed", iteration=state.iteration,
+            duration_ms=_ms(step_start),
+            state_delta={"events": len(report.events), "simulated": report.simulated},
+        )
+        self.session.commit()
+        return True
+
+    # ------------------------------------------------------------------
+    # Synthesis
+    # ------------------------------------------------------------------
+    def _synthesise(self, run, sample, ctx, state: InvestigationState,
+                    pe: PEStructure, data: bytes) -> None:
+        harvest = ctx.cache.get("string_harvest")
+        string_values = harvest.values if harvest else []
+        dynamic_report = ctx.cache.get("dynamic_report")
+        dynamic_events = dynamic_report.events if dynamic_report else []
+
+        # ---- features (Component 7) ----------------------------------
+        step_start = time.perf_counter()
+        signature_valid = any(
+            "valid" == str(item.get("value", "")).lower()
+            for item in state.evidence
+            if item.get("key") == "lief.authenticode"
+        )
+        feature_result = build_features(FeatureInput(
+            size=sample.size, entropy=sample.entropy, chi_square=sample.chi_square,
+            pe=pe, tool_summaries=state.tool_summaries,
+            tool_implementations=state.tool_implementations,
+            evidence_items=state.evidence, string_values=string_values,
+            signature_valid=signature_valid,
+        ))
+        vector = repo.save_feature_vector(
+            self.session, run, schema_version=SCHEMA_VERSION,
+            names=list(feature_result.names), values=feature_result.values,
+            groups=feature_result.groups,
+        )
+        native_ratio = feature_result.groups.get("_coverage", {}).get("native_ratio", 0.0)
+        self._step(run, Phase.CLASSIFY, "build_feature_vector",
+                   rationale=("Flattened the evidence into the {0} feature schema: "
+                              "{1} features, {2} non-zero. {3:.0%} of contributing "
+                              "tools ran natively.").format(
+                       SCHEMA_VERSION, len(feature_result.values),
+                       sum(1 for v in feature_result.values if v), native_ratio),
+                   decision="built", iteration=state.iteration,
+                   duration_ms=_ms(step_start))
+
+        # ---- classification (Component 8) ----------------------------
+        step_start = time.perf_counter()
+        classifier = get_classifier()
+        prediction = classifier.predict(feature_result.values)
+        classification = repo.save_classification(
+            self.session, run, vector,
+            model_name=prediction.model_name, label=prediction.label,
+            probability=prediction.probability,
+            calibrated=prediction.calibrated_probability,
+            threshold=prediction.decision_threshold,
+            confidence_band=prediction.confidence_band,
+            calibration_method=prediction.calibration_method,
+            model_version=prediction.model_version,
+            model_source=prediction.model_source,
+            training_metrics=prediction.training_metrics,
+        )
+        self._step(run, Phase.CLASSIFY, "classify",
+                   rationale=("The {0} model ({1}) returned '{2}' with a calibrated "
+                              "probability of {3:.3f} ({4} confidence).").format(
+                       prediction.model_name, prediction.model_source,
+                       prediction.label, prediction.calibrated_probability,
+                       prediction.confidence_band.replace("_", " ")),
+                   decision=prediction.label, iteration=state.iteration,
+                   duration_ms=_ms(step_start))
+
+        # ---- explainability (Component 9) ----------------------------
+        step_start = time.perf_counter()
+        explanation = explain_module.explain(classifier, feature_result.values, prediction)
+        if explanation.entries:
+            for entry in explanation.entries:
+                entry["base_value"] = explanation.base_value
+            repo.save_shap_values(self.session, classification, explanation.entries)
+
+        # Record which explainer ran and what space its numbers live in. SHAP
+        # over a boosted model returns log-odds, over a forest it returns
+        # probabilities; a reader shown "+2.4" with no unit will misread it.
+        # Reassigned rather than mutated so SQLAlchemy sees the JSON change.
+        classification.training_metrics = {
+            **(classification.training_metrics or {}),
+            "shap_engine": explanation.engine,
+            "shap_units": explanation.units,
+            "shap_note": explanation.unit_note,
+            "shap_base_value": round(explanation.base_value, 6),
+        }
+        self.session.flush()
+        self._step(run, Phase.EXPLAIN, "explain_prediction",
+                   rationale=("Computed feature attributions with the '{0}' engine. "
+                              "Top driver: {1}").format(
+                       explanation.engine,
+                       explanation.entries[0]["label"] if explanation.entries else "none"),
+                   decision=explanation.engine, iteration=state.iteration,
+                   duration_ms=_ms(step_start))
+
+        # ---- correlation (Component 12) ------------------------------
+        step_start = time.perf_counter()
+        correlated = correlation_module.correlate(
+            evidence_items=state.evidence, string_values=string_values,
+            dynamic_events=dynamic_events, classification=prediction,
+            assessment=state.assessment, native_ratio=native_ratio,
+        )
+        repo.save_attack_mappings(self.session, run, correlated.attack_mappings)
+        repo.save_iocs(self.session, run, sample,
+                       [i.to_dict() for i in correlated.indicators])
+
+        similarity = state.tool_summaries.get("similarity", {}).get("matches", [])
+        if similarity:
+            repo.save_similar_samples(self.session, run, sample, similarity)
+
+        run.verdict = correlated.verdict
+        run.confidence = correlated.confidence
+        run.threat_score = correlated.threat_score
+        run.severity = correlated.severity
+        run.malware_family = correlated.malware_family
+
+        self._step(run, Phase.CORRELATE, "correlate_evidence",
+                   rationale=correlated.rationale, decision=correlated.verdict,
+                   iteration=state.iteration, duration_ms=_ms(step_start),
+                   state_delta={"threat_score": correlated.threat_score,
+                                "severity": correlated.severity,
+                                "techniques": len(correlated.attack_mappings),
+                                "iocs": correlated.ioc_summary.get("actionable", 0)})
+
+        # ---- AI investigation (Component 13) -------------------------
+        step_start = time.perf_counter()
+        investigator = get_investigator()
+        insights = investigator.investigate(InvestigationContext(
+            sample_id=sample.sample_id, filename=sample.safe_filename,
+            file_format=sample.file_format, variant=state.variant,
+            size=sample.size, sha256=sample.sha256,
+            evidence_items=state.evidence, assessment=state.assessment,
+            classification=prediction, correlation=correlated,
+            dynamic_report=dynamic_report,
+            tool_implementations=state.tool_implementations,
+            native_ratio=native_ratio, iterations=run.iterations,
+        ))
+        repo.save_insights(self.session, run, [i.to_dict() for i in insights])
+        self._step(run, Phase.INVESTIGATE, "generate_narrative",
+                   rationale="Produced {0} analyst-facing insight(s) with the '{1}' "
+                             "backend.".format(len(insights), investigator.backend),
+                   decision=investigator.backend, iteration=state.iteration,
+                   duration_ms=_ms(step_start))
+
+        # ---- conclude -------------------------------------------------
+        self._step(run, Phase.CONCLUDE, "finalise",
+                   rationale=("Investigation concluded after {0} iteration(s): {1}. "
+                              "Verdict '{2}' at {3:.0%} confidence, threat score "
+                              "{4:.0f}/100 ({5}).").format(
+                       run.iterations, state.stop_reason, correlated.verdict,
+                       correlated.confidence, correlated.threat_score,
+                       correlated.severity),
+                   decision=correlated.verdict, iteration=state.iteration)
+        self.session.commit()
+
+    # ------------------------------------------------------------------
+    def _step(self, run, phase: str, action: str, *, rationale: str = "",
+              target: str | None = None, decision: str | None = None,
+              iteration: int = 0, duration_ms: int = 0,
+              status: str = "completed", state_delta: dict | None = None) -> None:
+        repo.add_agent_step(
+            self.session, run, phase=phase, action=action, rationale=rationale,
+            target=target, decision=decision, iteration=iteration,
+            duration_ms=duration_ms, status=status, state_delta=state_delta or {},
+        )
+        self._step_index += 1
+
+
+# --------------------------------------------------------------------------
+def _behavioural_evidence(report) -> list:
+    """Convert dynamic telemetry into evidence rows.
+
+    The critical rule: **simulated events carry zero weight.**
+
+    A simulated event is not an independent observation. It was projected from
+    a static finding that has *already* been weighed - the "registry write"
+    event exists only because the import table showed RegSetValueEx, and that
+    import was scored when it was found. Counting the projection as well scores
+    the same fact twice, and in testing that alone was enough to push an
+    ordinary Windows system binary from "benign" to "suspicious" purely by
+    running the simulator over it.
+
+    So simulated events are recorded as neutral context: they populate the
+    behavioural timeline an analyst reads and they feed IOC extraction, but
+    they move no score and map no ATT&CK technique. Only genuinely *observed*
+    behaviour from a real detonation adds evidential weight, because only that
+    is new information.
+    """
+    from malsight.tools.base import Direction, evidence
+
+    severity_weights = {"critical": 3.0, "high": 2.0, "medium": 1.2,
+                        "low": 0.6, "informational": 0.0}
+    items = []
+    seen: set[tuple] = set()
+
+    for event in report.events:
+        severity = event.get("severity", "informational")
+        key = (event.get("operation"), event.get("target"))
+        if key in seen:
+            continue
+        seen.add(key)
+
+        detail = event.get("detail") or {}
+        simulated = bool(detail.get("simulated"))
+        weight = 0.0 if simulated else severity_weights.get(severity, 0.0)
+        if not simulated and weight <= 0:
+            continue
+
+        items.append(evidence(
+            "behaviour", "dynamic.{0}".format(str(event.get("operation", "event")).lower()
+                                              .replace(" ", "_")),
+            str(event.get("target", ""))[:200],
+            description="{0}: {1} -> {2}.{3}".format(
+                event.get("source", "dynamic"), event.get("operation", ""),
+                str(event.get("target", ""))[:160],
+                " Projected from: {0}. Recorded as context only - a restatement "
+                "of a static finding that was already weighed, not an "
+                "independent observation.".format(detail["derived_from"])
+                if simulated and detail.get("derived_from") else ""),
+            confidence=0.6 if simulated else 0.9,
+            weight=weight,
+            direction=Direction.NEUTRAL if simulated else Direction.SUPPORTING,
+            severity="informational" if simulated else severity,
+            attack_technique=None if simulated else _technique_for_event(event),
+            context=dict(event),
+            source_tool=str(event.get("source", "dynamic")),
+            source_component="dynamic-simulated" if simulated else "dynamic",
+            implementation="fallback" if simulated else "native",
+        ))
+    return items
+
+
+def _technique_for_event(event: dict) -> str | None:
+    operation = str(event.get("operation", "")).lower()
+    target = str(event.get("target", "")).lower()
+    if "remotethread" in operation:
+        return "T1055.002"
+    if "registryvalueset" in operation and "run" in target:
+        return "T1547.001"
+    if "serviceinstall" in operation:
+        return "T1543.003"
+    if "schtasks" in target:
+        return "T1053.005"
+    if "vssadmin" in target or "delete shadows" in target:
+        return "T1490"
+    if "lsass" in target:
+        return "T1003.001"
+    if "login data" in target or "credential" in target:
+        return "T1555.003"
+    if operation.startswith("dns") or "http request" in operation:
+        return "T1071.001"
+    if "networkconnect" in operation:
+        return "T1071"
+    if "createmutant" in operation:
+        return "T1480"
+    return None
+
+
+def _ms(start: float) -> int:
+    return int((time.perf_counter() - start) * 1000)

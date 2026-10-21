@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""
+MalSight :: Agentic Malware Analysis Architecture - entry point.
+
+    python main.py                       start the web dashboard + API
+    python main.py serve --port 8080     start on a different port
+    python main.py init-db               create the schema and exit
+    python main.py init-db --drop        recreate the schema (destroys data)
+    python main.py analyze <file>...     analyse files from the command line
+    python main.py fixtures              generate the inert test fixtures
+    python main.py train                 train the bootstrap model
+    python main.py status                show tooling / model / config state
+    python main.py report <run-id> --format pdf
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+# Make the package importable when run from a checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from malsight.config import settings  # noqa: E402
+from malsight.core.logging_conf import configure_logging, get_logger  # noqa: E402
+
+log = get_logger("malsight.main")
+
+BANNER = r"""
+  __  __       _ ____  _       _     _
+ |  \/  | __ _| / ___|(_) __ _| |__ | |_
+ | |\/| |/ _` | \___ \| |/ _` | '_ \| __|
+ | |  | | (_| | |___) | | (_| | | | | |_
+ |_|  |_|\__,_|_|____/|_|\__, |_| |_|\__|
+                         |___/
+ {tagline}  v{version}
+"""
+
+
+# ==========================================================================
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    host = args.host or settings.HOST
+    port = args.port or settings.PORT
+
+    print(BANNER.format(tagline=settings.APP_TAGLINE, version=settings.VERSION))
+    print("  Dashboard   http://{0}:{1}".format(host, port))
+    print("  API docs    http://{0}:{1}/api/docs".format(host, port))
+    print("  Database    {0}".format("SQLite" if settings.is_sqlite else "PostgreSQL"))
+    print("  Quarantine  {0}".format(settings.QUARANTINE_DIR))
+    print("  Defang      {0}".format(settings.DEFANG_METHOD))
+    print()
+
+    if settings.is_production and not settings.SECRET_KEY:
+        log.warning("Running in production without MALSIGHT_SECRET_KEY set")
+
+    uvicorn.run(
+        "malsight.web.app:app",
+        host=host, port=port, reload=args.reload,
+        log_level="info" if not settings.DEBUG else "debug",
+    )
+    return 0
+
+
+def cmd_init_db(args) -> int:
+    from malsight.db.base import init_db
+
+    if args.drop:
+        answer = input("This DESTROYS all analysis data. Type 'yes' to continue: ")
+        if answer.strip().lower() != "yes":
+            print("Aborted.")
+            return 1
+    init_db(drop=args.drop)
+    print("Schema ready at {0}".format(
+        settings.DATABASE_URL if not settings.is_sqlite else settings.DATA_DIR / "malsight.db"))
+    return 0
+
+
+def cmd_analyze(args) -> int:
+    from malsight.agent.runner import analyze_now
+    from malsight.db.base import SessionLocal, init_db
+    from malsight.ingest.pipeline import ingest_sample
+
+    init_db()
+    paths = []
+    for pattern in args.paths:
+        path = Path(pattern)
+        paths.extend(sorted(path.parent.glob(path.name)) if "*" in pattern else [path])
+
+    exit_code = 0
+    for path in paths:
+        if not path.is_file():
+            print("  skip  {0}  (not a file)".format(path))
+            exit_code = 1
+            continue
+
+        session = SessionLocal()
+        try:
+            result = ingest_sample(
+                session, filename=path.name, data=path.read_bytes(),
+                submitted_by="cli", channel="cli",
+            )
+            session.commit()
+            sample_id = result.sample.sample_id
+            duplicate = result.is_duplicate
+            for warning in result.warnings:
+                print("  note  {0}".format(warning))
+        except Exception as exc:  # noqa: BLE001
+            print("  FAIL  {0}: {1}".format(path.name, exc))
+            exit_code = 1
+            continue
+        finally:
+            session.close()
+
+        if duplicate and not args.force:
+            print("  dup   {0} -> {1} (use --force to re-analyse)".format(
+                path.name, sample_id))
+            continue
+
+        run = analyze_now(sample_id, approved_by=args.approve)
+        print("  {0}  {1:<26} {2:<10} score {3:>5.1f}  {4:<13} {5}".format(
+            sample_id, path.name[:26], run.verdict, run.threat_score,
+            run.severity, run.malware_family or ""))
+        if run.error:
+            print("        error: {0}".format(run.error.splitlines()[0][:150]))
+            exit_code = 1
+
+        if args.report:
+            from malsight.reporting import service as report_service
+
+            session = SessionLocal()
+            try:
+                report = report_service.generate(session, run.run_id, args.report,
+                                                 actor="cli")
+                print("        report: {0}".format(report.path))
+            finally:
+                session.close()
+    return exit_code
+
+
+def cmd_fixtures(args) -> int:
+    from tests.make_fixtures import main as make
+
+    return make(args.outdir)
+
+
+def cmd_train(args) -> int:
+    from malsight.ml.classifier import MalSightClassifier, sklearn_available
+
+    if not sklearn_available():
+        print("scikit-learn is not installed. Run: pip install -r requirements.txt")
+        return 1
+
+    classifier = MalSightClassifier()
+
+    if args.dataset == "bootstrap":
+        metrics = classifier.train_bootstrap(samples=args.samples)
+        caveat = ("These figures describe how well the model learned the SYNTHETIC\n"
+                  "archetypes, NOT real-world detection performance.")
+    else:
+        if not args.data_path:
+            print("--data-path is required for --dataset {0}".format(args.dataset))
+            print("Download EMBER from https://github.com/elastic/ember and point")
+            print("--data-path at the extracted directory.")
+            return 1
+        try:
+            metrics = classifier.train_from_dataset(
+                args.dataset, args.data_path, limit=args.limit)
+        except (FileNotFoundError, ValueError) as exc:
+            print("Failed: {0}".format(exc))
+            return 1
+        caveat = (
+            "Trained on the corpus at --data-path. These figures are only as\n"
+            "meaningful as that data: against the real EMBER corpus they are a\n"
+            "result worth reporting; against the format fixture in\n"
+            "tests/make_ember_fixture.py they describe the fixture generator.\n"
+            "\nSet MALSIGHT_ML_TRAINED_SCHEMA={0} to use this model in preference\n"
+            "to the bootstrap one.".format(classifier.trained_schema))
+
+    print("Trained {0} ({1})  schema {2}".format(
+        classifier.model_name, metrics["backend"], classifier.trained_schema))
+    for key in ("accuracy", "precision", "recall", "f1", "roc_auc", "brier"):
+        if key in metrics:
+            print("  {0:<10} {1}".format(key, metrics[key]))
+    if metrics.get("labelled"):
+        print("  {0:<10} {1:,} ({2:,} malicious / {3:,} benign)".format(
+            "samples", metrics["labelled"], metrics["malicious"], metrics["benign"]))
+    print("\nModel     {0}".format(classifier.model_path))
+    print("Card      {0}".format(classifier.card_path))
+    print("\n" + caveat)
+    return 0
+
+
+def cmd_datasets(args) -> int:
+    from malsight.ml.datasets import ADAPTERS, available
+
+    print("Available training datasets:\n")
+    for name in available():
+        meta = ADAPTERS[name].describe()
+        print("  {0}".format(name))
+        print("    source   : {0}".format(meta["url"]))
+        print("    schema   : {0}  ({1} of {2} v1 features)".format(
+            meta["schema_version"], meta["feature_count"],
+            meta["feature_count"] + meta["missing_count"]))
+        print("    excluded : {0} tool-derived features with no equivalent".format(
+            meta["missing_count"]))
+        print("    {0}\n".format(meta["note"]))
+    print("Usage:")
+    print("  python main.py train --dataset ember --data-path <dir> [--limit N]")
+    return 0
+
+
+def cmd_status(args) -> int:
+    from malsight.core.exec_guard import tool_inventory
+    from malsight.db.base import healthcheck
+    from malsight.dynamic.sandbox import backend_status
+    from malsight.ml.classifier import get_classifier, sklearn_available
+    from malsight.reporting.renderers import available_formats
+    from malsight.tools.base import tool_catalog
+
+    print(BANNER.format(tagline=settings.APP_TAGLINE, version=settings.VERSION))
+
+    print("CONFIGURATION")
+    for key, value in settings.describe().items():
+        print("  {0:<26} {1}".format(key, value))
+
+    print("\nDATABASE")
+    for key, value in healthcheck().items():
+        print("  {0:<26} {1}".format(key, value))
+
+    print("\nSTATIC TOOLS")
+    for tool in tool_catalog():
+        marker = "native " if tool["implementation"] in ("native", "library") else "fallback"
+        print("  {0:<14} {1:<9} {2}".format(tool["name"], marker, tool["description"][:56]))
+
+    print("\nNATIVE BINARIES")
+    for entry in tool_inventory():
+        state = entry["path"] if entry["available"] else entry["reason"]
+        print("  {0:<18} {1:<9} {2}".format(
+            entry["name"], "found" if entry["available"] else "absent", str(state)[:70]))
+
+    print("\nDYNAMIC BACKENDS")
+    for backend in backend_status():
+        print("  {0:<12} {1:<14} {2}".format(
+            backend["name"] + ("*" if backend["active"] else ""),
+            "ready" if backend["available"] else "unconfigured",
+            backend["reason"] or ("never executes the sample" if backend["simulated"]
+                                  else "executes the sample")))
+
+    print("\nMACHINE LEARNING")
+    classifier = get_classifier()
+    print("  {0:<26} {1}".format("scikit-learn", sklearn_available()))
+    print("  {0:<26} {1}".format("model trained", classifier.is_trained()))
+    card = classifier.model_card()
+    if card.get("metrics"):
+        print("  {0:<26} {1}".format("training source", card.get("training_source")))
+        for key in ("accuracy", "f1", "roc_auc", "brier"):
+            print("  {0:<26} {1}".format(key, card["metrics"].get(key)))
+
+    print("\nREPORTING")
+    print("  {0:<26} {1}".format("formats", ", ".join(available_formats())))
+    return 0
+
+
+def cmd_report(args) -> int:
+    from malsight.db.base import SessionLocal
+    from malsight.reporting import service as report_service
+
+    session = SessionLocal()
+    try:
+        report = report_service.generate(session, args.run_id, args.format, actor="cli")
+        print("{0}  {1:,} bytes".format(report.path, report.size))
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        print("Failed: {0}".format(exc))
+        return 1
+    finally:
+        session.close()
+
+
+# ==========================================================================
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="malsight",
+        description="{0} - {1}".format(settings.APP_NAME, settings.APP_TAGLINE),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    serve = sub.add_parser("serve", help="start the web dashboard and API")
+    serve.add_argument("--host", default=None)
+    serve.add_argument("--port", type=int, default=None)
+    serve.add_argument("--reload", action="store_true", help="auto-reload on edits")
+    serve.set_defaults(func=cmd_serve)
+
+    initdb = sub.add_parser("init-db", help="create the database schema")
+    initdb.add_argument("--drop", action="store_true", help="drop existing tables first")
+    initdb.set_defaults(func=cmd_init_db)
+
+    analyze = sub.add_parser("analyze", help="analyse one or more files")
+    analyze.add_argument("paths", nargs="+")
+    analyze.add_argument("--report", choices=["json", "html", "pdf"], default=None)
+    analyze.add_argument("--force", action="store_true", help="re-analyse duplicates")
+    analyze.add_argument("--approve", default=None,
+                         help="approval note permitting live detonation")
+    analyze.set_defaults(func=cmd_analyze)
+
+    fixtures = sub.add_parser("fixtures", help="generate the inert test fixtures")
+    fixtures.add_argument("outdir", nargs="?", default="samples")
+    fixtures.set_defaults(func=cmd_fixtures)
+
+    train = sub.add_parser("train", help="train the classifier")
+    train.add_argument("--dataset", default="bootstrap",
+                       help="bootstrap (synthetic) or a real corpus, e.g. ember")
+    train.add_argument("--data-path", default=None,
+                       help="directory holding the dataset's feature files")
+    train.add_argument("--limit", type=int, default=None,
+                       help="cap the number of records read")
+    train.add_argument("--samples", type=int, default=3000,
+                       help="synthetic corpus size (bootstrap only)")
+    train.set_defaults(func=cmd_train)
+
+    datasets = sub.add_parser("datasets", help="list available training datasets")
+    datasets.set_defaults(func=cmd_datasets)
+
+    status = sub.add_parser("status", help="show tooling and model state")
+    status.set_defaults(func=cmd_status)
+
+    report = sub.add_parser("report", help="render a report for a run")
+    report.add_argument("run_id")
+    report.add_argument("--format", choices=["json", "html", "pdf"], default="html")
+    report.set_defaults(func=cmd_report)
+
+    return parser
+
+
+def main(argv=None) -> int:
+    configure_logging()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        # Bare `python main.py` starts the dashboard, which is what a demo wants.
+        args = parser.parse_args(["serve"])
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\nInterrupted.")
+        sys.exit(130)

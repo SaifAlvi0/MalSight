@@ -1,0 +1,99 @@
+# ===========================================================================
+# MalSight :: Agentic Malware Analysis Architecture
+#
+#   docker compose up --build          start MalSight + PostgreSQL
+#   docker compose --profile sqlite up start MalSight alone, on SQLite
+#
+# The default stack runs PostgreSQL because that is the intended production
+# store. The `sqlite` profile exists so the whole platform can be demonstrated
+# from a single container with no database to provision.
+# ===========================================================================
+
+services:
+
+  db:
+    image: postgres:16-alpine
+    container_name: malsight-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: malsight
+      POSTGRES_USER: malsight
+      # Override in a .env file next to this compose file for anything that is
+      # not a local demo.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-malsight-dev-password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U malsight -d malsight"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Not published to the host: only the application container needs it.
+    expose:
+      - "5432"
+    networks: [malsight]
+
+  app:
+    build: .
+    image: malsight:1.0
+    container_name: malsight
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MALSIGHT_DATABASE_URL: >-
+        postgresql+psycopg://malsight:${POSTGRES_PASSWORD:-malsight-dev-password}@db:5432/malsight
+      MALSIGHT_ENV: production
+      MALSIGHT_DEBUG: "0"
+      # MUST be set for a real deployment: without it sessions reset on restart.
+      MALSIGHT_SECRET_KEY: ${MALSIGHT_SECRET_KEY:-}
+      # Back this up. Losing it makes every quarantined sample unrecoverable.
+      MALSIGHT_DEFANG_AES_KEY: ${MALSIGHT_DEFANG_AES_KEY:-}
+      MALSIGHT_DYNAMIC_BACKEND: projection
+      MALSIGHT_AI_BACKEND: ${MALSIGHT_AI_BACKEND:-local}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      # Bound to localhost by default. MalSight ships without authentication,
+      # so do not expose it on 0.0.0.0 without an authenticating proxy in front.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Sample material and reports live on a named volume, outside the
+      # application directory and outside any web-served path (SC-3).
+      - malsight-data:/data
+      # Drop your own YARA rules in ./rules/yara on the host.
+      - ./rules:/app/rules:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks: [malsight]
+
+  # --- single-container demo, no database server --------------------------
+  app-sqlite:
+    build: .
+    image: malsight:1.0
+    container_name: malsight-sqlite
+    profiles: ["sqlite"]
+    restart: unless-stopped
+    environment:
+      MALSIGHT_DATABASE_URL: ""        # empty selects the SQLite default
+      MALSIGHT_DYNAMIC_BACKEND: projection
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - malsight-data:/data
+      - ./rules:/app/rules:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks: [malsight]
+
+volumes:
+  pgdata:
+  malsight-data:
+
+networks:
+  malsight:
+    driver: bridge

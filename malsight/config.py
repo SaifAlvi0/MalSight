@@ -1,0 +1,238 @@
+"""
+MalSight :: Central configuration.
+
+All runtime paths, security toggles and thresholds are resolved here exactly
+once, at import time, so that every subsystem (ingest, tooling, agent, web)
+shares one authoritative view of the deployment.
+
+Configuration precedence:  environment variables  >  .env file  >  defaults.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+from pathlib import Path
+from typing import Final
+
+# --------------------------------------------------------------------------
+# .env loading (dependency-free: we do not want a hard requirement on
+# pydantic-settings just to read a handful of keys).
+# --------------------------------------------------------------------------
+PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(PROJECT_ROOT / ".env")
+
+
+def _env(key: str, default: str) -> str:
+    return os.environ.get(key, default)
+
+
+def _env_bool(key: str, default: bool) -> bool:
+    return _env(key, "1" if default else "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(key: str, default: int) -> int:
+    try:
+        return int(_env(key, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(key: str, default: float) -> float:
+    try:
+        return float(_env(key, str(default)))
+    except ValueError:
+        return default
+
+
+class Settings:
+    """Immutable-by-convention settings object. Instantiated once as `settings`."""
+
+    # ---------------- Application ----------------
+    APP_NAME: str = "MalSight"
+    APP_TAGLINE: str = "Agentic Malware Analysis Architecture"
+    VERSION: str = "1.0.0"
+    FEATURE_SCHEMA_VERSION: str = "v1"
+    ENV: str = _env("MALSIGHT_ENV", "development")
+    DEBUG: bool = _env_bool("MALSIGHT_DEBUG", True)
+
+    HOST: str = _env("MALSIGHT_HOST", "127.0.0.1")
+    PORT: int = _env_int("MALSIGHT_PORT", 8000)
+
+    # Used for session/CSRF signing. A generated ephemeral key means sessions
+    # do not survive a restart - acceptable for dev, flagged loudly in prod.
+    SECRET_KEY: str = _env("MALSIGHT_SECRET_KEY", secrets.token_urlsafe(48))
+
+    # ---------------- Storage ----------------
+    # NOTE: DATA_DIR intentionally sits OUTSIDE the web static root. Nothing
+    # under it is ever mounted by StaticFiles (security control SC-3).
+    DATA_DIR: Path = Path(_env("MALSIGHT_DATA_DIR", str(PROJECT_ROOT / "data"))).resolve()
+    QUARANTINE_DIR: Path = DATA_DIR / "quarantine"
+    REPORT_DIR: Path = DATA_DIR / "reports"
+    MODEL_DIR: Path = DATA_DIR / "models"
+    ARTIFACT_DIR: Path = DATA_DIR / "artifacts"
+    LOG_DIR: Path = DATA_DIR / "logs"
+    RULES_DIR: Path = Path(_env("MALSIGHT_RULES_DIR", str(PROJECT_ROOT / "rules"))).resolve()
+
+    # ---------------- Database ----------------
+    # Postgres when provided, otherwise a local SQLite file (zero-config path).
+    DATABASE_URL: str = _env(
+        "MALSIGHT_DATABASE_URL",
+        "sqlite:///" + (DATA_DIR / "malsight.db").as_posix(),
+    )
+    DB_ECHO: bool = _env_bool("MALSIGHT_DB_ECHO", False)
+
+    # ---------------- Ingestion limits ----------------
+    MAX_UPLOAD_BYTES: int = _env_int("MALSIGHT_MAX_UPLOAD_BYTES", 128 * 1024 * 1024)
+    MIN_UPLOAD_BYTES: int = 64
+    ALLOWED_EXTENSIONS: frozenset = frozenset({".exe", ".dll", ".sys", ".scr", ".cpl"})
+    # Declared but not yet routed - the router rejects these with a clear reason.
+    FUTURE_EXTENSIONS: frozenset = frozenset(
+        {".doc", ".docx", ".xls", ".xlsx", ".pdf", ".ps1", ".js", ".vbs"}
+    )
+    UPLOAD_CHUNK_BYTES: int = 1024 * 1024
+
+    # ---------------- Security controls ----------------
+    # SC-1: samples are never written to disk in executable form.
+    DEFANG_METHOD: str = _env("MALSIGHT_DEFANG_METHOD", "aes").lower()  # aes | xor
+    DEFANG_XOR_KEY: int = _env_int("MALSIGHT_DEFANG_XOR_KEY", 0x55) & 0xFF
+    # 32-byte key material for AES-256-GCM, hex encoded. Derived from SECRET_KEY
+    # when unset so that a fresh checkout still works end to end.
+    DEFANG_AES_KEY_HEX: str = _env("MALSIGHT_DEFANG_AES_KEY", "")
+    QUARANTINE_SUFFIX: str = ".bin.vir"
+
+    # SC-2: external tool execution.
+    ALLOW_EXTERNAL_TOOLS: bool = _env_bool("MALSIGHT_ALLOW_EXTERNAL_TOOLS", True)
+    TOOL_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_TOOL_TIMEOUT", 120)
+    GHIDRA_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_GHIDRA_TIMEOUT", 600)
+
+    # Explicit allowlist of binaries the wrapper layer may ever invoke.
+    TOOL_BINARY_ALLOWLIST: frozenset = frozenset(
+        {
+            "die", "diec", "diec.exe", "die.exe",
+            "yara", "yara.exe", "yr", "yr.exe",
+            "floss", "floss.exe",
+            "capa", "capa.exe",
+            "analyzeHeadless", "analyzeHeadless.bat",
+            "tlsh", "tlsh.exe", "ssdeep", "ssdeep.exe",
+        }
+    )
+
+    # Optional explicit paths to native tools (bypasses $PATH lookup).
+    DIE_PATH: str = _env("MALSIGHT_DIE_PATH", "")
+    YARA_PATH: str = _env("MALSIGHT_YARA_PATH", "")
+    FLOSS_PATH: str = _env("MALSIGHT_FLOSS_PATH", "")
+    CAPA_PATH: str = _env("MALSIGHT_CAPA_PATH", "")
+    GHIDRA_HEADLESS_PATH: str = _env("MALSIGHT_GHIDRA_HEADLESS", "")
+
+    # ---------------- Orchestrator agent ----------------
+    AGENT_MAX_ITERATIONS: int = _env_int("MALSIGHT_AGENT_MAX_ITERATIONS", 8)
+    AGENT_EVIDENCE_SUFFICIENCY: float = _env_float("MALSIGHT_AGENT_SUFFICIENCY", 0.72)
+    AGENT_MIN_EVIDENCE_ITEMS: int = _env_int("MALSIGHT_AGENT_MIN_EVIDENCE", 12)
+
+    # ---------------- Dynamic analysis (Component 11) ----------------
+    # Simulation is the default. Real detonation requires BOTH an explicit
+    # config flag and a per-sample human approval recorded in the database.
+    DYNAMIC_ENABLED: bool = _env_bool("MALSIGHT_DYNAMIC_ENABLED", True)
+    DYNAMIC_BACKEND: str = _env("MALSIGHT_DYNAMIC_BACKEND", "projection").lower()
+    DYNAMIC_REQUIRE_APPROVAL: bool = _env_bool("MALSIGHT_DYNAMIC_REQUIRE_APPROVAL", True)
+    DYNAMIC_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_DYNAMIC_TIMEOUT", 180)
+    VMWARE_VMRUN_PATH: str = _env("MALSIGHT_VMRUN_PATH", "")
+    VMWARE_VMX_PATH: str = _env("MALSIGHT_VMX_PATH", "")
+    VMWARE_SNAPSHOT: str = _env("MALSIGHT_VM_SNAPSHOT", "clean-baseline")
+    CUCKOO_API_URL: str = _env("MALSIGHT_CUCKOO_URL", "")
+    CUCKOO_API_TOKEN: str = _env("MALSIGHT_CUCKOO_TOKEN", "")
+
+    # ---------------- ML (Components 8/9) ----------------
+    ML_MODEL_NAME: str = _env("MALSIGHT_ML_MODEL", "randomforest")
+    # Which trained feature subset to load. "v1" is the full schema (the
+    # synthetic bootstrap corpus); "v1-ember" is the subset EMBER can supply.
+    # Set this once a dataset-trained model exists so it is used in preference
+    # to the bootstrap one.
+    ML_TRAINED_SCHEMA: str = _env("MALSIGHT_ML_TRAINED_SCHEMA", "v1")
+    ML_DECISION_THRESHOLD: float = _env_float("MALSIGHT_ML_THRESHOLD", 0.5)
+    ML_CALIBRATION: str = _env("MALSIGHT_ML_CALIBRATION", "isotonic")
+    SHAP_TOP_K: int = _env_int("MALSIGHT_SHAP_TOP_K", 5)
+
+    # ---------------- Similarity (TLSH / ssdeep) ----------------
+    TLSH_MATCH_DISTANCE: int = _env_int("MALSIGHT_TLSH_DISTANCE", 80)
+    SSDEEP_MATCH_SCORE: int = _env_int("MALSIGHT_SSDEEP_SCORE", 55)
+
+    # ---------------- AI investigation layer (Component 13) ----------------
+    AI_BACKEND: str = _env("MALSIGHT_AI_BACKEND", "local")  # local | anthropic
+    ANTHROPIC_API_KEY: str = _env("ANTHROPIC_API_KEY", "")
+    ANTHROPIC_MODEL: str = _env("MALSIGHT_AI_MODEL", "claude-sonnet-5")
+    AI_MAX_TOKENS: int = _env_int("MALSIGHT_AI_MAX_TOKENS", 2048)
+
+    # ---------------- Scoring thresholds ----------------
+    SEVERITY_BANDS: tuple = (
+        ("critical", 85.0),
+        ("high", 70.0),
+        ("medium", 45.0),
+        ("low", 20.0),
+        ("informational", 0.0),
+    )
+
+    # ---------------- Derived helpers ----------------
+    @property
+    def is_sqlite(self) -> bool:
+        return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENV.lower() in {"prod", "production"}
+
+    def ensure_directories(self) -> None:
+        """Create every runtime directory. Idempotent; safe to call repeatedly."""
+        for path in (
+            self.DATA_DIR,
+            self.QUARANTINE_DIR,
+            self.REPORT_DIR,
+            self.MODEL_DIR,
+            self.ARTIFACT_DIR,
+            self.LOG_DIR,
+            self.RULES_DIR / "yara",
+            self.RULES_DIR / "capa",
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+        # Quarantine must never be served; drop a marker deployment tooling
+        # (and humans) can grep for.
+        marker = self.QUARANTINE_DIR / "DO_NOT_SERVE.txt"
+        if not marker.exists():
+            marker.write_text(
+                "This directory contains DEFANGED malware samples.\n"
+                "Contents are AES-256-GCM or XOR masked and carry a .bin.vir suffix.\n"
+                "It MUST NOT be exposed by any web server, file share, or sync client.\n",
+                encoding="utf-8",
+            )
+
+    def describe(self) -> dict:
+        """Redacted snapshot used by /api/health and the dashboard footer."""
+        return {
+            "app": self.APP_NAME,
+            "version": self.VERSION,
+            "env": self.ENV,
+            "database": "sqlite" if self.is_sqlite else "postgresql",
+            "defang_method": self.DEFANG_METHOD,
+            "external_tools_allowed": self.ALLOW_EXTERNAL_TOOLS,
+            "dynamic_backend": self.DYNAMIC_BACKEND,
+            "dynamic_requires_approval": self.DYNAMIC_REQUIRE_APPROVAL,
+            "ai_backend": self.AI_BACKEND,
+            "feature_schema": self.FEATURE_SCHEMA_VERSION,
+        }
+
+
+settings = Settings()
+settings.ensure_directories()
