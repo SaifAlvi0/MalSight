@@ -3,98 +3,186 @@
 {% block title %}Dashboard &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
-<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+<!-- ============ headline ============ -->
+<header class="mb-8 flex flex-wrap items-end justify-between gap-4 border-b-[3px] border-[#111] pb-4">
+  <div>
+    <div class="font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500">The case ledger</div>
+    <h1 class="mt-1 text-[44px] font-black leading-[0.95] sm:text-[56px]">Every sample, on the record.</h1>
+  </div>
+  <div class="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500" id="today"></div>
+</header>
 
-  <!-- ===================== left ===================== -->
-  <div class="space-y-6">
+<div class="grid gap-8 lg:grid-cols-[330px_minmax(0,1fr)]">
 
-    <!-- stat tiles -->
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-      {% set tiles = [
-        ('Samples', stats.total_samples, 'text-white', 'from-brand-400 to-cyan-400', ''),
-        ('Malicious', stats.malicious, 'text-red-400', 'from-red-500 to-orange-500', 'malicious'),
-        ('Suspicious', stats.suspicious, 'text-amber-400', 'from-amber-400 to-orange-500', 'suspicious'),
-        ('Benign', stats.benign, 'text-emerald-400', 'from-emerald-400 to-cyan-400', 'benign'),
-        ('Evidence', stats.total_evidence, 'text-white', 'from-brand-400 to-brand-600', ''),
-        ('IOCs', stats.total_iocs, 'text-white', 'from-cyan-400 to-brand-500', '')] %}
-      {% for label, value, colour, grad, filter in tiles %}
-      <a href="{% if filter %}/samples?verdict={{ filter }}{% else %}/samples{% endif %}"
-         class="card group relative overflow-hidden p-4">
-        <span class="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r {{ grad }} opacity-70 transition group-hover:opacity-100"></span>
-        <div class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">{{ label }}</div>
-        <div class="mt-2 text-[28px] font-bold leading-none tabular-nums {{ colour }}
-                    {% if filter %}figure-glow{% endif %}">{{ '{:,}'.format(value) }}</div>
-      </a>
-      {% endfor %}
+  <!-- ===================== left column: intake ===================== -->
+  <div class="space-y-8 lg:order-none">
+
+    <!-- upload -->
+    <div class="card p-5">
+      <div class="font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">Intake</div>
+      <h2 class="mt-1">Submit a sample</h2>
+      <p class="mt-2 text-[13px] leading-relaxed text-slate-400">
+        Accepts {{ allowed|join(', ') }} up to {{ max_mb }} MiB. The file is sealed into
+        quarantine on arrival &mdash; it is never stored in an executable form.
+      </p>
+
+      <form action="/upload" method="post" enctype="multipart/form-data" class="mt-4" id="uploadForm">
+        <label id="drop"
+               class="flex cursor-pointer flex-col items-start justify-center gap-1 border-2 border-dashed border-[#111] bg-ink-950 px-4 py-6 transition hover:bg-[#ffe14d]">
+          <span class="display text-[22px] font-bold leading-tight" id="dropLabel">Drop a file here,<br>or click to browse.</span>
+          <span class="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-500">Handled as live malware at every step</span>
+          <input type="file" name="file" id="fileInput" class="hidden" required
+                 accept=".exe,.dll,.sys,.scr,.cpl">
+        </label>
+
+        <label class="mt-3 flex items-center gap-2 text-[13px] text-slate-300">
+          <input type="checkbox" name="analyze" value="1" checked
+                 class="h-4 w-4 border-2 border-[#111] accent-[#111]">
+          Start analysis immediately
+        </label>
+
+        <button type="submit" id="submitBtn" disabled
+                class="mt-4 w-full bg-brand-600 px-4 py-3 text-[13px] font-bold disabled:cursor-not-allowed disabled:opacity-35">
+          Analyse sample &rarr;
+        </button>
+      </form>
     </div>
 
     <!-- in-flight -->
     {% if active_jobs %}
-    <div class="card p-4">
-      <div class="mb-3 flex items-center gap-2 text-sm font-semibold">
-        <span class="relative flex h-2 w-2">
-          <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-500 opacity-75"></span>
-          <span class="relative inline-flex h-2 w-2 rounded-full bg-brand-500"></span>
-        </span>
-        Analyses in progress
-      </div>
-      <div class="space-y-2">
+    <div class="card p-5">
+      <h2 class="flex items-center gap-2">
+        <span class="inline-block h-3 w-3 animate-pulse bg-[#ffe14d] ring-2 ring-[#111]"></span>
+        In progress
+      </h2>
+      <div class="mt-3 divide-y divide-[#d3c9b3] border-y-2 border-[#111]">
         {% for job in active_jobs %}
-        <a href="/run/{{ job.run_id }}" class="flex items-center justify-between rounded-lg bg-ink-800 px-3 py-2 text-sm hover:bg-ink-700">
-          <span class="font-mono text-xs text-slate-400">{{ job.sample_id }}</span>
-          <span class="text-xs text-brand-400">{{ job.phase }}</span>
+        <a href="/run/{{ job.run_id }}" class="flex items-center justify-between py-2 text-sm hover:bg-[#ffe14d]">
+          <span class="font-mono text-xs">{{ job.sample_id }}</span>
+          <span class="font-mono text-[11px] uppercase text-slate-500">{{ job.phase }}</span>
         </a>
         {% endfor %}
       </div>
     </div>
     {% endif %}
 
+    <!-- severity distribution -->
+    {% if stats.severity %}
+    <div class="card p-5">
+      <h2>Severity</h2>
+      {% set order = ['critical','high','medium','low','informational'] %}
+      {% set fills = {'critical':'#7a1414','high':'#d9581a','medium':'#e0a400','low':'#1d6fa5','informational':'#fbf8f1'} %}
+      {% set total = stats.severity.values()|sum %}
+      <div class="mt-4 flex h-6 border-2 border-[#111]">
+        {% for key in order %}{% if stats.severity.get(key) %}
+          <div class="border-r-2 border-[#111] last:border-r-0"
+               style="background: {{ fills[key] }}; width: {{ (100 * stats.severity[key] / total)|round(1) }}%"></div>
+        {% endif %}{% endfor %}
+      </div>
+      <table class="mt-4 w-full text-[13px]">
+        {% for key in order %}{% if stats.severity.get(key) %}
+        <tr class="border-b border-dotted border-[#9c917a] last:border-0">
+          <td class="py-1.5"><span class="sb sb-{{ key }}">{{ key }}</span></td>
+          <td class="py-1.5 text-right font-mono">{{ stats.severity[key] }}</td>
+          <td class="w-14 py-1.5 text-right font-mono text-slate-500">{{ (100 * stats.severity[key] / total)|round(0)|int }}%</td>
+        </tr>
+        {% endif %}{% endfor %}
+      </table>
+    </div>
+    {% endif %}
+
+    <!-- platform -->
+    <div class="card p-5">
+      <h2>Platform</h2>
+      <dl class="mt-3 text-[13px]">
+        {% for label, value in [
+          ('Analysis runs', '{:,}'.format(stats.total_runs)),
+          ('Mean duration', '{:,} ms'.format(stats.avg_duration_ms)),
+          ('Evidence records', '{:,}'.format(stats.total_evidence)),
+          ('Indicators', '{:,}'.format(stats.total_iocs))] %}
+        <div class="flex items-baseline gap-2 py-1.5">
+          <dt class="text-slate-400">{{ label }}</dt>
+          <span class="flex-1 border-b border-dotted border-[#9c917a]"></span>
+          <dd class="font-mono font-semibold">{{ value }}</dd>
+        </div>
+        {% endfor %}
+      </dl>
+      <a href="/tools" class="mt-4 block bg-ink-700 px-3 py-2 text-center text-[11px] font-bold">
+        Tooling &amp; model status &rarr;
+      </a>
+    </div>
+  </div>
+
+  <!-- ===================== right column: the record ===================== -->
+  <div class="min-w-0 space-y-8">
+
+    <!-- one ledger strip instead of six tiles -->
+    <div class="grid grid-cols-2 border-2 border-[#111] bg-[#fbf8f1] sm:grid-cols-3 xl:grid-cols-6">
+      {% set tiles = [
+        ('Samples', stats.total_samples, '', ''),
+        ('Malicious', stats.malicious, 'text-red-500', 'malicious'),
+        ('Suspicious', stats.suspicious, 'text-amber-400', 'suspicious'),
+        ('Benign', stats.benign, 'text-emerald-500', 'benign'),
+        ('Evidence', stats.total_evidence, '', ''),
+        ('IOCs', stats.total_iocs, '', '')] %}
+      {% for label, value, colour, filter in tiles %}
+      <a href="{% if filter %}/samples?verdict={{ filter }}{% else %}/samples{% endif %}"
+         class="block border-b-2 border-r-2 border-[#111] px-4 py-4 transition hover:bg-[#ffe14d] xl:border-b-0 {% if loop.last %}xl:border-r-0{% endif %}">
+        <div class="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">{{ label }}</div>
+        <div class="display mt-1 text-[46px] font-black leading-none tabular-nums {{ colour }}">{{ '{:,}'.format(value) }}</div>
+      </a>
+      {% endfor %}
+    </div>
+
     <!-- recent investigations -->
     <div class="card overflow-hidden">
-      <div class="flex items-center justify-between border-b border-ink-700 px-5 py-3.5">
-        <h2 class="text-sm font-semibold">Recent investigations</h2>
-        <a href="/samples" class="text-xs text-brand-400 hover:text-brand-300">View all &rarr;</a>
+      <div class="flex items-baseline justify-between px-5 py-4">
+        <h2>Recent investigations</h2>
+        <a href="/samples" class="font-mono text-[11px] uppercase tracking-[0.1em] text-brand-400">View all &rarr;</a>
       </div>
       {% if runs %}
+      <div class="overflow-x-auto">
       <table class="tbl w-full text-sm">
         <thead><tr>
-          <th class="text-left">Sample</th><th class="text-left">Verdict</th>
-          <th class="text-left">Severity</th><th class="text-right">Score</th>
-          <th class="text-left">Family</th><th class="text-right">Steps</th>
-          <th class="text-right">Time</th>
+          <th class="text-right">Score</th><th class="text-left">Verdict</th>
+          <th class="text-left">Sample</th><th class="text-left">Family</th>
+          <th class="text-left">Severity</th>
+          <th class="text-right">Steps</th><th class="text-right">Time</th>
         </tr></thead>
         <tbody>
         {% for run in runs %}
           <tr class="cursor-pointer" onclick="location.href='/run/{{ run.run_id }}'">
-            <td>
-              <div class="font-mono text-xs text-brand-400">{{ run.sample.sample_id }}</div>
-              <div class="truncate text-xs text-slate-500" style="max-width:230px">{{ run.sample.safe_filename }}</div>
+            <td class="text-right">
+              <span class="display text-[26px] font-black leading-none tabular-nums
+                {% if run.threat_score >= 70 %}text-red-500{% elif run.threat_score >= 45 %}text-amber-400{% else %}text-slate-400{% endif %}">
+                {{ '%.0f'|format(run.threat_score) }}</span>
             </td>
             <td>
               {% if run.status == 'running' or run.status == 'queued' %}
-                <span class="text-xs text-brand-400">{{ run.status }}&hellip;</span>
+                <span class="font-mono text-xs uppercase">{{ run.status }}&hellip;</span>
               {% elif run.status == 'failed' %}
-                <span class="text-xs text-red-400">failed</span>
+                <span class="font-mono text-xs uppercase text-red-500">failed</span>
               {% else %}{{ verdict_badge(run.verdict) }}{% endif %}
             </td>
-            <td>{{ severity_badge(run.severity) }}</td>
-            <td class="text-right font-mono tabular-nums
-                {% if run.threat_score >= 70 %}text-red-400{% elif run.threat_score >= 45 %}text-amber-400{% else %}text-slate-400{% endif %}">
-              {{ '%.0f'|format(run.threat_score) }}
+            <td>
+              <div class="truncate font-semibold" style="max-width:230px">{{ run.sample.safe_filename }}</div>
+              <div class="font-mono text-[11px] text-slate-500">{{ run.sample.sample_id }}</div>
             </td>
-            <td class="text-xs text-slate-400">{{ run.malware_family or '—' }}</td>
-            <td class="text-right font-mono text-xs text-slate-500">{{ run.iterations }}</td>
-            <td class="text-right font-mono text-xs text-slate-500">{{ run.duration_ms }} ms</td>
+            <td class="italic text-slate-300">{{ run.malware_family or '—' }}</td>
+            <td>{{ severity_badge(run.severity) }}</td>
+            <td class="text-right font-mono text-xs">{{ run.iterations }}</td>
+            <td class="text-right font-mono text-xs text-slate-500">{{ run.duration_ms }}&thinsp;ms</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
+      </div>
       {% else %}
-      <div class="px-5 py-14 text-center">
-        <p class="text-sm text-slate-400">No samples analysed yet.</p>
-        <p class="mt-1 text-xs text-slate-600">
-          Upload a PE file, or generate the inert test fixtures with
-          <code class="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[11px]">python tests/make_fixtures.py</code>
+      <div class="border-t-2 border-[#111] px-5 py-14">
+        <p class="display text-2xl font-bold">Nothing on the record yet.</p>
+        <p class="mt-2 text-sm text-slate-400">
+          Submit a PE file on the left, or generate the inert test fixtures with
+          <code class="bg-ink-800 px-1.5 py-0.5 font-mono text-[12px]">python tests/make_fixtures.py</code>
         </p>
       </div>
       {% endif %}
@@ -103,108 +191,26 @@
     <!-- ATT&CK rollup -->
     {% if stats.top_techniques %}
     <div class="card p-5">
-      <h2 class="mb-4 text-sm font-semibold">Most observed ATT&amp;CK techniques</h2>
+      <h2>Most observed ATT&amp;CK techniques</h2>
       {% set peak = stats.top_techniques[0].hits %}
-      <div class="space-y-2.5">
+      <ol class="mt-4">
         {% for t in stats.top_techniques %}
-        <div class="flex items-center gap-3">
+        <li class="grid grid-cols-[28px_70px_minmax(0,1fr)_40px] items-center gap-3 border-t border-[#d3c9b3] py-2.5">
+          <span class="font-mono text-[11px] text-slate-500">{{ '%02d'|format(loop.index) }}</span>
           <a href="https://attack.mitre.org/techniques/{{ t.technique_id }}/" target="_blank" rel="noopener"
-             class="w-16 shrink-0 font-mono text-xs text-brand-400 hover:underline">{{ t.technique_id }}</a>
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-xs text-slate-300">{{ t.technique }}</div>
-            <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-800">
-              <div class="h-full rounded-full bg-brand-500" style="width: {{ (100 * t.hits / peak)|round(1) }}%"></div>
+             class="font-mono text-xs font-semibold text-brand-400">{{ t.technique_id }}</a>
+          <div class="min-w-0">
+            <div class="truncate text-[14px]">{{ t.technique }}</div>
+            <div class="mt-1 h-2.5 border border-[#111] bg-transparent">
+              <div class="h-full bg-[#111]" style="width: {{ (100 * t.hits / peak)|round(1) }}%"></div>
             </div>
           </div>
-          <span class="w-7 shrink-0 text-right font-mono text-xs text-slate-500">{{ t.hits }}</span>
-        </div>
+          <span class="display text-right text-xl font-bold tabular-nums">{{ t.hits }}</span>
+        </li>
         {% endfor %}
-      </div>
+      </ol>
     </div>
     {% endif %}
-  </div>
-
-  <!-- ===================== right ===================== -->
-  <div class="space-y-6">
-
-    <!-- upload -->
-    <div class="card p-5">
-      <h2 class="text-sm font-semibold">Submit a sample</h2>
-      <p class="mt-1 text-xs leading-relaxed text-slate-500">
-        Accepts {{ allowed|join(', ') }} up to {{ max_mb }} MiB. The file is sealed into
-        quarantine on arrival &mdash; it is never stored in an executable form.
-      </p>
-
-      <form action="/upload" method="post" enctype="multipart/form-data" class="mt-4" id="uploadForm">
-        <label id="drop"
-               class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ink-600 bg-ink-800/40 px-4 py-9 text-center transition hover:border-brand-500 hover:bg-ink-800">
-          <svg class="h-8 w-8 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M12 16V4m0 0 4 4m-4-4L8 8" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round"/>
-          </svg>
-          <span class="text-sm text-slate-300" id="dropLabel">Drop a file or click to browse</span>
-          <span class="text-[11px] text-slate-600">Handled as live malware at every step</span>
-          <input type="file" name="file" id="fileInput" class="hidden" required
-                 accept=".exe,.dll,.sys,.scr,.cpl">
-        </label>
-
-        <label class="mt-3 flex items-center gap-2 text-xs text-slate-400">
-          <input type="checkbox" name="analyze" value="1" checked
-                 class="h-3.5 w-3.5 rounded border-ink-600 bg-ink-800 text-brand-500 focus:ring-0">
-          Start analysis immediately
-        </label>
-
-        <button type="submit" id="submitBtn" disabled
-                class="mt-4 w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
-          Analyse sample
-        </button>
-      </form>
-    </div>
-
-    <!-- severity distribution -->
-    {% if stats.severity %}
-    <div class="card p-5">
-      <h2 class="mb-3 text-sm font-semibold">Severity distribution</h2>
-      {% set order = ['critical','high','medium','low','informational'] %}
-      {% set colours = {'critical':'bg-red-500','high':'bg-orange-500','medium':'bg-amber-500','low':'bg-sky-500','informational':'bg-slate-600'} %}
-      {% set total = stats.severity.values()|sum %}
-      <div class="mb-3 flex h-2 overflow-hidden rounded-full bg-ink-800">
-        {% for key in order %}{% if stats.severity.get(key) %}
-          <div class="{{ colours[key] }}" style="width: {{ (100 * stats.severity[key] / total)|round(1) }}%"></div>
-        {% endif %}{% endfor %}
-      </div>
-      <div class="space-y-1.5">
-        {% for key in order %}{% if stats.severity.get(key) %}
-        <div class="flex items-center justify-between text-xs">
-          <span class="flex items-center gap-2 text-slate-400">
-            <span class="h-2 w-2 rounded-full {{ colours[key] }}"></span>{{ key }}
-          </span>
-          <span class="font-mono text-slate-500">{{ stats.severity[key] }}</span>
-        </div>
-        {% endif %}{% endfor %}
-      </div>
-    </div>
-    {% endif %}
-
-    <!-- throughput -->
-    <div class="card p-5">
-      <h2 class="mb-3 text-sm font-semibold">Platform</h2>
-      <dl class="space-y-2 text-xs">
-        {% for label, value in [
-          ('Analysis runs', '{:,}'.format(stats.total_runs)),
-          ('Mean duration', '{:,} ms'.format(stats.avg_duration_ms)),
-          ('Evidence records', '{:,}'.format(stats.total_evidence)),
-          ('Indicators', '{:,}'.format(stats.total_iocs))] %}
-        <div class="flex items-center justify-between">
-          <dt class="text-slate-500">{{ label }}</dt>
-          <dd class="font-mono text-slate-300">{{ value }}</dd>
-        </div>
-        {% endfor %}
-      </dl>
-      <a href="/tools" class="mt-4 block rounded-lg bg-ink-800 px-3 py-2 text-center text-xs text-slate-300 hover:bg-ink-700">
-        Tooling &amp; model status &rarr;
-      </a>
-    </div>
   </div>
 </div>
 {% endblock %}
@@ -212,6 +218,12 @@
 {% block scripts %}
 <script>
 (function () {
+  const today = document.getElementById('today');
+  if (today) {
+    today.textContent = new Date().toLocaleDateString(undefined,
+      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
   const input = document.getElementById('fileInput');
   const label = document.getElementById('dropLabel');
   const drop = document.getElementById('drop');
@@ -230,13 +242,13 @@
   ['dragenter', 'dragover'].forEach(function (e) {
     drop.addEventListener(e, function (ev) {
       ev.preventDefault();
-      drop.classList.add('border-brand-500', 'bg-ink-800');
+      drop.style.background = '#ffe14d';
     });
   });
   ['dragleave', 'drop'].forEach(function (e) {
     drop.addEventListener(e, function (ev) {
       ev.preventDefault();
-      drop.classList.remove('border-brand-500', 'bg-ink-800');
+      drop.style.background = '';
     });
   });
   drop.addEventListener('drop', function (ev) {

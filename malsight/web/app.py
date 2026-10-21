@@ -23,10 +23,12 @@ import datetime as dt
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from malsight.agent.runner import get_runner
 from malsight.config import settings
@@ -94,6 +96,21 @@ def create_app() -> FastAPI:
             "error.html",
             {"request": request, "error": exc.to_dict(), "status": exc.http_status},
             status_code=exc.http_status,
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        # A browser following a stale link should land on the styled error
+        # page, not a bare JSON body. API and JSON clients are unchanged.
+        if request.url.path.startswith("/api/") or "text/html" not in \
+                request.headers.get("accept", ""):
+            return await http_exception_handler(request, exc)
+        error = {"error": "not_found" if exc.status_code == 404 else "request_error",
+                 "message": str(exc.detail), "detail": None}
+        return templates.TemplateResponse(
+            "error.html",
+            {"request": request, "error": error, "status": exc.status_code},
+            status_code=exc.status_code,
         )
 
     # ==================================================================
