@@ -331,32 +331,42 @@ def record_to_vector(record: dict) -> list:
 # --------------------------------------------------------------------------
 # Loading
 # --------------------------------------------------------------------------
-def find_feature_files(path: Path) -> list:
+def find_feature_files(path: Path, split: str | None = None) -> list:
     """Locate EMBER's JSONL feature files.
 
     Accepts a directory (the usual ``ember2018/`` layout) or a single file.
-    Test files are included when present - the caller decides how to split.
+    ``split="train"`` / ``"test"`` selects EMBER's own partition; ``None``
+    returns both.
     """
     path = Path(path)
     if path.is_file():
-        return [path]
+        return [path] if split in (None, "train") else []
     if not path.is_dir():
         return []
-    files = sorted(path.glob("train_features_*.jsonl"))
-    files += sorted(path.glob("test_features*.jsonl"))
-    if not files:
-        files = sorted(path.glob("*.jsonl"))
-    return files
+    train = sorted(path.glob("train_features_*.jsonl"))
+    test = sorted(path.glob("test_features*.jsonl"))
+    if split == "train":
+        return train or sorted(path.glob("*.jsonl"))
+    if split == "test":
+        return test
+    return (train + test) or sorted(path.glob("*.jsonl"))
 
 
-def iter_records(path: Path, limit: int | None = None) -> Iterator[tuple]:
+def has_temporal_split(path) -> bool:
+    """EMBER's test files are drawn from a later period than its training
+    files. Evaluating on them measures how a model ages - the honest number."""
+    return bool(find_feature_files(path, "train")) and bool(find_feature_files(path, "test"))
+
+
+def iter_records(path: Path, limit: int | None = None,
+                 split: str | None = None) -> Iterator[tuple]:
     """Stream ``(record, label)`` pairs. Unlabelled (-1) records are skipped.
 
     Streaming rather than loading: EMBER's training set is several GB of JSON
     and materialising it would be pointless when every record is consumed once.
     """
     emitted = 0
-    for file_path in find_feature_files(path):
+    for file_path in find_feature_files(path, split):
         with open(file_path, "r", encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 line = line.strip()
@@ -378,13 +388,13 @@ def iter_records(path: Path, limit: int | None = None) -> Iterator[tuple]:
                     return
 
 
-def load_dataset(path, limit: int | None = None) -> tuple:
+def load_dataset(path, limit: int | None = None, split: str | None = None) -> tuple:
     """Return ``(X, y, stats)`` over the v1-ember feature subset."""
     path = Path(path)
     stats = DatasetStats(path=str(path),
                          feature_names=EMBER_FEATURE_NAMES,
                          feature_count=len(EMBER_FEATURE_NAMES))
-    stats.files = len(find_feature_files(path))
+    stats.files = len(find_feature_files(path, split))
     if not stats.files:
         raise FileNotFoundError(
             "No EMBER .jsonl feature files under {0}. Download the dataset from "
@@ -395,7 +405,7 @@ def load_dataset(path, limit: int | None = None) -> tuple:
     rows: list[list] = []
     labels: list[int] = []
 
-    for record, label in iter_records(path, limit=limit):
+    for record, label in iter_records(path, limit=limit, split=split):
         if record is None:
             stats.malformed_skipped += 1
             continue

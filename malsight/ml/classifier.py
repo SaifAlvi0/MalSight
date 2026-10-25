@@ -312,7 +312,19 @@ class MalSightClassifier:
         from malsight.ml.datasets import get_adapter
 
         adapter = get_adapter(dataset)
-        rows, labels, stats = adapter.load_dataset(path, limit=limit)
+        holdout = None
+        if getattr(adapter, "has_temporal_split", lambda p: False)(path):
+            # Train on the corpus's own training period, evaluate on its later
+            # test period. A random split of the union would leak future
+            # samples into training and flatter the metrics.
+            rows, labels, stats = adapter.load_dataset(path, limit=limit, split="train")
+            test_limit = max(1, limit // 3) if limit else None
+            test_rows, test_labels, _ = adapter.load_dataset(path, limit=test_limit,
+                                                             split="test")
+            if len(set(test_labels)) == 2:
+                holdout = (test_rows, test_labels)
+        else:
+            rows, labels, stats = adapter.load_dataset(path, limit=limit)
         if len(set(labels)) < 2:
             raise ValueError(
                 "Dataset yielded only one class ({0} rows). Check --data-path "
@@ -328,6 +340,7 @@ class MalSightClassifier:
             if hasattr(adapter, "EMBER_FEATURE_NAMES")
             else list(FEATURE_NAMES),
             dataset_meta={"dataset": adapter.describe(), "stats": stats.to_dict()},
+            holdout=holdout,
         )
         metrics.update(stats.to_dict())
         log.info("Model trained from dataset", extra={"dataset": dataset, **metrics})
@@ -335,14 +348,22 @@ class MalSightClassifier:
 
     def _fit(self, rows: list, labels: list, *, source: str, origins: list,
              feature_names: list | None = None,
-             dataset_meta: dict | None = None) -> dict:
+             dataset_meta: dict | None = None,
+             holdout: tuple | None = None) -> dict:
         feature_names = list(feature_names or FEATURE_NAMES)
         X = np.asarray(rows, dtype=float)
         y = np.asarray(labels, dtype=int)
 
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.25, random_state=42, stratify=y
-        )
+        if holdout is not None:
+            X_train, y_train = X, y
+            X_test = np.asarray(holdout[0], dtype=float)
+            y_test = np.asarray(holdout[1], dtype=int)
+            evaluation = "temporal holdout (corpus test period)"
+        else:
+            X_train, X_test, y_train, y_test = train_test_split(
+                X, y, test_size=0.25, random_state=42, stratify=y
+            )
+            evaluation = "random 25% split"
 
         estimator, backend = self._make_estimator()
         method = settings.ML_CALIBRATION if settings.ML_CALIBRATION in ("isotonic", "sigmoid") \
@@ -366,6 +387,7 @@ class MalSightClassifier:
             "brier": round(float(brier_score_loss(y_test, probabilities)), 4),
             "positive_rate": round(float(y.mean()), 4),
             "source": source,
+            "evaluation": evaluation,
         }
 
         # A near-perfect score on held-out data is almost never good news. It

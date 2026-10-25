@@ -185,3 +185,36 @@ class TestFeatureAlignment:
         metrics = trained.bundle["metrics"]
         if metrics["accuracy"] >= 0.995 or metrics["brier"] <= 0.005:
             assert "separability_warning" in metrics
+
+
+class TestTemporalSplit:
+    """EMBER's test period is later than its training period. When both are
+    present the model is evaluated on the later one, never a random shuffle."""
+
+    def test_split_selection(self, tmp_path):
+        (tmp_path / "train_features_0.jsonl").write_text("", encoding="utf-8")
+        assert not ember_adapter.has_temporal_split(tmp_path)
+        (tmp_path / "test_features.jsonl").write_text("", encoding="utf-8")
+        assert ember_adapter.has_temporal_split(tmp_path)
+        assert [p.name for p in ember_adapter.find_feature_files(tmp_path, "test")] == \
+            ["test_features.jsonl"]
+
+    def test_training_uses_the_later_period_as_holdout(self, tmp_path, monkeypatch):
+        import shutil
+
+        from malsight.config import settings
+        from malsight.ml.classifier import MalSightClassifier
+        from tests.make_ember_fixture import main as make
+
+        make(str(tmp_path / "a"), count=300, seed=1)
+        make(str(tmp_path / "b"), count=150, seed=2)
+        data = tmp_path / "corpus"
+        data.mkdir()
+        shutil.copy(tmp_path / "a" / "train_features_fixture.jsonl",
+                    data / "train_features_0.jsonl")
+        shutil.copy(tmp_path / "b" / "train_features_fixture.jsonl",
+                    data / "test_features.jsonl")
+        monkeypatch.setattr(settings, "MODEL_DIR", tmp_path / "models")
+        metrics = MalSightClassifier("randomforest").train_from_dataset("ember", data)
+        assert metrics["evaluation"].startswith("temporal holdout")
+        assert metrics["test_rows"] > 0
