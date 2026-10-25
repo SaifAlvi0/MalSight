@@ -172,6 +172,11 @@ def correlate(
                 context.get("filename", "?"), context.get("signer", "?"),
                 breakdown["total"]) + rationale)
 
+    if verdict == Verdict.BENIGN and result.threat_score >= 40 and known_good is None:
+        breakdown["model_cap"] = {"before": result.threat_score, "after": 39.0}
+        result.threat_score = 39.0
+        result.severity = severity_for(39.0)
+
     result.verdict = verdict
     result.confidence = confidence
     result.rationale = rationale
@@ -309,6 +314,13 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
     model_trust *= 0.6 + 0.4 * max(0.0, min(1.0, native_ratio))
 
     blended = (1 - model_trust) * evidence_signal + model_trust * model_probability
+
+    # Most of the threat score is heuristic weight, which no measurement backs.
+    # When a model validated on a real corpus is confident the file is benign,
+    # that heuristic score alone may not make it suspicious - the blended
+    # signal has to get there. Malware with strong evidence still does: an
+    # evidence signal near 1.0 clears the blend whatever the model says.
+    model_vetoes = model_source in REAL_CORPUS_SOURCES and model_probability < 0.2
     sufficiency = getattr(assessment, "sufficiency_score", 0.0)
     contradictory = getattr(assessment, "contradictory_weight", 0.0)
     supporting = getattr(assessment, "supporting_weight", 0.0)
@@ -333,7 +345,7 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
         confidence = min(0.95, 0.55 + 0.4 * blended * max(sufficiency, 0.5))
         reasons.append("Both the evidence and the threat score clear the malicious "
                        "thresholds.")
-    elif blended >= 0.42 or threat_score >= 40:
+    elif blended >= 0.42 or (threat_score >= 40 and not model_vetoes):
         verdict = Verdict.SUSPICIOUS
         confidence = min(0.85, 0.40 + 0.35 * blended)
         reasons.append("Signals are material but fall short of a malicious call; "
@@ -347,8 +359,13 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
     else:
         verdict = Verdict.BENIGN
         confidence = min(0.85, 0.45 + 0.4 * (1 - blended) * sufficiency)
-        reasons.append("Evidence is sufficient and predominantly contradictory or "
-                       "neutral; no malicious behaviour was established.")
+        reasons.append(
+            "A model validated on a real corpus puts the probability of malice at "
+            "{0:.0%}, and the heuristic evidence is not strong enough to outweigh it; "
+            "the capabilities found are listed for review.".format(model_probability)
+            if model_vetoes and threat_score >= 40 else
+            "Evidence is sufficient and predominantly contradictory or "
+            "neutral; no malicious behaviour was established.")
 
     return verdict, round(confidence, 4), " ".join(reasons)
 

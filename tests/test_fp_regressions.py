@@ -71,3 +71,30 @@ class TestRansomNote:
         assert self._emit(["All your files have been encrypted!",
                            "Send 0.5 bitcoin to the address below",
                            "Contact us at decrypt@example.onion"])
+
+
+class TestModelVeto:
+    """A heuristic-only threat score may not override a confident model that
+    was validated on a real corpus - but strong evidence still wins."""
+
+    def _verdict(self, evidence_score, probability, threat_score, source="ember"):
+        from types import SimpleNamespace
+
+        from malsight.intel.correlation import determine_verdict
+
+        assessment = SimpleNamespace(sufficiency_score=0.8, supporting_weight=30.0,
+                                     contradictory_weight=10.0)
+        return determine_verdict(evidence_score=evidence_score,
+                                 model_probability=probability, model_source=source,
+                                 assessment=assessment, native_ratio=1.0,
+                                 threat_score=threat_score)[0]
+
+    def test_confident_real_model_vetoes_heuristic_score(self):
+        # Discord's helper: moderate evidence, model at 0.7%, score 56.7.
+        assert self._verdict(17.6, 0.007, 56.7) == "benign"
+
+    def test_strong_evidence_still_wins_over_the_model(self):
+        assert self._verdict(29.0, 0.05, 80.0) in ("suspicious", "malicious")
+
+    def test_bootstrap_model_gets_no_veto(self):
+        assert self._verdict(17.6, 0.007, 56.7, source="bootstrap") == "suspicious"

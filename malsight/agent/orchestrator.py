@@ -301,6 +301,13 @@ class OrchestratorAgent:
             state.tool_implementations[name] = result.implementation
             if not result.ok:
                 state.tools_failed.add(name)
+            # Commit per tool, not per batch. Native capa/FLOSS/Ghidra run for
+            # minutes; holding this tool's uncommitted rows across the next
+            # one kept SQLite's write lock for the whole batch, so a dashboard
+            # upload during an analysis failed with "database is locked". It
+            # also lets the investigation page show each tool's findings as
+            # soon as that tool finishes.
+            self.session.commit()
 
             self._step(
                 run, phase, "run_tool", target=name,
