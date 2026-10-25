@@ -33,6 +33,10 @@ from malsight.intel import ioc as ioc_module
 
 log = get_logger("malsight.intel.correlation")
 
+#: Model sources trained on a large external corpus and validated on held-out
+#: data, as opposed to the synthetic bootstrap or analyst-labelled samples.
+REAL_CORPUS_SOURCES = frozenset({"ember"})
+
 # Capability profiles used for a best-effort family-class guess. Each entry is
 # (label, required markers, supporting markers, description). A required
 # marker may list alternatives separated by "|": MalSight's fallback capa uses
@@ -201,12 +205,19 @@ def _score(evidence_items: list, result: CorrelationResult,
            classification, assessment) -> dict:
     """Threat score out of 100, from five independently meaningful components."""
 
-    # (a) Evidence weight, 0-40. Separation-based so a pile of neutral facts
-    # does not inflate the score.
+    # A model validated on a real corpus earns a larger share of the score,
+    # taken from the heuristic evidence component, whose weights are expert
+    # judgement rather than measurement. Totals stay out of 100 either way.
+    real_model = (classification is not None
+                  and getattr(classification, "model_source", "") in REAL_CORPUS_SOURCES)
+    evidence_cap, model_cap = (30.0, 25.0) if real_model else (40.0, 15.0)
+
+    # (a) Evidence weight, 0-40 (0-30 beside a real-corpus model).
+    # Separation-based so a pile of neutral facts does not inflate the score.
     supporting = getattr(assessment, "supporting_weight", 0.0)
     contradictory = getattr(assessment, "contradictory_weight", 0.0)
     net = max(0.0, supporting - contradictory)
-    evidence_component = min(40.0, 40.0 * (net / (net + 18.0)))
+    evidence_component = min(evidence_cap, evidence_cap * (net / (net + 18.0)))
 
     # (b) Severity of the worst findings, 0-20.
     severity_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1,
@@ -232,10 +243,10 @@ def _score(evidence_items: list, result: CorrelationResult,
         attack_component += 1.0
     attack_component = min(20.0, attack_component)
 
-    # (d) Model probability, 0-15.
+    # (d) Model probability, 0-15 (0-25 for a real-corpus model).
     model_component = 0.0
     if classification is not None:
-        model_component = 15.0 * float(classification.calibrated_probability)
+        model_component = model_cap * float(classification.calibrated_probability)
 
     # (e) Actionable network indicators, 0-5. A sample with a live destination
     # is immediately actionable regardless of everything else.
@@ -275,13 +286,19 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
                       model_source: str, assessment, native_ratio: float,
                       threat_score: float) -> tuple:
     """Blend evidence and model into a verdict, with an explicit rationale."""
-    # Evidence component is 0-40; normalise to 0-1.
-    evidence_signal = min(1.0, evidence_score / 40.0)
+    # Evidence component is 0-40 (0-30 beside a real-corpus model); normalise.
+    evidence_signal = min(1.0, evidence_score /
+                          (30.0 if model_source in REAL_CORPUS_SOURCES else 40.0))
 
     # How much to trust the model. A bootstrap model is a prior, not a
     # measurement, and a run where every tool fell back saw less than a run
     # with real tooling behind it.
-    if model_source == "corpus":
+    if model_source in REAL_CORPUS_SOURCES:
+        # Trained on hundreds of thousands of real samples and measured on a
+        # held-out later period (EMBER: ROC AUC 0.981). The heuristic evidence
+        # weights have no such measurement behind them.
+        model_trust = 0.5
+    elif model_source == "corpus":
         model_trust = 0.45
     elif model_source == "bootstrap":
         model_trust = 0.25
@@ -302,7 +319,9 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
         "Model probability {0:.2f} from a '{1}' model, weighted at {2:.0%} "
         "because {3}.".format(
             model_probability, model_source, model_trust,
-            "it was trained on analyst-labelled data" if model_source == "corpus"
+            "it was trained on a large real-world corpus and validated on a later "
+            "held-out period" if model_source in REAL_CORPUS_SOURCES
+            else "it was trained on analyst-labelled data" if model_source == "corpus"
             else "it was trained on a synthetic corpus" if model_source == "bootstrap"
             else "it is a rule-based scorer" if model_source == "heuristic"
             else "no model was available"),

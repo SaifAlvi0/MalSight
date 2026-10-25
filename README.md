@@ -264,12 +264,32 @@ as **pre-extracted features** — no binaries, so no malware handling, no
 isolated machine, no legal exposure.
 
 ```bash
-python main.py datasets                                      # what's available
-python main.py train --dataset ember --data-path ./ember2018 --limit 200000
+python tools_fetch.py ember2018                       # 1.7 GB, resumable
+tar -xjf data/datasets/ember_dataset_2018_2.tar.bz2 -C data/datasets
+MALSIGHT_ML_MODEL=xgboost python main.py train --dataset ember --data-path data/datasets/ember2018
 ```
 
-Then set `MALSIGHT_ML_TRAINED_SCHEMA=v1-ember` so the corpus-trained model is
-used in preference to the bootstrap one.
+With the default `MALSIGHT_ML_TRAINED_SCHEMA=auto`, a trained EMBER model is
+used automatically (XGBoost first) and the synthetic bootstrap model is only
+the fallback.
+
+**Measured results** - trained on EMBER 2018's 600,000 labelled training
+samples, evaluated on its **200,000-sample test set, which comes from a later
+period** (a temporal holdout, not a random split - a random split would leak
+future samples into training):
+
+| Model | ROC AUC | Accuracy | Precision | Recall | Brier | Size |
+|-------|---------|----------|-----------|--------|-------|------|
+| XGBoost (default) | **0.981** | 0.924 | 0.900 | 0.954 | 0.056 | 4.9 MB |
+| Random forest | 0.978 | 0.920 | 0.899 | 0.947 | 0.061 | 636 MB |
+
+For context, EMBER's own LightGBM baseline, using all 2,381 EMBER features,
+reaches ROC AUC around 0.999. MalSight uses only the 51 features it can also
+compute itself at analysis time, which is the honest ceiling for a model that
+must score samples MalSight extracts, not samples EMBER extracted. On genuine
+Windows binaries the EMBER model scores clean files lower than the synthetic
+model did (kernel32.dll 3.6, notepad.exe 13.6, calc.exe 10.8 with reputation
+switched off).
 
 ### The feature-subset problem, and why it isn't zero-filled
 

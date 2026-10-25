@@ -96,10 +96,20 @@ _COMMAND_PATTERNS: tuple[tuple[str, str, float, str, str], ...] = (
      "Sets hidden/system attributes to conceal files."),
 )
 
+# Extortion language, in two tiers. Generic words ("bitcoin", "contact us
+# at", "recover your data") appear in help text, wallets and updaters - the
+# Epic Games updater matched three of them. A ransom note needs at least one
+# unmistakable extortion phrase *and* corroborating payment / contact detail.
+_RANSOM_STRONG_RE = re.compile(
+    r"(your (important )?files (have been|were|are) encrypted|"
+    r"(pay|send) (the )?ransom|ransom note|"
+    r"to (decrypt|recover|restore) your files|decryption (key|tool|software) "
+    r"(will be|is) (sent|provided)|all (of )?your files (have been|are) (encrypted|locked))",
+    re.IGNORECASE,
+)
 _RANSOM_NOTE_RE = re.compile(
-    r"(your files (have been|were) encrypted|all your files|decrypt(ion)? key|"
-    r"bitcoin|monero|ransom|pay (the )?(ransom|fee)|recover your (files|data)|"
-    r"contact us (at|via)|\.onion)",
+    r"(bitcoin|monero|btc wallet|\.onion|tor browser|decrypt(ion)? key|"
+    r"contact us (at|via)|recover your (files|data)|ransom)",
     re.IGNORECASE,
 )
 
@@ -334,8 +344,10 @@ class FlossTool(StaticTool):
                 source_tool=self.name, implementation=implementation,
             ))
 
+        strong_hits = _RANSOM_STRONG_RE.findall(blob)
         note_hits = _RANSOM_NOTE_RE.findall(blob)
-        if len(note_hits) >= 3:
+        if strong_hits and len(note_hits) >= 2:
+            note_hits = strong_hits + note_hits
             result.add(evidence(
                 "extortion", "strings.ransom_note", len(note_hits),
                 description=(

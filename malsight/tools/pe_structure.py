@@ -241,6 +241,7 @@ class PEStructure:
     overlay_offset: int = 0
     overlay_size: int = 0
     overlay_entropy: float = 0.0
+    certificate_size: int = 0
     has_signature: bool = False
     is_dotnet: bool = False
 
@@ -314,6 +315,7 @@ class PEStructure:
             "overlay_offset": self.overlay_offset,
             "overlay_size": self.overlay_size,
             "overlay_entropy": round(self.overlay_entropy, 4),
+            "certificate_size": self.certificate_size,
             "has_signature": self.has_signature,
             "is_dotnet": self.is_dotnet,
             "packer_indicators": self.packer_indicators,
@@ -847,9 +849,27 @@ def _compute_overlay(data: bytes, pe: PEStructure) -> None:
     if not end_of_image or end_of_image >= len(data):
         return
 
-    pe.overlay_offset = end_of_image
-    pe.overlay_size = len(data) - end_of_image
-    overlay = data[end_of_image:]
+    # An Authenticode signature lives past the last section by design: the
+    # SECURITY directory's "RVA" is a file offset into exactly that region.
+    # Counting it as appended data flagged every signed binary (~10 KB each)
+    # as carrying an overlay. Only bytes outside the certificate are overlay.
+    cert = pe.directories.get("SECURITY") or {}
+    cert_start, cert_size = int(cert.get("rva") or 0), int(cert.get("size") or 0)
+    pieces = []
+    if cert_size and end_of_image <= cert_start and cert_start + cert_size <= len(data):
+        pe.certificate_size = cert_size
+        pieces = [(end_of_image, cert_start), (cert_start + cert_size, len(data))]
+    else:
+        pieces = [(end_of_image, len(data))]
+    # The loader 8-byte aligns the certificate; a few zero bytes of alignment
+    # padding are not appended data either.
+    pieces = [(a, b) for a, b in pieces
+              if b - a > 16 or any(data[a:b])]
+    if not pieces:
+        return
+    overlay = b"".join(data[a:b] for a, b in pieces)
+    pe.overlay_offset = pieces[0][0]
+    pe.overlay_size = len(overlay)
     pe.overlay_entropy = shannon_entropy(overlay[:1024 * 1024])
 
 

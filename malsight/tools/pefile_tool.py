@@ -24,6 +24,8 @@ Two layers of checking:
 """
 from __future__ import annotations
 
+import re
+
 import struct
 import time
 
@@ -55,6 +57,13 @@ def _try(fn, default=None):
     except Exception:  # noqa: BLE001
         return default
 
+
+
+# Warnings that reflect pefile's own parser rather than anything in the file.
+_PEFILE_OWN_LIMITS = (
+    "UNWIND_INFO",                 # chained x64 unwind entries (all modern MSVC)
+    "Byte # makes up",             # byte-frequency heuristic, fires on data
+)
 
 class PefileTool(StaticTool):
     name = "pefile"
@@ -280,24 +289,50 @@ class PefileTool(StaticTool):
             if theirs is None or ours == theirs:
                 continue
             discrepancies.append({"field": field, "malsight": ours, "pefile": theirs})
+            # imphash differs between implementations for a mundane reason:
+            # pefile resolves ws2_32/oleaut32 ordinals to names before hashing
+            # and the internal parser does not. That is not a crafted header.
+            cosmetic = field == "imphash"
             result.add(evidence(
                 "parse", "parser.disagreement", field,
                 description=(
                     "pefile and the internal parser disagree on '{0}' "
-                    "(internal={1}, pefile={2})."
-                ).format(field, ours, theirs),
-                confidence=0.85, weight=1.4, direction=Direction.SUPPORTING,
-                severity="medium", attack_technique="T1027",
+                    "(internal={1}, pefile={2}).{3}"
+                ).format(field, ours, theirs,
+                         " Implementations hash ordinal imports differently; "
+                         "recorded for completeness, not as evidence." if cosmetic else ""),
+                confidence=0.85, weight=0.0 if cosmetic else 1.4,
+                direction=Direction.NEUTRAL if cosmetic else Direction.SUPPORTING,
+                severity="informational" if cosmetic else "medium",
+                attack_technique=None if cosmetic else "T1027",
                 context={"field": field, "malsight": ours, "pefile": theirs},
                 source_tool=self.name, implementation=ToolImplementation.LIBRARY,
             ))
 
-        for warning in warnings[:25]:
+        # One finding per *kind* of warning, not per occurrence: a large x64
+        # binary can raise the same harmless warning hundreds of times, and
+        # 25 copies at 0.9 each made legitimate software look malformed.
+        # Warnings that describe pefile's own parsing limits (chained x64
+        # UNWIND_INFO, which every modern MSVC binary has) say nothing about
+        # the sample and carry no weight.
+        kinds: dict[str, list] = {}
+        for warning in warnings:
+            text = str(warning)
+            kind = re.sub(r"0x[0-9a-fA-F]+|\b[0-9a-fA-F]{4,}\b|\d+", "#", text)[:140]
+            kinds.setdefault(kind, []).append(text)
+        for kind, occurrences in list(kinds.items())[:12]:
+            benign = any(pattern in kind for pattern in _PEFILE_OWN_LIMITS)
             result.add(evidence(
-                "pe_anomaly", "pefile.warning", str(warning)[:180],
-                description="pefile structural warning: {0}".format(warning),
-                confidence=0.8, weight=0.9, direction=Direction.SUPPORTING,
-                severity="low",
+                "pe_anomaly", "pefile.warning", occurrences[0][:180],
+                description="pefile structural warning{0}: {1}{2}".format(
+                    " (x{0})".format(len(occurrences)) if len(occurrences) > 1 else "",
+                    occurrences[0][:200],
+                    " - a known limitation of pefile's parser on ordinary "
+                    "compiler output, not a property of the sample." if benign else ""),
+                confidence=0.8, weight=0.0 if benign else 0.9,
+                direction=Direction.NEUTRAL if benign else Direction.SUPPORTING,
+                severity="informational" if benign else "low",
+                context={"occurrences": len(occurrences)},
                 source_tool=self.name, implementation=ToolImplementation.LIBRARY,
             ))
 
