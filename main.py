@@ -270,13 +270,29 @@ def cmd_reputation_build(args) -> int:
     import os
     import platform
 
-    from malsight.intel.reputation import DEFAULT_SIGNERS, build_known_good, reputation_dir
+    from malsight.intel.reputation import (
+        DEFAULT_SIGNERS,
+        build_known_good,
+        build_publishers,
+        reputation_dir,
+    )
 
     if os.name != "nt":
         print("reputation-build verifies signatures with Windows' own verifier and must")
         print("run on the Windows host. Copy the resulting .tsv into rules/reputation/;")
         print("the Docker container reads that folder read-only.")
         return 1
+    if args.publishers:
+        directory = args.dir if args.dir != r"C:\Windows\System32" else r"C:\Program Files"
+        output = Path(args.output) if args.output else \
+            reputation_dir() / "publishers-{0}.tsv".format(platform.node().lower() or "host")
+        print("Validating publisher signatures under {0} (this can take a while) ...".format(
+            directory))
+        outcome = build_publishers(directory, output, recurse=True)
+        print("  trusted publisher certificates : {0}".format(outcome["publishers"]))
+        print("  signed files examined          : {0}".format(outcome["files"]))
+        print("  list                           : {0}".format(outcome["output"]))
+        return 0
     output = Path(args.output) if args.output else \
         reputation_dir() / "windows-{0}.tsv".format(platform.node().lower() or "host")
     signers = tuple(args.signer) if args.signer else DEFAULT_SIGNERS
@@ -456,6 +472,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="default: rules/reputation/windows-<host>.tsv")
     rep.add_argument("--signer", action="append", default=None,
                      help="allowed signer CN (repeatable); default: Microsoft")
+    rep.add_argument("--publishers", action="store_true",
+                     help="instead record trusted publisher certificates "
+                          "(default dir: Program Files, recursive)")
     rep.set_defaults(func=cmd_reputation_build)
 
     report = sub.add_parser("report", help="render a report for a run")

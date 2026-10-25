@@ -18,7 +18,7 @@ from __future__ import annotations
 import time
 
 from malsight.db.models import ToolImplementation
-from malsight.intel.reputation import store
+from malsight.intel.reputation import publishers, signer_thumbprints, store
 from malsight.tools.base import (
     Direction,
     StaticTool,
@@ -29,6 +29,7 @@ from malsight.tools.base import (
 )
 
 KNOWN_GOOD_KEY = "reputation.known_good"
+PUBLISHER_KEY = "reputation.trusted_publisher"
 
 
 class ReputationTool(StaticTool):
@@ -44,6 +45,7 @@ class ReputationTool(StaticTool):
     def analyze(self, ctx: ToolContext) -> StaticToolResult:
         started = time.perf_counter()
         sha256 = (ctx.hashes or {}).get("sha256") or _sha256(ctx.data)
+        publisher_hit = False
         entry = store.lookup(sha256)
         result = StaticToolResult(
             tool=self.name,
@@ -67,6 +69,8 @@ class ReputationTool(StaticTool):
                 context=entry.to_dict(),
                 source_tool=self.name, implementation=result.implementation,
             ))
+        elif self._trusted_publisher(ctx, result):
+            publisher_hit = True
         else:
             result.add(evidence(
                 "reputation", "reputation.unknown", sha256[:16],
@@ -78,11 +82,66 @@ class ReputationTool(StaticTool):
                 confidence=1.0, weight=0.0, direction=Direction.NEUTRAL,
                 source_tool=self.name, implementation=result.implementation,
             ))
-        result.summary = {"backend": "allowlist", "known_good": entry is not None,
-                          "entries_loaded": store.size(),
-                          "match": entry.to_dict() if entry else None}
+        result.summary.update({"backend": "allowlist", "known_good": entry is not None,
+                               "entries_loaded": store.size(),
+                               "publishers_loaded": publishers.size(),
+                               "publisher_match": publisher_hit,
+                               "match": entry.to_dict() if entry else None})
         result.duration_ms = int((time.perf_counter() - started) * 1000)
         return result
+
+    def _trusted_publisher(self, ctx: ToolContext, result: StaticToolResult) -> bool:
+        if not publishers.size():
+            return False
+        thumbprints = signer_thumbprints(ctx.data)
+        publisher = publishers.lookup(thumbprints) if thumbprints else None
+        if publisher is None:
+            return False
+        intact = _signature_intact(ctx.data)
+        if not intact:
+            # A trusted certificate on a file whose contents no longer match
+            # its signature is a re-used signature blob - the opposite of
+            # reassurance. The LIEF tool reports the broken signature itself.
+            result.add(evidence(
+                "reputation", "reputation.publisher_mismatch", publisher.subject,
+                description=(
+                    "The signature names trusted publisher '{0}', but it does not "
+                    "match this file's contents, so it says nothing about who "
+                    "produced these bytes.").format(publisher.subject),
+                confidence=0.9, weight=0.0, direction=Direction.NEUTRAL,
+                context=publisher.to_dict(),
+                source_tool=self.name, implementation=result.implementation,
+            ))
+            return True
+        result.add(evidence(
+            "reputation", PUBLISHER_KEY, publisher.subject,
+            description=(
+                "Signed with a certificate of '{0}' that Windows validated on this "
+                "host ({1} installed file(s) carry it), and the signature still "
+                "matches the file. Legitimate software from a known vendor often "
+                "has capabilities that look hostile in isolation - keyboard hooks "
+                "for push-to-talk, process injection for overlays. This weighs "
+                "against them but does not override them: signing certificates "
+                "are sometimes stolen.").format(publisher.subject, publisher.files_seen),
+            confidence=0.85, weight=8.0, direction=Direction.CONTRADICTORY,
+            severity="informational", context=publisher.to_dict(),
+            source_tool=self.name, implementation=result.implementation,
+        ))
+        result.summary["trusted_publisher"] = publisher.to_dict()
+        return True
+
+
+def _signature_intact(data: bytes) -> bool:
+    """Does the Authenticode signature still match the file (LIEF)?"""
+    import io as _io
+
+    try:
+        import lief
+
+        binary = lief.PE.parse(_io.BytesIO(data))
+        return binary is not None and "OK" in str(binary.verify_signature()).upper()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _sha256(data: bytes) -> str:

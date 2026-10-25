@@ -67,18 +67,22 @@ class ReputationStore:
     def directory(self) -> Path:
         return self._directory or reputation_dir()
 
+    def _files(self) -> list:
+        return sorted(p for p in self.directory.glob("*.tsv")
+                      if not p.name.startswith("publishers"))
+
     def _current_signature(self) -> tuple:
         if not self.directory.is_dir():
             return ()
         return tuple(sorted((p.name, p.stat().st_mtime, p.stat().st_size)
-                            for p in self.directory.glob("*.tsv")))
+                            for p in self._files()))
 
     def _reload_if_changed(self) -> None:
         signature = self._current_signature()
         if signature == self._signature:
             return
         entries: dict[str, KnownGood] = {}
-        for path in sorted(self.directory.glob("*.tsv")) if signature else []:
+        for path in self._files() if signature else []:
             with open(path, encoding="utf-8", newline="") as handle:
                 for row in csv.reader(handle, delimiter="\t"):
                     if not row or row[0].startswith("#") or row[0] == "sha256":
@@ -116,6 +120,131 @@ store = ReputationStore()
 
 
 # --------------------------------------------------------------------------
+# Publisher reputation (second tier)
+# --------------------------------------------------------------------------
+# Exact-hash allowlisting only covers files whose bytes are known. Publisher
+# reputation covers the rest of a vendor's signed software: a sample whose
+# signing certificate is one Windows has validated on this host, and whose
+# signature still matches its contents, is very probably that vendor's code.
+# It is strong evidence, not a verdict - certificates do get stolen - so it
+# weighs against capabilities instead of overriding them.
+
+@dataclass(frozen=True)
+class TrustedPublisher:
+    thumbprint: str
+    subject: str
+    files_seen: int
+
+    def to_dict(self) -> dict:
+        return {"thumbprint": self.thumbprint, "subject": self.subject,
+                "files_seen": self.files_seen}
+
+
+class PublisherStore:
+    def __init__(self, directory: Path | None = None) -> None:
+        self._directory = directory
+        self._entries: dict[str, TrustedPublisher] = {}
+        self._signature: tuple = ()
+
+    @property
+    def directory(self) -> Path:
+        return self._directory or reputation_dir()
+
+    def _reload_if_changed(self) -> None:
+        files = sorted(self.directory.glob("publishers*.tsv")) if self.directory.is_dir() else []
+        signature = tuple((p.name, p.stat().st_mtime) for p in files)
+        if signature == self._signature:
+            return
+        entries: dict[str, TrustedPublisher] = {}
+        for path in files:
+            with open(path, encoding="utf-8", newline="") as handle:
+                for row in csv.reader(handle, delimiter="\t"):
+                    if not row or row[0].startswith("#") or row[0] == "thumbprint":
+                        continue
+                    thumb = row[0].strip().upper()
+                    if len(thumb) != 40:
+                        continue
+                    padded = (row + ["", "0"])[:3]
+                    try:
+                        seen = int(padded[2] or 0)
+                    except ValueError:
+                        seen = 0
+                    entries[thumb] = TrustedPublisher(thumb, padded[1].strip(), seen)
+        self._entries, self._signature = entries, signature
+
+    def lookup(self, thumbprints) -> TrustedPublisher | None:
+        if not settings.REPUTATION_ENABLED:
+            return None
+        self._reload_if_changed()
+        for thumb in thumbprints:
+            hit = self._entries.get(str(thumb).upper())
+            if hit:
+                return hit
+        return None
+
+    def size(self) -> int:
+        if not settings.REPUTATION_ENABLED:
+            return 0
+        self._reload_if_changed()
+        return len(self._entries)
+
+
+publishers = PublisherStore()
+
+
+def signer_thumbprints(data: bytes) -> list:
+    """SHA-1 thumbprints (Windows' format) of every X.509 certificate inside a
+    PE's Authenticode signature block.
+
+    The whole block is scanned rather than only the top-level PKCS#7
+    certificate set: dual-signed binaries (Discord, Chrome, most large
+    vendors) carry their second signature nested in an unauthenticated
+    attribute, and Windows may report the nested signer as the publisher.
+    Matching is against a list of *signing* certificates only, so the CA
+    certificates this also finds can never match by accident.
+
+    Parsed with ``cryptography`` rather than LIEF: LIEF 0.16.2 segfaults when
+    asked for a certificate's raw bytes on some signed binaries.
+    """
+    from malsight.tools.pe_structure import parse_pe
+
+    try:
+        from cryptography import x509
+    except Exception:  # noqa: BLE001
+        return []
+    pe = parse_pe(data)
+    entry = pe.directories.get("SECURITY") or {}
+    offset, size = int(entry.get("rva") or 0), int(entry.get("size") or 0)
+    if not size or offset + size > len(data):
+        return []
+    blob = data[offset:offset + size]
+    thumbprints: list = []
+    position = blob.find(b"\x30\x82")
+    while position != -1 and position + 4 < len(blob):
+        length = _der_length(blob[position:])
+        candidate = blob[position:position + length]
+        if len(candidate) == length and 300 < length < 16384:
+            try:
+                x509.load_der_x509_certificate(candidate)
+                thumb = hashlib.sha1(candidate).hexdigest().upper()  # noqa: S324
+                if thumb not in thumbprints:
+                    thumbprints.append(thumb)
+            except Exception:  # noqa: BLE001 - most 30 82 runs are not certificates
+                pass
+        position = blob.find(b"\x30\x82", position + 1)
+    return thumbprints
+
+
+def _der_length(blob: bytes) -> int:
+    """Total length of the leading DER element, trailing padding excluded."""
+    first = blob[1]
+    if first < 0x80:
+        return 2 + first
+    count = first & 0x7F
+    return 2 + count + int.from_bytes(blob[2:2 + count], "big")
+
+
+# --------------------------------------------------------------------------
 # Building a list (Windows host only)
 # --------------------------------------------------------------------------
 # Arguments reach the script block as parameters; the values are embedded as
@@ -139,6 +268,54 @@ _PS_SCRIPT = r"""
 
 def _ps_literal(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
+
+
+_PS_PUBLISHERS = r"""
+& {
+  param([string]$Dir, [string]$Recurse)
+  $ErrorActionPreference = 'SilentlyContinue'
+  $exts = '.exe','.dll','.sys'
+  Get-ChildItem -LiteralPath $Dir -File -Recurse:($Recurse -eq 'true') |
+    Where-Object { $exts -contains $_.Extension.ToLowerInvariant() } |
+    ForEach-Object {
+      $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
+      if ($s.Status -eq 'Valid' -and $s.SignerCertificate) {
+        [pscustomobject]@{ thumb = $s.SignerCertificate.Thumbprint; subject = $s.SignerCertificate.Subject } | ConvertTo-Json -Compress
+      }
+    }
+} __DIR__ __RECURSE__
+"""
+
+
+def build_publishers(directory: str, output: Path, *, recurse: bool = True) -> dict:
+    """Record the signing certificates Windows validates under ``directory``."""
+    from collections import Counter
+
+    script = (_PS_PUBLISHERS.replace("__DIR__", _ps_literal(directory))
+              .replace("__RECURSE__", _ps_literal(str(bool(recurse)).lower())))
+    completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        shell=False, capture_output=True, timeout=7200,
+    )
+    seen: Counter = Counter()
+    subjects: dict = {}
+    for line in completed.stdout.decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            record = json.loads(line)
+            thumb = str(record.get("thumb", "")).upper()
+            if len(thumb) == 40:
+                seen[thumb] += 1
+                subjects[thumb] = _signer_name(record.get("subject", ""))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with open(output, "w", encoding="utf-8", newline="") as handle:
+        handle.write("# MalSight trusted publishers: signing certificates Windows validated\n")
+        handle.write("# under {0}. Thumbprint = SHA-1 of the signer certificate.\n".format(directory))
+        writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+        writer.writerow(("thumbprint", "subject", "files_seen"))
+        for thumb, count in seen.most_common():
+            writer.writerow((thumb, subjects[thumb], count))
+    return {"publishers": len(seen), "files": sum(seen.values()), "output": str(output)}
 
 
 def _signer_name(subject: str) -> str:
