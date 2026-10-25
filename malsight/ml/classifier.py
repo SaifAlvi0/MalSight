@@ -468,17 +468,7 @@ class MalSightClassifier:
                 "probability to help an analyst order a queue; it is not an "
                 "authoritative verdict and must not be used to auto-block."
             ),
-            "limitations": (
-                "Trained on a synthetic archetype corpus. Accuracy figures describe "
-                "how well the model learned the generator's archetypes, NOT real-world "
-                "detection performance. Retrain on analyst-labelled samples before "
-                "reading any number here as a detection rate."
-                if source == "bootstrap" else
-                "Trained on analyst-labelled samples from this deployment's evidence "
-                "store, blended with the synthetic archetype corpus. Performance is "
-                "specific to the samples this deployment has seen and will not "
-                "generalise to unrelated malware families."
-            ),
+            "limitations": model_limitations(source),
             "archetypes": archetype_catalog() if source == "bootstrap" else None,
         }
         self.card_path.write_text(json.dumps(card, indent=2), encoding="utf-8")
@@ -600,6 +590,29 @@ def _heuristic_predict(values: list, threshold: float) -> ClassificationResult:
 
 # Process-wide singleton; loading a 300-tree forest per request would be wasteful.
 _CLASSIFIER: MalSightClassifier | None = None
+
+
+def model_limitations(source: str) -> str:
+    """What a reader must know before quoting this model's numbers."""
+    if source == "bootstrap":
+        return ("Trained on a synthetic archetype corpus. Accuracy figures describe "
+                "how well the model learned the generator's archetypes, NOT real-world "
+                "detection performance. Retrain on analyst-labelled samples before "
+                "reading any number here as a detection rate.")
+    if source == "ember":
+        return ("Trained on EMBER 2018's 600,000 labelled Windows PE samples and "
+                "measured on its 200,000-sample test set from a later period, so these "
+                "are genuine held-out figures. Limits: the corpus dates from 2018, so "
+                "newer families and packers are absent; only the 51 features MalSight "
+                "can also compute are used (EMBER's own baseline uses 2,381); and "
+                "EMBER's benign set contains a higher share of DLLs than its malware "
+                "set, which is why 'Is a DLL' ranks first - a dataset bias, not a "
+                "property of malware. Treat the probability as one signal among the "
+                "evidence, never as a verdict on its own.")
+    return ("Trained on analyst-labelled samples from this deployment's evidence "
+            "store, blended with the synthetic archetype corpus. Performance is "
+            "specific to the samples this deployment has seen and will not "
+            "generalise to unrelated malware families.")
 
 
 # Real-corpus models in order of preference. XGBoost first: on EMBER's

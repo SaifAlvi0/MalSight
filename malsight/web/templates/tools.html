@@ -100,8 +100,9 @@
     <div class="border-b border-ink-700 px-5 py-3">
       <h2 class="text-sm font-semibold">Dynamic analysis backends</h2>
       <p class="mt-0.5 text-xs text-slate-500">
-        The simulated backend never executes a sample. The others require a dedicated,
-        network-isolated analysis host and a recorded human approval per sample.
+        <em>projection</em> never executes a sample. <em>vmware</em> runs it in a VM that
+        must pass the isolation check on every run, with a recorded human approval per
+        sample (see docs/VM_SETUP.md). <em>cape</em> is not implemented.
       </p>
     </div>
     <table class="tbl w-full text-sm">
