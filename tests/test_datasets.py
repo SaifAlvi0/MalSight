@@ -180,6 +180,20 @@ class TestFeatureAlignment:
         assert 0.0 <= result.calibrated_probability <= 1.0
         assert result.model_source == "ember"
 
+    def test_explanations_use_the_models_own_columns(self, trained):
+        """A subset model must be explained over its own 51 columns. Passing the
+        full 89-wide vector made every explainer fail on the EMBER model."""
+        from malsight.ml.explain import explain
+
+        full = [0.0] * len(FEATURE_NAMES)
+        full[FEATURE_NAMES.index("imp_dll_count")] = 9.0
+        result = trained.predict(full)
+        explanation = explain(trained, full, result)
+        assert explanation.engine in ("shap-tree", "tree-path", "occlusion")
+        assert explanation.entries
+        subset = set(ember_adapter.EMBER_FEATURE_NAMES)
+        assert all(entry["feature"] in subset for entry in explanation.entries)
+
     def test_perfect_separability_is_flagged(self, trained):
         """A model reporting accuracy 1.0 must say so loudly, not quietly."""
         metrics = trained.bundle["metrics"]

@@ -168,13 +168,16 @@ def cmd_fixtures(args) -> int:
 
 
 def cmd_train(args) -> int:
+    from malsight.config import settings
     from malsight.ml.classifier import MalSightClassifier, sklearn_available
 
     if not sklearn_available():
         print("scikit-learn is not installed. Run: pip install -r requirements.txt")
         return 1
 
-    classifier = MalSightClassifier()
+    # Bootstrap trains the full-schema model; a dataset adapter sets its
+    # own subset schema when it trains.
+    classifier = MalSightClassifier(settings.ML_MODEL_NAME, "v1")
 
     if args.dataset == "bootstrap":
         metrics = classifier.train_bootstrap(samples=args.samples)

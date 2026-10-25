@@ -174,7 +174,9 @@ class Settings:
     # synthetic bootstrap corpus); "v1-ember" is the subset EMBER can supply.
     # Set this once a dataset-trained model exists so it is used in preference
     # to the bootstrap one.
-    ML_TRAINED_SCHEMA: str = _env("MALSIGHT_ML_TRAINED_SCHEMA", "v1")
+    # "auto" prefers a model trained on a real corpus (EMBER) when one has been
+    # trained, and falls back to the synthetic bootstrap model otherwise.
+    ML_TRAINED_SCHEMA: str = _env("MALSIGHT_ML_TRAINED_SCHEMA", "auto")
     ML_DECISION_THRESHOLD: float = _env_float("MALSIGHT_ML_THRESHOLD", 0.5)
     ML_CALIBRATION: str = _env("MALSIGHT_ML_CALIBRATION", "isotonic")
     SHAP_TOP_K: int = _env_int("MALSIGHT_SHAP_TOP_K", 5)

@@ -120,10 +120,13 @@ class MalSightClassifier:
 
     def __init__(self, model_name: str | None = None,
                  trained_schema: str | None = None) -> None:
+        if model_name is None and trained_schema is None:
+            model_name, trained_schema = resolve_model_choice()
         self.model_name = (model_name or settings.ML_MODEL_NAME).lower()
         # Which feature subset this model was trained on. "v1" is the full
         # schema; a dataset adapter may train on a named subset of it.
-        self.trained_schema = trained_schema or settings.ML_TRAINED_SCHEMA
+        schema = trained_schema or settings.ML_TRAINED_SCHEMA
+        self.trained_schema = "v1" if schema == "auto" else schema
         self.bundle: dict | None = None
         self._column_index: list | None = None
 
@@ -599,12 +602,28 @@ def _heuristic_predict(values: list, threshold: float) -> ClassificationResult:
 _CLASSIFIER: MalSightClassifier | None = None
 
 
+# Real-corpus models in order of preference. XGBoost first: on EMBER's
+# temporal test period it scored ROC AUC 0.981 vs 0.978 for the forest, at
+# 4.9 MB against 636 MB.
+_REAL_CORPUS_MODELS = (("xgboost", "v1-ember"), ("randomforest", "v1-ember"))
+
+
+def resolve_model_choice() -> tuple:
+    """``(model_name, trained_schema)`` to load, honouring explicit settings."""
+    if settings.ML_TRAINED_SCHEMA != "auto":
+        return settings.ML_MODEL_NAME.lower(), settings.ML_TRAINED_SCHEMA
+    for name, schema in _REAL_CORPUS_MODELS:
+        if (settings.MODEL_DIR / "malsight_{0}_{1}.joblib".format(name, schema)).is_file():
+            return name, schema
+    return settings.ML_MODEL_NAME.lower(), "v1"
+
+
 def get_classifier() -> MalSightClassifier:
     global _CLASSIFIER
-    if (_CLASSIFIER is None
-            or _CLASSIFIER.model_name != settings.ML_MODEL_NAME.lower()
-            or _CLASSIFIER.trained_schema != settings.ML_TRAINED_SCHEMA):
-        _CLASSIFIER = MalSightClassifier()
+    name, schema = resolve_model_choice()
+    if (_CLASSIFIER is None or _CLASSIFIER.model_name != name
+            or _CLASSIFIER.trained_schema != schema):
+        _CLASSIFIER = MalSightClassifier(name, schema)
     return _CLASSIFIER
 
 

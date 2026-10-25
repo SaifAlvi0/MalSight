@@ -108,6 +108,12 @@ def explain(classifier: MalSightClassifier, values: list,
 
     bundle = classifier.bundle
     raw = bundle.get("raw_model")
+    # A model trained on a corpus subset (EMBER: 51 of the 89 features) sees
+    # only its own columns. Explaining it against the full vector handed SHAP
+    # the wrong shape and mislabelled every contribution, so explain exactly
+    # the vector the model was given, under the names it was trained with.
+    names = list(bundle.get("feature_names") or FEATURE_NAMES)
+    aligned = classifier._align(list(values))
 
     for engine_name, engine in (
         ("shap-tree", _explain_shap),
@@ -115,7 +121,7 @@ def explain(classifier: MalSightClassifier, values: list,
         ("occlusion", _explain_occlusion),
     ):
         try:
-            explanation = engine(bundle, raw, values, result)
+            explanation = engine(bundle, raw, aligned, result, names)
         except Exception as exc:  # noqa: BLE001 - try the next engine
             log.debug("Explainer failed, falling through",
                       extra={"engine": engine_name, "error": str(exc)})
@@ -128,7 +134,8 @@ def explain(classifier: MalSightClassifier, values: list,
 
 
 # --------------------------------------------------------------------------
-def _explain_shap(bundle: dict, raw, values: list, result) -> Explanation | None:
+def _explain_shap(bundle: dict, raw, values: list, result,
+                  names: list) -> Explanation | None:
     if not _SHAP or raw is None:
         return None
     explainer = shap.TreeExplainer(raw)
@@ -147,7 +154,7 @@ def _explain_shap(bundle: dict, raw, values: list, result) -> Explanation | None
     rows = [
         {"feature": name, "value": float(values[index]),
          "contribution": float(contributions[index])}
-        for index, name in enumerate(FEATURE_NAMES)
+        for index, name in enumerate(names)
         if abs(float(contributions[index])) > 1e-9
     ]
     rows.sort(key=lambda r: abs(r["contribution"]), reverse=True)
@@ -163,14 +170,15 @@ def _is_boosted(estimator) -> bool:
     return "xgb" in name or "boosting" in name or "lgbm" in name
 
 
-def _explain_tree_path(bundle: dict, raw, values: list, result) -> Explanation | None:
+def _explain_tree_path(bundle: dict, raw, values: list, result,
+                       names: list) -> Explanation | None:
     """Exact additive path decomposition over a forest."""
     estimators = getattr(raw, "estimators_", None)
     if not estimators or not hasattr(estimators[0], "tree_"):
         return None
 
     vector = np.asarray(values, dtype=float)
-    totals = np.zeros(len(FEATURE_NAMES), dtype=float)
+    totals = np.zeros(len(names), dtype=float)
     bias_total = 0.0
     counted = 0
 
@@ -202,7 +210,7 @@ def _explain_tree_path(bundle: dict, raw, values: list, result) -> Explanation |
     rows = [
         {"feature": name, "value": float(values[index]),
          "contribution": float(totals[index])}
-        for index, name in enumerate(FEATURE_NAMES)
+        for index, name in enumerate(names)
         if abs(float(totals[index])) > 1e-9
     ]
     rows.sort(key=lambda r: abs(r["contribution"]), reverse=True)
@@ -216,7 +224,8 @@ def _positive_proportion(tree, node: int) -> float:
     return float(counts[-1] / total) if total else 0.0
 
 
-def _explain_occlusion(bundle: dict, raw, values: list, result) -> Explanation | None:
+def _explain_occlusion(bundle: dict, raw, values: list, result,
+                       names: list) -> Explanation | None:
     """Move one feature at a time to its training median and measure the shift."""
     model = bundle.get("model")
     medians = bundle.get("feature_medians")
@@ -230,7 +239,7 @@ def _explain_occlusion(bundle: dict, raw, values: list, result) -> Explanation |
     # Only probe features that actually differ from the reference; the rest
     # cannot contribute, and probing all ~95 would mean 95 model calls.
     candidates = [
-        index for index in range(len(FEATURE_NAMES))
+        index for index in range(len(names))
         if abs(vector[index] - float(medians[index])) > 1e-9
     ]
     if not candidates:
@@ -242,7 +251,7 @@ def _explain_occlusion(bundle: dict, raw, values: list, result) -> Explanation |
     occluded = model.predict_proba(batch)[:, 1]
 
     rows = [
-        {"feature": FEATURE_NAMES[index], "value": float(values[index]),
+        {"feature": names[index], "value": float(values[index]),
          "contribution": float(prediction - occluded[row])}
         for row, index in enumerate(candidates)
         if abs(float(prediction - occluded[row])) > 1e-6
