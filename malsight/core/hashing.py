@@ -31,13 +31,22 @@ except Exception:  # noqa: BLE001
     _tlsh_lib = None
     _TLSH_NATIVE = False
 
+# ssdeep: prefer the libfuzzy binding, then ppdeep - a pure-Python port of the
+# same algorithm whose digests are byte-identical to ssdeep's, so they compare
+# against hashes from VirusTotal, MalwareBazaar or any other ssdeep user.
+_SSDEEP_IMPL = "unavailable"
 try:  # pragma: no cover - optional native binding
     import ssdeep as _ssdeep_lib
 
-    _SSDEEP_NATIVE = True
+    _SSDEEP_NATIVE, _SSDEEP_IMPL = True, "native"
 except Exception:  # noqa: BLE001
-    _ssdeep_lib = None
-    _SSDEEP_NATIVE = False
+    try:  # pragma: no cover - optional pure-Python reference implementation
+        import ppdeep as _ssdeep_lib
+
+        _SSDEEP_NATIVE, _SSDEEP_IMPL = True, "library"
+    except Exception:  # noqa: BLE001
+        _ssdeep_lib = None
+        _SSDEEP_NATIVE = False
 
 
 @dataclass
@@ -248,7 +257,7 @@ def compute_ssdeep(data: bytes) -> tuple[str | None, str]:
 
     if _SSDEEP_NATIVE:  # pragma: no cover - depends on local install
         try:
-            return _ssdeep_lib.hash(data), "native"
+            return _ssdeep_lib.hash(data), _SSDEEP_IMPL
         except Exception as exc:  # noqa: BLE001
             log.debug("Native ssdeep failed, using fallback", extra={"error": str(exc)})
 

@@ -63,6 +63,10 @@ services:
       - malsight-data:/data
       # Drop your own YARA rules in ./rules/yara on the host.
       - ./rules:/app/rules:ro
+      # Encrypted sample archives (.zip, password "infected") for the CLI:
+      #   docker compose exec app python main.py analyze /data/inbox/x.zip
+      # Read-only, and only ever holds encrypted zips - never unpacked files.
+      - ./inbox:/data/inbox:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -84,6 +88,7 @@ services:
     volumes:
       - malsight-data:/data
       - ./rules:/app/rules:ro
+      - ./inbox:/data/inbox:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:

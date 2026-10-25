@@ -24,7 +24,7 @@ import re
 import time
 
 from malsight.config import settings
-from malsight.core.exceptions import ToolError
+from malsight.core.exceptions import ToolError, ToolInvocationError
 from malsight.core.exec_guard import probe, resolve, run_tool
 from malsight.db.models import ToolImplementation
 from malsight.tools.base import (
@@ -130,6 +130,7 @@ class DetectItEasyTool(StaticTool):
                 # Native run failed; the fallback still has to answer.
                 result = self._run_fallback(ctx)
                 result.summary["native_error"] = str(exc)
+                result.summary["native_error_detail"] = getattr(exc, "detail", None)
                 return result
         return self._run_fallback(ctx)
 
@@ -156,29 +157,40 @@ class DetectItEasyTool(StaticTool):
         )
 
         detections = []
+        parse_warning = None
         match = _DIEC_JSON_RE.search(outcome.stdout or "")
         if match:
             try:
                 payload = json.loads(match.group(0))
-                detections = payload.get("detects", []) or []
+                detections = _flatten_detects(payload.get("detects", []) or [])
             except json.JSONDecodeError:
-                result.summary["parse_warning"] = "diec emitted non-JSON output"
+                parse_warning = "diec emitted non-JSON output"
+        elif not outcome.ok:
+            raise ToolInvocationError(
+                "diec exited with status {0}".format(outcome.returncode),
+                detail={"stderr": (outcome.stderr or "")[-2000:]},
+            )
 
         for detection in detections:
             kind = (detection.get("type") or "unknown").lower()
             family = detection.get("name") or "unknown"
             version = detection.get("version") or ""
             label = "{0} {1}".format(family, version).strip()
-            result.add(_detection_evidence(kind, label, family, 0.9, "Detect It Easy", "diec"))
+            confidence = 0.65 if detection.get("heuristic") else 0.9
+            result.add(_detection_evidence(kind, label, family, confidence,
+                                           "Detect It Easy", "diec"))
 
         result.summary = {
             "backend": "diec",
             "detections": [
-                {"type": d.get("type"), "name": d.get("name"), "version": d.get("version")}
+                {"type": d.get("die_type", d.get("type")), "name": d.get("name"),
+                 "version": d.get("version"), "heuristic": d.get("heuristic", False)}
                 for d in detections
             ],
             "detection_count": len(detections),
         }
+        if parse_warning:
+            result.summary["parse_warning"] = parse_warning
         if not detections:
             result.add(evidence(
                 "packer", "die.no_detection", "none",
@@ -287,6 +299,52 @@ class DetectItEasyTool(StaticTool):
         }
         result.duration_ms = int((time.perf_counter() - started) * 1000)
         return result
+
+
+# DIE's detection types -> the kinds _detection_evidence weighs. Anything not
+# listed (Format, Overlay, Operation system, Sign tool, ...) stays neutral.
+_DIE_KIND = {
+    "packer": "packer", "cryptor": "protector", "protector": "protector",
+    "protection": "protector", "joiner": "packer", "sfx": "installer",
+    "installer": "installer", "compiler": "compiler", "linker": "compiler",
+    "library": "library", "tool": "tool",
+}
+
+
+def _flatten_detects(detects: list) -> list[dict]:
+    """Normalise ``diec -j`` output to flat ``{type, name, version}`` rows.
+
+    DIE 3.x nests detections one level down::
+
+        {"detects": [{"filetype": "PE64", "parentfilepart": "Header",
+                      "values": [{"type": "Compiler", "name": "...", ...}]}]}
+
+    while older builds emitted the rows directly. Heuristic hits are typed
+    ``(Heur)Packer`` and are kept, with the confidence lowered by the caller.
+    """
+    rows: list[dict] = []
+    for entry in detects:
+        if not isinstance(entry, dict):
+            continue
+        values = entry.get("values")
+        for value in (values if isinstance(values, list) else [entry]):
+            if not isinstance(value, dict) or not value.get("name"):
+                continue
+            if str(value.get("name")).lower() == "unknown":   # DIE's "no match" row
+                continue
+            raw_type = str(value.get("type") or "unknown")
+            heuristic = raw_type.lower().startswith("(heur)")
+            base = raw_type.lower().replace("(heur)", "").strip()
+            rows.append({
+                "type": _DIE_KIND.get(base, base or "unknown"),
+                "die_type": raw_type,
+                "name": value.get("name"),
+                "version": value.get("version") or "",
+                "info": value.get("info") or "",
+                "heuristic": heuristic,
+                "filetype": entry.get("filetype"),
+            })
+    return rows
 
 
 def _detection_evidence(kind: str, label: str, family: str, confidence: float,

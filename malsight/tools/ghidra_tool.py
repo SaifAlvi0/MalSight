@@ -3,7 +3,7 @@ MalSight :: Component 5 - Ghidra headless (code structure metrics).
 
 Native path
 -----------
-Drives ``analyzeHeadless`` with a generated Jython post-script that walks the
+Drives ``analyzeHeadless`` with a generated Java post-script that walks the
 decompiler's function manager and writes function counts, call-graph edges,
 cyclomatic complexity and cross-reference data to a JSON file.  The script is
 written to a temporary directory at run time, so there is nothing to install
@@ -52,73 +52,98 @@ from malsight.tools.base import (
 from malsight.tools.pe_structure import PEStructure, parse_pe
 
 # --------------------------------------------------------------------------
-# Jython post-script executed inside Ghidra on the native path.
+# Java post-script executed inside Ghidra on the native path.
+#
+# Java rather than Jython: Ghidra compiles .java GhidraScripts itself through
+# its bundled OSGi framework on every supported version, whereas the Python
+# runtime has changed between releases (Jython, then PyGhidra).
 # --------------------------------------------------------------------------
-_POST_SCRIPT = '''# MalSight headless metrics collector (Ghidra Jython).
-# Emits JSON describing the program's function and call-graph structure.
-import json
-from ghidra.util.task import ConsoleTaskMonitor
+_SCRIPT_CLASS = "MalsightMetrics"
+_POST_SCRIPT = """// MalSight headless metrics collector.
+// Emits JSON describing the program's function and call-graph structure.
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.symbol.FlowType;
+import java.io.FileWriter;
 
-monitor = ConsoleTaskMonitor()
-listing = currentProgram.getListing()
-fm = currentProgram.getFunctionManager()
+public class MalsightMetrics extends GhidraScript {
 
-functions = []
-edges = []
-total_instructions = 0
-indirect_calls = 0
-direct_calls = 0
+    private static String q(String s) {
+        StringBuilder b = new StringBuilder("\\"");
+        for (char c : s.toCharArray()) {
+            if (c == '"' || c == '\\') { b.append('\\').append(c); }
+            else if (c < 0x20) { b.append(String.format("\\u%04x", (int) c)); }
+            else { b.append(c); }
+        }
+        return b.append('"').toString();
+    }
 
-for function in fm.getFunctions(True):
-    body = function.getBody()
-    instruction_count = 0
-    branches = 0
-    instruction = listing.getInstructionAt(function.getEntryPoint())
-    while instruction is not None and body.contains(instruction.getAddress()):
-        instruction_count += 1
-        flow = instruction.getFlowType()
-        if flow.isConditional():
-            branches += 1
-        if flow.isCall():
-            if len(instruction.getFlows()) == 0:
-                indirect_calls += 1
-            else:
-                direct_calls += 1
-        instruction = instruction.getNext()
+    @Override
+    public void run() throws Exception {
+        String out = getScriptArgs()[0];
+        Listing listing = currentProgram.getListing();
+        FunctionManager fm = currentProgram.getFunctionManager();
 
-    total_instructions += instruction_count
-    functions.append({
-        "name": function.getName(),
-        "entry": str(function.getEntryPoint()),
-        "size": int(body.getNumAddresses()),
-        "instructions": instruction_count,
-        "branches": branches,
-        "complexity": branches + 1,
-        "is_thunk": function.isThunk(),
-        "is_external": function.isExternal(),
-        "param_count": function.getParameterCount(),
-    })
+        StringBuilder functions = new StringBuilder();
+        StringBuilder edges = new StringBuilder();
+        long functionCount = 0, edgeCount = 0, totalInstructions = 0;
+        long directCalls = 0, indirectCalls = 0;
 
-    for called in function.getCalledFunctions(monitor):
-        edges.append([function.getName(), called.getName()])
+        FunctionIterator it = fm.getFunctions(true);
+        while (it.hasNext() && !monitor.isCancelled()) {
+            Function f = it.next();
+            long instructions = 0, branches = 0;
+            InstructionIterator ii = listing.getInstructions(f.getBody(), true);
+            while (ii.hasNext()) {
+                Instruction ins = ii.next();
+                instructions++;
+                FlowType flow = ins.getFlowType();
+                if (flow.isConditional()) { branches++; }
+                if (flow.isCall()) {
+                    if (flow.isComputed() || ins.getFlows().length == 0) { indirectCalls++; }
+                    else { directCalls++; }
+                }
+            }
+            totalInstructions += instructions;
+            if (functionCount < 2000) {
+                if (functionCount > 0) { functions.append(','); }
+                functions.append('{')
+                    .append("\\"name\\":").append(q(f.getName())).append(',')
+                    .append("\\"entry\\":").append(q(f.getEntryPoint().toString())).append(',')
+                    .append("\\"size\\":").append(f.getBody().getNumAddresses()).append(',')
+                    .append("\\"instructions\\":").append(instructions).append(',')
+                    .append("\\"branches\\":").append(branches).append(',')
+                    .append("\\"complexity\\":").append(branches + 1).append(',')
+                    .append("\\"is_thunk\\":").append(f.isThunk()).append(',')
+                    .append("\\"is_external\\":").append(f.isExternal()).append(',')
+                    .append("\\"param_count\\":").append(f.getParameterCount())
+                    .append('}');
+            }
+            functionCount++;
+            for (Function callee : f.getCalledFunctions(monitor)) {
+                if (edgeCount < 5000) {
+                    if (edgeCount > 0) { edges.append(','); }
+                    edges.append('[').append(q(f.getName())).append(',')
+                         .append(q(callee.getName())).append(']');
+                }
+                edgeCount++;
+            }
+        }
 
-payload = {
-    "engine": "ghidra",
-    "program": currentProgram.getName(),
-    "language": str(currentProgram.getLanguageID()),
-    "function_count": len(functions),
-    "total_instructions": total_instructions,
-    "direct_calls": direct_calls,
-    "indirect_calls": indirect_calls,
-    "call_edges": edges[:5000],
-    "functions": functions[:2000],
+        String json = "{\\"engine\\":\\"ghidra\\","
+            + "\\"program\\":" + q(currentProgram.getName()) + ","
+            + "\\"language\\":" + q(currentProgram.getLanguageID().toString()) + ","
+            + "\\"function_count\\":" + functionCount + ","
+            + "\\"total_instructions\\":" + totalInstructions + ","
+            + "\\"direct_calls\\":" + directCalls + ","
+            + "\\"indirect_calls\\":" + indirectCalls + ","
+            + "\\"call_edge_count\\":" + edgeCount + ","
+            + "\\"call_edges\\":[" + edges + "],"
+            + "\\"functions\\":[" + functions + "]}";
+        try (FileWriter w = new FileWriter(out)) { w.write(json); }
+    }
 }
-
-out = getScriptArgs()[0]
-handle = open(out, "w")
-handle.write(json.dumps(payload))
-handle.close()
-'''
+"""
 
 # --------------------------------------------------------------------------
 # Opcode patterns for the fallback scanner
@@ -164,6 +189,7 @@ class GhidraTool(StaticTool):
             except ToolError as exc:
                 result = self._run_fallback(ctx)
                 result.summary["native_error"] = str(exc)
+                result.summary["native_error_detail"] = getattr(exc, "detail", None)
                 return result
         return self._run_fallback(ctx)
 
@@ -177,7 +203,7 @@ class GhidraTool(StaticTool):
         workspace = Path(tempfile.mkdtemp(prefix="malsight_ghidra_"))
         script_dir = workspace / "scripts"
         script_dir.mkdir(parents=True, exist_ok=True)
-        script_path = script_dir / "malsight_metrics.py"
+        script_path = script_dir / "{0}.java".format(_SCRIPT_CLASS)
         script_path.write_text(_POST_SCRIPT, encoding="utf-8")
         output_path = workspace / "metrics.json"
 
@@ -189,11 +215,15 @@ class GhidraTool(StaticTool):
                         str(workspace), "malsight",
                         "-import", str(sample_path),
                         "-scriptPath", str(script_dir),
-                        "-postScript", "malsight_metrics.py", str(output_path),
-                        "-deleteProject", "-noanalysis-off",
+                        "-postScript", "{0}.java".format(_SCRIPT_CLASS), str(output_path),
+                        "-deleteProject",
+                        # Ghidra's own budget, inside ours, so a pathological
+                        # binary ends with partial metrics rather than a kill.
+                        "-analysisTimeoutPerFile",
+                        str(max(60, settings.GHIDRA_TIMEOUT_SECONDS - 60)),
                     ],
                     explicit_path=settings.GHIDRA_HEADLESS_PATH,
-                    path_args=(0, 3, 5, 7),
+                    path_args=(0, 3, 5, 8),
                     timeout=settings.GHIDRA_TIMEOUT_SECONDS,
                 )
 

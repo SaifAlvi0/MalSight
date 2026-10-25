@@ -50,6 +50,10 @@ _ENV_PASSTHROUGH = (
     "PATH", "SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "TEMP", "TMP",
     "COMSPEC", "ComSpec", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
     "HOME", "LANG", "LC_ALL", "TZ", "JAVA_HOME", "GHIDRA_INSTALL_DIR",
+    # Identity and profile locations, not secrets. FLOSS (via vivisect) calls
+    # getpass.getuser() at import and crashes without USERNAME on Windows;
+    # Ghidra and capa keep per-user caches under the profile directories.
+    "USERNAME", "USER", "LOGNAME", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
 )
 
 
@@ -178,10 +182,10 @@ def _child_environment() -> dict:
     return env
 
 
-def _decode(raw: bytes) -> tuple[str, bool]:
-    truncated = len(raw) > MAX_CAPTURE_BYTES
+def _decode(raw: bytes, limit: int = MAX_CAPTURE_BYTES) -> tuple[str, bool]:
+    truncated = len(raw) > limit
     if truncated:
-        raw = raw[:MAX_CAPTURE_BYTES]
+        raw = raw[:limit]
     return raw.decode("utf-8", errors="replace"), truncated
 
 
@@ -194,6 +198,7 @@ def run_tool(
     cwd: Path | None = None,
     path_args: Sequence[int] = (),
     check: bool = False,
+    capture_limit: int = MAX_CAPTURE_BYTES,
 ) -> ToolResult:
     """Execute an allowlisted native tool with sanitised arguments.
 
@@ -209,6 +214,9 @@ def run_tool(
     check:
         Raise :class:`ToolInvocationError` on a non-zero exit instead of
         returning the failed result.
+    capture_limit:
+        Bytes of stdout/stderr kept. Raise it for tools whose structured output
+        is legitimately large (capa's JSON on a big binary).
     """
     resolution = resolve(name, explicit_path)
     if not resolution.available or resolution.path is None:
@@ -260,8 +268,8 @@ def run_tool(
         ) from exc
 
     duration = int((time.perf_counter() - started) * 1000)
-    stdout, trunc_out = _decode(completed.stdout or b"")
-    stderr, trunc_err = _decode(completed.stderr or b"")
+    stdout, trunc_out = _decode(completed.stdout or b"", capture_limit)
+    stderr, trunc_err = _decode(completed.stderr or b"", capture_limit)
 
     result = ToolResult(
         name=name,
@@ -296,7 +304,34 @@ def tool_inventory() -> list[dict]:
         ("tlsh", ""),
         ("ssdeep", ""),
     )
-    return [resolve(name, path).to_dict() for name, path in checks]
+    rows = [resolve(name, path).to_dict() for name, path in checks]
+
+    # YARA, TLSH and ssdeep are normally used as in-process libraries rather
+    # than command-line binaries. Reporting them "absent" because there is no
+    # executable on PATH would misstate what the analysis actually used.
+    libraries = _library_implementations()
+    for row in rows:
+        library = libraries.get(row["name"])
+        if not row["available"] and library:
+            row.update(available=True, path=library, source="library", reason=None)
+    return rows
+
+
+def _library_implementations() -> dict:
+    found: dict[str, str] = {}
+    try:  # pragma: no cover - depends on the install
+        import yara  # noqa: F401
+
+        found["yara"] = "yara-python " + getattr(yara, "__version__", "")
+    except Exception:  # noqa: BLE001
+        pass
+    from malsight.core import hashing
+
+    if hashing._TLSH_NATIVE:
+        found["tlsh"] = "py-tlsh"
+    if hashing._SSDEEP_NATIVE:
+        found["ssdeep"] = getattr(hashing._ssdeep_lib, "__name__", "ssdeep")
+    return found
 
 
 def assert_no_shell_usage() -> None:

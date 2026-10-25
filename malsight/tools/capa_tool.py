@@ -1,4 +1,4 @@
-"""
+﻿"""
 MalSight :: Component 5 - capa (capability detection).
 
 Native path
@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 
 from malsight.config import settings
-from malsight.core.exceptions import ToolError
+from malsight.core.exceptions import ToolError, ToolInvocationError
 from malsight.core.exec_guard import probe, resolve, run_tool
 from malsight.db.models import ToolImplementation
 from malsight.tools.api_intel import (
@@ -388,6 +388,7 @@ class CapaTool(StaticTool):
             except ToolError as exc:
                 result = self._run_fallback(ctx)
                 result.summary["native_error"] = str(exc)
+                result.summary["native_error_detail"] = getattr(exc, "detail", None)
                 return result
         return self._run_fallback(ctx)
 
@@ -399,6 +400,16 @@ class CapaTool(StaticTool):
                 "capa", ["-j", str(path)],
                 explicit_path=settings.CAPA_PATH, path_args=(1,),
                 timeout=max(settings.TOOL_TIMEOUT_SECONDS, 300),
+                # capa's result document lists every match location; on a large
+                # binary it runs to tens of MB and must not be cut mid-JSON.
+                capture_limit=96 * 1024 * 1024,
+            )
+        if not outcome.ok or not (outcome.stdout or "").strip():
+            # Unsupported format, corrupt file, missing rules: let the fallback
+            # answer rather than recording "no capabilities" as a finding.
+            raise ToolInvocationError(
+                "capa exited with status {0}".format(outcome.returncode),
+                detail={"stderr": (outcome.stderr or "")[-2000:]},
             )
 
         result = StaticToolResult(
@@ -420,8 +431,13 @@ class CapaTool(StaticTool):
 
         capabilities = []
         for rule_name, rule_payload in (payload.get("rules") or {}).items():
-            meta = rule_payload.get("meta", {})
-            namespace = meta.get("namespace", "")
+            meta = rule_payload.get("meta", {}) or {}
+            namespace = meta.get("namespace", "") or ""
+            # Library and internal rules are building blocks other rules
+            # compose ("contain loop", "calculate modulo"); they are not
+            # capabilities an analyst would report.
+            if meta.get("lib") or namespace.startswith("internal"):
+                continue
             attack_entries = meta.get("attack", []) or []
             technique = None
             tactic = None
@@ -433,12 +449,15 @@ class CapaTool(StaticTool):
             mbc = (mbc_entries[0].get("id") if mbc_entries and isinstance(mbc_entries[0], dict)
                    else None)
             scope = meta.get("scopes", meta.get("scope", "file"))
-            addresses = list((rule_payload.get("matches") or {}).keys())[:8]
+            if isinstance(scope, dict):           # capa >= 7: {"static": .., "dynamic": ..}
+                scope = scope.get("static") or scope.get("dynamic") or "file"
+            matches = rule_payload.get("matches") or []
+            addresses = [_capa_address(m) for m in list(matches)[:8]]
 
             capabilities.append({
                 "name": rule_name, "namespace": namespace, "attack": technique,
                 "tactic": tactic, "mbc": mbc, "scope": str(scope),
-                "match_count": len(rule_payload.get("matches") or {}),
+                "match_count": len(matches),
             })
             result.add(evidence(
                 "capability", "capa.{0}".format(rule_name), rule_name,
@@ -448,7 +467,8 @@ class CapaTool(StaticTool):
                     ". Matched at {0} location(s).".format(len(addresses)) if addresses else "."),
                 confidence=0.9,
                 weight=_native_weight(namespace),
-                direction=Direction.SUPPORTING,
+                direction=(Direction.SUPPORTING if _native_weight(namespace) > 0
+                           else Direction.NEUTRAL),
                 severity=_severity_for(namespace),
                 attack_technique=technique,
                 context={"namespace": namespace, "mbc": mbc, "tactic": tactic,
@@ -456,9 +476,18 @@ class CapaTool(StaticTool):
                 source_tool=self.name, implementation=ToolImplementation.NATIVE,
             ))
 
+        weighted = [e for e in result.evidence if e.get("weight", 0) > 0]
+        total = sum(e["weight"] for e in weighted)
+        if total > _NATIVE_WEIGHT_CEILING:
+            scale = _NATIVE_WEIGHT_CEILING / total
+            for item in weighted:
+                item["weight"] = round(item["weight"] * scale, 3)
+                item.setdefault("context", {})["weight_scaled"] = round(scale, 3)
+
         result.summary = {
             "backend": "capa",
             "capability_count": len(capabilities),
+            "weighted_capability_count": len(weighted),
             "capabilities": capabilities,
         }
         return result
@@ -640,24 +669,77 @@ def _evaluate(rule: CapabilityRule, api_names: set, blob: str,
     return matched if groups_satisfied >= 1 and matched else None
 
 
+# Native capa reports *every* capability a program has, and ordinary software
+# has a lot of them: stock notepad.exe matches "write file", "set registry
+# value", "open clipboard", "create process" and two dozen more. Weighting all
+# of those as malicious made notepad score 50/100. So only namespaces that
+# describe malicious *intent* carry weight; everything else is recorded as
+# neutral context (weight 0 - also kept out of the ATT&CK matrix, matching how
+# MalSight treats import-only context elsewhere).
+#
+# (prefix, weight). First match wins, so specific prefixes come first.
 _NAMESPACE_WEIGHTS = (
-    ("impact/", 3.6), ("collection/credential", 3.4), ("persistence/", 2.8),
-    ("host-interaction/process/inject", 3.4), ("anti-analysis/", 2.4),
-    ("privilege-escalation/", 2.8), ("communication/c2", 2.6),
-    ("defense-evasion/", 2.4), ("collection/", 2.4), ("communication/", 2.0),
-    ("execution/", 2.0), ("linking/", 1.6), ("host-interaction/", 1.0),
+    ("malware-family/", 3.5),
+    ("exploitation/", 3.0),
+    ("host-interaction/process/inject", 3.0),
+    ("impact/", 2.6),
+    ("communication/c2", 2.6),
+    ("collection/keylog", 2.6),
+    ("credential-access/", 2.6),
+    ("collection/browser", 2.4),
+    ("collection/credential", 2.4),
+    ("load-code/shellcode", 2.4),
+    ("anti-analysis/anti-av", 2.4),
+    ("anti-analysis/anti-forensic", 2.2),
+    ("persistence/", 2.2),
+    ("privilege-escalation/", 2.0),
+    ("anti-analysis/anti-vm", 1.8),
+    ("anti-analysis/anti-emulation", 1.8),
+    ("anti-analysis/anti-disasm", 1.6),
+    ("anti-analysis/anti-debugging", 1.4),
+    ("anti-analysis/obfuscation", 1.4),
+    ("anti-analysis/packer", 1.4),
+    ("collection/screenshot", 1.4),
+    ("load-code/pe", 1.2),
+    ("collection/", 1.0),
+    ("anti-analysis", 0.6),         # e.g. "reference analysis tools strings"
 )
+
+# Ceiling on the combined weight native capa may contribute. Twenty modest
+# capabilities are not twenty times as damning as one; past this point extra
+# matches add detail to the report but no further weight to the verdict.
+_NATIVE_WEIGHT_CEILING = 9.0
+
+
+def _capa_address(match) -> str:
+    """Render one entry of a capa rule's ``matches``.
+
+    capa >= 7 emits ``[[address, match], ...]`` with ``address`` as
+    ``{"type": "absolute", "value": 4198400}``; older versions keyed a dict by
+    the address. Both shapes reach here.
+    """
+    address = match[0] if isinstance(match, (list, tuple)) and match else match
+    if isinstance(address, dict):
+        value = address.get("value")
+        if isinstance(value, int):
+            return hex(value)
+        if isinstance(value, (list, tuple)):     # e.g. process/thread tuples
+            return ":".join(hex(v) if isinstance(v, int) else str(v) for v in value)
+        return str(address.get("type", "file"))
+    return str(address)
 
 
 def _native_weight(namespace: str) -> float:
     for prefix, weight in _NAMESPACE_WEIGHTS:
         if namespace.startswith(prefix):
             return weight
-    return 1.2
+    return 0.0        # ordinary capability: context, not evidence of intent
 
 
 def _severity_for(namespace: str) -> str:
     weight = _native_weight(namespace)
+    if weight <= 0:
+        return "informational"
     if weight >= 3.0:
         return "critical"
     if weight >= 2.2:

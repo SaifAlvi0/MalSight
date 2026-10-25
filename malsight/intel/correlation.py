@@ -34,18 +34,21 @@ from malsight.intel import ioc as ioc_module
 log = get_logger("malsight.intel.correlation")
 
 # Capability profiles used for a best-effort family-class guess. Each entry is
-# (label, required markers, supporting markers, description).
+# (label, required markers, supporting markers, description). A required
+# marker may list alternatives separated by "|": MalSight's fallback capa uses
+# its own namespaces (impact/encrypt), native capa uses the capa-rules ones,
+# and both attach ATT&CK ids, so the technique id is the common currency.
 _FAMILY_PROFILES: tuple[tuple[str, tuple, tuple, str], ...] = (
     ("Ransomware",
-     ("impact/encrypt",),
+     ("impact/encrypt|T1486",),
      ("impact/inhibit-recovery", "T1486", "T1490", "ransom"),
      "Encrypts victim data and removes recovery options."),
     ("Information stealer",
-     ("collection/credential-access",),
+     ("collection/credential-access|collection/browser|credential-access/|T1555|T1539",),
      ("T1555", "T1115", "communication/c2", "collection/clipboard"),
      "Harvests credentials and local data, then exfiltrates over a C2 channel."),
     ("Remote access trojan",
-     ("communication/c2",),
+     ("communication/c2|T1219",),
      ("persistence/", "collection/screenshot", "collection/keylog", "T1571"),
      "Maintains a controlled channel and supports interactive operator actions."),
     ("Loader / dropper",
@@ -54,15 +57,15 @@ _FAMILY_PROFILES: tuple[tuple[str, tuple, tuple, str], ...] = (
       "host-interaction/process/inject"),
      "Retrieves or carries a second stage and executes it."),
     ("Process injector",
-     ("host-interaction/process/inject",),
+     ("host-interaction/process/inject|T1055",),
      ("T1055.012", "T1055.004", "linking/runtime-linking"),
      "Runs its payload inside another process to evade detection."),
     ("Keylogger / spyware",
-     ("collection/keylog",),
+     ("collection/keylog|T1056.001",),
      ("collection/screenshot", "T1113", "T1056.001"),
      "Captures user input and screen content."),
     ("Rootkit / kernel driver",
-     ("privilege-escalation/driver",),
+     ("privilege-escalation/driver|T1014",),
      ("T1543.003", "T1068"),
      "Operates in kernel mode, where detection and removal are much harder."),
     ("Cryptocurrency clipper",
@@ -347,7 +350,8 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
 
     best = None
     for label, required, supporting, description in _FAMILY_PROFILES:
-        if not all(any(req in m for m in markers) or req in marker_blob
+        if not all(any(alt in marker_blob or any(alt in m for m in markers)
+                       for alt in req.split("|"))
                    for req in required):
             continue
         hits = sum(1 for s in supporting if s in marker_blob or

@@ -23,7 +23,7 @@ keys. Every component has a working implementation out of the box.
 python main.py analyze samples/*.exe --report html   # command line
 python main.py status                                # what this host can see
 python main.py datasets                              # training corpora
-python -m pytest tests/ -q                           # 119 tests
+python -m pytest tests/ -q                           # 134 tests
 docker compose up --build                            # with PostgreSQL
 ```
 
@@ -93,11 +93,60 @@ bytes. The fallbacks are not stubs — they parse real structure:
 | FLOSS | `floss --json` | Stack-string reconstruction, inverted single-byte XOR search |
 | capa | `capa -j` | Capability rules over imports, strings and structure, mapped to ATT&CK + MBC |
 | Ghidra | `analyzeHeadless` | Opcode-level control-flow scan: functions, call graph, indirect-call ratio |
-| TLSH/ssdeep | native libs | Pure-Python spamsum (format-compatible) + locality-sensitive digest |
+| TLSH/ssdeep | `py-tlsh`, libfuzzy or `ppdeep` | Pure-Python spamsum (format-compatible) + locality-sensitive digest |
 
 Every finding carries its `implementation` into the database, the UI and the
 report. You are never left guessing whether a claim came from Ghidra or from a
 byte-pattern estimate. `python main.py status` shows the whole picture.
+
+### Installing the native tools
+
+The **Docker image installs all of them**: capa 9.4.0, FLOSS 3.1.1, Detect It
+Easy 3.21, Ghidra 12.1.4 (with OpenJDK 21), py-tlsh and ppdeep. Each archive is
+an official release pinned by version and SHA-256 (`tools.sha256`), fetched on
+the host by a resumable downloader and re-verified inside the build:
+
+```bash
+python tools_fetch.py              # Linux builds for the image -> .toolcache/
+docker compose build               # fails if any checksum does not match
+```
+
+The build smoke-tests every tool, so a broken install fails the build instead
+of quietly degrading analyses to the fallbacks. Without the Ghidra archive the
+image still builds and Ghidra uses its fallback.
+
+For a local Windows run (outside Docker):
+
+```bash
+python tools_fetch.py --install-windows   # capa, FLOSS, DIE -> .tools/win, paths -> .env
+```
+
+---
+
+## Analysing real malware safely
+
+Real samples arrive as **encrypted zips** (MalwareBazaar, VirusShare and most
+course material use the password `infected`). Upload the zip as-is, or pass it
+on the command line:
+
+```bash
+docker compose exec app python main.py analyze /data/inbox/sample.zip --report pdf
+```
+
+MalSight opens the archive **in memory** and seals each member straight into
+the vault, so the executable never exists as a plain file on disk. Archives are
+checked for zip bombs (member count, per-file and total size caps) and path
+traversal before anything is decompressed.
+
+Rules worth following:
+
+* **Analyse real samples in the Docker deployment**, not on a Windows host. In
+  the Linux container a PE cannot be launched by a stray double-click, and
+  host antivirus cannot delete the sample halfway through an analysis.
+* **Never unzip** a live sample on your workstation.
+* MalSight is **static analysis only** - nothing is ever executed. Detonation
+  needs an isolated VM, see `docs/FUTURE_WORK.md`.
+* Get your supervisor's / institution's approval before handling live malware.
 
 ---
 

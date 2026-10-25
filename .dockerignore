@@ -4,8 +4,18 @@ data/
 samples/
 .env
 .git/
+.claude/
+.vscode/
 __pycache__/
 **/__pycache__/
 .pytest_cache/
 *.bin.vir
 .defang.key
+# In-progress tool downloads (tools_fetch.py pieces)
+.toolcache/*.part*
+.tools/
+# Windows builds and logs are for local runs only
+.toolcache/*windows*
+.toolcache/die_win*
+.toolcache/*.log
+inbox/

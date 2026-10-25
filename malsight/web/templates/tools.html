@@ -54,7 +54,9 @@
         <tr>
           <td class="font-mono text-xs text-slate-300">{{ n.name }}</td>
           <td>
-            {% if n.available %}
+            {% if n.available and n.source == 'library' %}
+              <span class="ib ib-native" title="Used in-process as a Python library">library</span>
+            {% elif n.available %}
               <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-400 ring-1 ring-inset ring-emerald-500/20">found</span>
             {% else %}
               <span class="rounded bg-slate-500/10 px-1.5 py-0.5 text-[10px] text-slate-500 ring-1 ring-inset ring-slate-500/20">absent</span>

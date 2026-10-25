@@ -28,7 +28,7 @@ import re
 import time
 
 from malsight.config import settings
-from malsight.core.exceptions import ToolError
+from malsight.core.exceptions import ToolError, ToolInvocationError
 from malsight.core.exec_guard import probe, resolve, run_tool
 from malsight.db.models import ToolImplementation
 from malsight.tools.base import (
@@ -45,6 +45,7 @@ from malsight.tools.strings_extract import (
     StringHarvest,
     harvest,
     interesting_strings,
+    is_operational as _is_operational,
 )
 
 # Command-line patterns that describe an action, not just a name.
@@ -122,6 +123,7 @@ class FlossTool(StaticTool):
             except ToolError as exc:
                 result = self._run_fallback(ctx)
                 result.summary["native_error"] = str(exc)
+                result.summary["native_error_detail"] = getattr(exc, "detail", None)
                 return result
         return self._run_fallback(ctx)
 
@@ -131,10 +133,18 @@ class FlossTool(StaticTool):
         with ctx.materialize(suffix=".bin") as path:
             outcome = run_tool(
                 "floss",
-                ["--json", "--no", "static", str(path)],
+                # The sample goes before `--no`: that option takes a list and
+                # would otherwise swallow the path as a second string type.
+                ["--json", str(path), "--no", "static"],
                 explicit_path=settings.FLOSS_PATH,
-                path_args=(3,),
+                path_args=(1,),
                 timeout=max(settings.TOOL_TIMEOUT_SECONDS, 300),
+                capture_limit=64 * 1024 * 1024,
+            )
+        if not outcome.ok or not (outcome.stdout or "").strip():
+            raise ToolInvocationError(
+                "FLOSS exited with status {0}".format(outcome.returncode),
+                detail={"stderr": (outcome.stderr or "")[-2000:]},
             )
 
         result = StaticToolResult(
@@ -245,36 +255,65 @@ class FlossTool(StaticTool):
             source_tool=self.name, implementation=implementation,
         ))
 
-        # Obfuscated strings: the fact of obfuscation is the finding.
+        # Obfuscated strings. Hiding a string is only meaningful when the string
+        # is worth hiding: MSVC routinely builds short literals on the stack
+        # (FLOSS finds the font name "Lucida C" in stock notepad.exe), so what
+        # counts is whether the recovered text is *operational* - an API name,
+        # URL, path, registry key or command - or whether there is a lot of it.
         if found.stack:
+            operational = [s for s in found.stack if _is_operational(s.value)]
+            if operational:
+                weight, direction, severity = 2.2, Direction.SUPPORTING, "high"
+                verdict = ("{0} of them carry operational content ({1}); hiding API "
+                           "names, paths or commands from a `strings` dump is deliberate."
+                           ).format(len(operational),
+                                    "; ".join(s.value[:40] for s in operational[:4]))
+            elif len(found.stack) >= 8:
+                weight, direction, severity = 1.2, Direction.SUPPORTING, "medium"
+                verdict = ("None is overtly operational, but the volume is above what "
+                           "compiler-generated initialisation produces.")
+            else:
+                weight, direction, severity = 0.3, Direction.NEUTRAL, "informational"
+                verdict = ("None carries operational content; a few short stack-built "
+                           "literals are normal compiler output and are not evidence "
+                           "of obfuscation on their own.")
             result.add(evidence(
                 "obfuscation", "strings.stack_constructed", len(found.stack),
                 description=(
                     "{0} string(s) are assembled on the stack rather than stored as "
-                    "literals, which defeats a plain `strings` dump. Examples: {1}."
+                    "literals. Examples: {1}. {2}"
                 ).format(len(found.stack),
-                         "; ".join(s.value[:48] for s in found.stack[:5])),
-                confidence=0.85, weight=2.2, direction=Direction.SUPPORTING,
-                severity="high", attack_technique="T1027",
-                context={"strings": [s.to_dict() for s in found.stack[:60]]},
+                         "; ".join(s.value[:48] for s in found.stack[:5]), verdict),
+                confidence=0.85, weight=weight, direction=direction,
+                severity=severity, attack_technique="T1027" if weight >= 1 else None,
+                context={"strings": [s.to_dict() for s in found.stack[:60]],
+                         "operational": [s.value for s in operational[:30]]},
                 source_tool=self.name, implementation=implementation,
             ))
 
         if found.decoded:
             keys = sorted({s.key for s in found.decoded if s.key is not None})
+            operational = [s for s in found.decoded if _is_operational(s.value)]
+            if operational or len(found.decoded) >= 3:
+                weight, direction, severity = (2.4 if operational else 1.2), \
+                    Direction.SUPPORTING, "high" if operational else "medium"
+            else:
+                weight, direction, severity = 0.4, Direction.NEUTRAL, "low"
+            how = ("single-byte XOR masking (key{0} {1})".format(
+                       "" if len(keys) == 1 else "s",
+                       ", ".join("0x{0:02X}".format(k) for k in keys[:6]))
+                   if keys else "emulated decoding routines")
             result.add(evidence(
                 "obfuscation", "strings.xor_encoded", len(found.decoded),
                 description=(
-                    "{0} string(s) recovered from single-byte XOR masking "
-                    "(key{1} {2}). Encoding strings at rest is a deliberate step to "
-                    "frustrate signature matching. Examples: {3}."
-                ).format(len(found.decoded),
-                         "" if len(keys) == 1 else "s",
-                         ", ".join("0x{0:02X}".format(k) for k in keys[:6]),
+                    "{0} string(s) recovered from {1}. Encoding strings at rest is a "
+                    "deliberate step to frustrate signature matching. Examples: {2}."
+                ).format(len(found.decoded), how,
                          "; ".join(s.value[:48] for s in found.decoded[:4])),
-                confidence=0.8, weight=2.4, direction=Direction.SUPPORTING,
-                severity="high", attack_technique="T1027.013",
-                context={"keys": keys, "strings": [s.to_dict() for s in found.decoded[:60]]},
+                confidence=0.8, weight=weight, direction=direction,
+                severity=severity, attack_technique="T1027.013" if weight >= 1 else None,
+                context={"keys": keys, "strings": [s.to_dict() for s in found.decoded[:60]],
+                         "operational": [s.value for s in operational[:30]]},
                 source_tool=self.name, implementation=implementation,
             ))
 

@@ -1,0 +1,211 @@
+"""
+Fetch the pinned native analysis tools into .toolcache/ for the Docker build.
+
+Every file is pinned to an official release URL and a SHA-256 digest; a file
+whose digest does not match is deleted, never used. Downloads are split into
+parallel byte ranges because GitHub release traffic is often throttled per
+connection, and partial pieces resume across runs.
+
+    .python312\\python.exe tools_fetch.py                    # Docker set (Linux)
+    .python312\\python.exe tools_fetch.py --install-windows  # local Windows run
+"""
+from __future__ import annotations
+
+import concurrent.futures as cf
+import hashlib
+import sys
+import urllib.request
+from pathlib import Path
+
+CACHE = Path(__file__).resolve().parent / ".toolcache"
+PIECES = 12
+
+# name -> (filename, url, sha256)
+TOOLS = {
+    "capa": (
+        "capa-v9.4.0-linux.zip",
+        "https://github.com/mandiant/capa/releases/download/v9.4.0/capa-v9.4.0-linux.zip",
+        "07800a1d20a21eb18fc98716e2ae81b668e0c9a04defd588c8aa17ea3d3281e4",
+    ),
+    "floss": (
+        "floss-v3.1.1-linux.zip",
+        "https://github.com/mandiant/flare-floss/releases/download/v3.1.1/floss-v3.1.1-linux.zip",
+        # GitHub publishes no digest for this release; pinned at first fetch.
+        "40c05a869f34f7e2417b17ca290cc54bd3671ee1f0a2d9bd5103284c01a54666",
+    ),
+    "die": (
+        "die_3.21_Debian_13_amd64.deb",
+        "https://github.com/horsicq/DIE-engine/releases/download/3.21/die_3.21_Debian_13_amd64.deb",
+        "47ed1299fe0fcdf3549e4077573db9651c228144b22a372729eb014548332fcd",
+    ),
+    # Windows builds, for running MalSight locally (outside Docker).
+    "capa-win": (
+        "capa-v9.4.0-windows.zip",
+        "https://github.com/mandiant/capa/releases/download/v9.4.0/capa-v9.4.0-windows.zip",
+        "670ab1a58b81f59cb57533bf4021ac1e7033fbe9b5d5cc180f796976081e3bb5",
+    ),
+    "floss-win": (
+        "floss-v3.1.1-windows.zip",
+        "https://github.com/mandiant/flare-floss/releases/download/v3.1.1/floss-v3.1.1-windows.zip",
+        # no published digest; pinned at first fetch
+        "6c71089b8c629c69424b042769f1565f71adc6cd24b2f8d3713c96fa7fdac2fb",
+    ),
+    "die-win": (
+        "die_win64_portable_3.21_x64.zip",
+        "https://github.com/horsicq/DIE-engine/releases/download/3.21/die_win64_portable_3.21_x64.zip",
+        "078f2934f267392247f9c7b759a1c2457a48bc2000b25b80c2f129955ee4a3b9",
+    ),
+    "ghidra": (
+        "ghidra_12.1.4_PUBLIC_20260921.zip",
+        "https://github.com/NationalSecurityAgency/ghidra/releases/download/"
+        "Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip",
+        "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db",
+    ),
+}
+
+
+def _final_url_and_size(url: str) -> tuple[str, int]:
+    request = urllib.request.Request(url, method="HEAD",
+                                     headers={"User-Agent": "malsight-toolfetch"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.geturl(), int(response.headers["Content-Length"])
+
+
+def _fetch_piece(url: str, part: Path, start: int, end: int) -> None:
+    have = part.stat().st_size if part.exists() else 0
+    want = end - start + 1
+    if have >= want:
+        return
+    request = urllib.request.Request(url, headers={
+        "Range": "bytes={0}-{1}".format(start + have, end),
+        "User-Agent": "malsight-toolfetch",
+    })
+    with urllib.request.urlopen(request, timeout=120) as response, open(part, "ab") as out:
+        while True:
+            chunk = response.read(1 << 16)
+            if not chunk:
+                break
+            out.write(chunk)
+
+
+def fetch(name: str) -> Path:
+    filename, url, digest = TOOLS[name]
+    target = CACHE / filename
+    if target.exists() and (digest is None or _sha256(target) == digest):
+        print("[ok]   {0} already cached".format(filename))
+        return target
+
+    final_url, size = _final_url_and_size(url)
+    step = -(-size // PIECES)
+    ranges = [(i, i * step, min(size, (i + 1) * step) - 1) for i in range(PIECES)
+              if i * step < size]
+    parts = [CACHE / "{0}.part{1:02d}".format(filename, i) for i, _, _ in ranges]
+    print("[get]  {0}  {1:.1f} MB in {2} pieces".format(filename, size / 1e6, len(ranges)))
+
+    attempts = 0
+    while True:
+        attempts += 1
+        with cf.ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+            futures = [pool.submit(_fetch_piece, final_url, part, start, end)
+                       for (_, start, end), part in zip(ranges, parts)]
+            errors = [f.exception() for f in futures if f.exception()]
+        if not errors:
+            break
+        if attempts >= 6:
+            raise SystemExit("{0}: giving up after {1} attempts: {2}".format(
+                filename, attempts, errors[0]))
+        print("[retry] {0}: {1}".format(filename, errors[0]))
+
+    with open(target, "wb") as out:
+        for part in parts:
+            out.write(part.read_bytes())
+    actual = _sha256(target)
+    if target.stat().st_size != size or (digest and actual != digest):
+        target.unlink()
+        raise SystemExit("{0}: SHA-256 mismatch (got {1}) - deleted".format(filename, actual))
+    for part in parts:
+        part.unlink()
+    print("[done] {0}  sha256={1}".format(filename, actual))
+    return target
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+WIN_DIR = Path(__file__).resolve().parent / ".tools" / "win"
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+
+
+def install_windows() -> None:
+    """Unpack the Windows builds into .tools/win and point .env at them.
+
+    Only the MALSIGHT_*_PATH keys are written; any other line already in .env
+    is preserved untouched.
+    """
+    import zipfile
+
+    WIN_DIR.mkdir(parents=True, exist_ok=True)
+    for name in ("capa-win", "floss-win", "die-win"):
+        archive = fetch(name)
+        dest = WIN_DIR / name.replace("-win", "")
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(dest)
+        print("[unpacked] {0} -> {1}".format(archive.name, dest))
+
+    def first(pattern: str) -> Path:
+        hits = sorted(WIN_DIR.rglob(pattern))
+        if not hits:
+            raise SystemExit("could not find {0} under {1}".format(pattern, WIN_DIR))
+        return hits[0]
+
+    candidates = {
+        "MALSIGHT_CAPA_PATH": first("capa.exe"),
+        "MALSIGHT_FLOSS_PATH": first("floss.exe"),
+        "MALSIGHT_DIE_PATH": first("diec.exe"),
+    }
+    # Only enable a tool that actually starts here. Windows Smart App Control
+    # / WDAC blocks unsigned PyInstaller builds (capa, FLOSS) by reputation;
+    # pointing MalSight at a binary the OS refuses to run would just make
+    # every analysis try, fail and fall back. Do not disable Smart App
+    # Control to get around this - use the Docker image, which runs them.
+    import subprocess
+
+    paths = {}
+    for key, exe in candidates.items():
+        try:
+            probe = subprocess.run([str(exe), "--version"], capture_output=True,
+                                   timeout=120, shell=False)
+            ok = probe.returncode == 0
+            reason = (probe.stderr or probe.stdout).decode("utf-8", "replace").strip()[-160:]
+        except OSError as exc:
+            ok, reason = False, str(exc)
+        if ok:
+            paths[key] = exe
+            print("[ok]   {0} runs on this host".format(exe.name))
+        else:
+            print("[skip] {0} is blocked or broken here ({1}); MalSight will use its "
+                  "fallback locally - the Docker image runs it natively".format(
+                      exe.name, reason.splitlines()[-1] if reason else "no output"))
+
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    lines = [line for line in lines if line.split("=", 1)[0].strip() not in candidates]
+    lines += ["{0}={1}".format(key, value) for key, value in paths.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for key, value in paths.items():
+        print("[env] {0}={1}".format(key, value))
+
+
+if __name__ == "__main__":
+    CACHE.mkdir(exist_ok=True)
+    if sys.argv[1:] == ["--install-windows"]:
+        install_windows()
+        raise SystemExit(0)
+    wanted = sys.argv[1:] or [name for name in TOOLS if not name.endswith("-win")]
+    with cf.ThreadPoolExecutor(max_workers=len(wanted)) as pool:
+        for future in [pool.submit(fetch, name) for name in wanted]:
+            future.result()

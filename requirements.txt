@@ -55,12 +55,17 @@ markdown==3.7
 httpx==0.28.1                     # Cuckoo/sandbox API stubs, AI backend
 python-dateutil==2.9.0.post0
 
+# ---- Sample archives + fuzzy hashing --------------------------------------
+pyzipper==0.4.0                   # AES-encrypted malware zips, opened in memory
+pycryptodomex==3.23.0             # pyzipper's AES backend
+ppdeep==20260221                  # pure-Python ssdeep, digests identical to libfuzzy
+
 # ===========================================================================
-# OPTIONAL - uncomment if you want native implementations instead of the
-# built-in fallbacks. None of these are required.
+# OPTIONAL - native implementations. The Docker image installs all of these
+# (plus capa, FLOSS, Detect It Easy and Ghidra) itself; see Dockerfile.
 # ===========================================================================
-# python-tlsh==4.5.0              # native TLSH digests
-# ssdeep==3.4.1                   # native ssdeep (needs libfuzzy headers)
+# py-tlsh==5.0.0                  # native TLSH digests (needs a C++ compiler)
+# ssdeep==3.4.1                   # libfuzzy binding (needs libfuzzy headers)
 # flare-capa==7.4.0               # capa as a library instead of a CLI
 # flare-floss==3.1.1              # FLOSS as a library instead of a CLI
 # python-magic-bin==0.4.14        # libmagic bindings (Windows wheel)

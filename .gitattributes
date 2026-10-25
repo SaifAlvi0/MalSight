@@ -1,0 +1,11 @@
+# Files consumed inside the Linux image must keep LF endings even on a
+# Windows checkout: `sha256sum -c` rejects CRLF lines, and shell steps break.
+tools.sha256        text eol=lf
+Dockerfile          text eol=lf
+docker-compose.yml  text eol=lf
+*.sh                text eol=lf
+
+# Never let git touch binary fixtures or archives.
+*.exe  binary
+*.dll  binary
+*.zip  binary

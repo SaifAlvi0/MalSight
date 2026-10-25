@@ -42,3 +42,13 @@ Thumbs.db
 
 # Local tooling
 .claude/
+
+# Downloaded native tool archives (fetched by tools_fetch.py)
+.toolcache/
+
+# Unpacked native tools for local (non-Docker) runs
+.tools/
+
+# Encrypted sample archives dropped for analysis
+inbox/*
+!inbox/README.md

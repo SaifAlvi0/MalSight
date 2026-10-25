@@ -32,8 +32,24 @@
           <span class="display text-[22px] font-bold leading-tight" id="dropLabel">Drop a file here,<br>or click to browse.</span>
           <span class="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-500">Handled as live malware at every step</span>
           <input type="file" name="file" id="fileInput" class="hidden" required
-                 accept=".exe,.dll,.sys,.scr,.cpl">
+                 accept=".exe,.dll,.sys,.scr,.cpl,.zip">
         </label>
+
+        <div id="zipBox" class="mt-3 hidden border-2 border-[#111] bg-[#ffe14d] p-3">
+          <label for="zipPassword" class="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]">Archive password</label>
+          <input type="text" name="archive_password" id="zipPassword" value="infected"
+                 autocomplete="off" spellcheck="false"
+                 class="mt-1 w-full px-2 py-1.5 text-[13px]">
+          <p class="mt-1.5 text-[12px] leading-snug">
+            The zip is opened in memory and each file inside is sealed straight
+            into quarantine &mdash; the executable is never written out.
+          </p>
+        </div>
+        <p class="mt-2 text-[12px] text-slate-500">
+          Real samples: upload the <strong>encrypted .zip</strong> as downloaded
+          (MalwareBazaar and similar use the password <code class="font-mono">infected</code>).
+          Never unzip live malware on this machine.
+        </p>
 
         <label class="mt-3 flex items-center gap-2 text-[13px] text-slate-300">
           <input type="checkbox" name="analyze" value="1" checked
@@ -235,6 +251,7 @@
       const f = input.files[0];
       label.textContent = f.name + '  (' + (f.size / 1024).toFixed(1) + ' KiB)';
       btn.disabled = false;
+      document.getElementById('zipBox').classList.toggle('hidden', !/\.zip$/i.test(f.name));
     }
   }
   input.addEventListener('change', show);

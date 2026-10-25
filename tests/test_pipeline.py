@@ -164,12 +164,20 @@ class TestToolLayer:
     @pytest.mark.parametrize("name", ["die", "lief", "pefile", "yara",
                                       "floss", "capa", "ghidra"])
     def test_every_tool_runs_and_declares_provenance(self, name):
+        from malsight.core.security import vault
+
         data = _fixture("injector_sim.exe")
+        # Native tools read the sample through the vault, exactly as in a real
+        # run, so it has to be sealed there first.
+        vault.store("MS-2026-TEST1", data)
         ctx = tool_base.ToolContext(
             sample_id="MS-2026-TEST1", data=data,
             identification=identify(data, ".exe"), variant="pe-exe",
         )
-        result = tool_base.get_tool(name).run(ctx)
+        try:
+            result = tool_base.get_tool(name).run(ctx)
+        finally:
+            vault.delete("MS-2026-TEST1")
 
         assert result.status in ("completed", "skipped")
         assert result.implementation in ("native", "library", "fallback")

@@ -441,6 +441,27 @@ def interesting_strings(strings: list, *, limit: int = 120) -> list:
     return keep
 
 
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{5,}")
+
+
+def is_operational(value: str) -> bool:
+    """Does this text *do* something - a URL, path, registry key, command,
+    credential keyword or a Windows API with known abuse value?
+
+    Used to decide whether a hidden (stack-built or decoded) string is worth
+    treating as evidence: hiding "Lucida C" means nothing, hiding
+    "VirtualAllocEx" or "cmd.exe /c" does.
+    """
+    text = (value or "").strip()
+    if len(text) < 4:
+        return False
+    if _INTERESTING_RE.search(text):
+        return True
+    from malsight.tools.api_intel import lookup   # local: avoids an import cycle
+
+    return any(lookup(token) for token in _IDENTIFIER_RE.findall(text))
+
+
 _BOILERPLATE = (
     "microsoft visual c++ runtime", "runtime error", "- unable to initialize heap",
     "- crt not initialized", "program cannot be run in dos mode",

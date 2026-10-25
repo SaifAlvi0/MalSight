@@ -41,6 +41,7 @@ from malsight.db.base import get_session, healthcheck, init_db
 from malsight.db.models import RunStatus
 from malsight.dynamic.sandbox import backend_status
 from malsight.features.schema import schema_dict
+from malsight.ingest.archive import DEFAULT_PASSWORD, extract_members, is_archive
 from malsight.ingest.pipeline import ingest_sample, read_upload
 from malsight.ml.classifier import get_classifier, sklearn_available
 from malsight.ml.explain import global_importances
@@ -205,17 +206,49 @@ def create_app() -> FastAPI:
     @app.post("/upload")
     async def upload(request: Request, file: UploadFile,
                      analyze: str = Form("1"),
+                     archive_password: str = Form(""),
                      session: Session = Depends(get_session)):
         data = await read_upload(file)
+        filename = file.filename or "unnamed"
+
+        # An encrypted malware archive is opened in memory and each member is
+        # sealed directly; the plain executable never lands on disk.
+        if is_archive(filename):
+            members = [(m.name, m.data) for m in extract_members(
+                data, archive_password or DEFAULT_PASSWORD)]
+            channel = "web-archive"
+        else:
+            members = [(filename, data)]
+            channel = "web"
+
+        accepted = [_ingest_and_queue(session, request, name, blob, channel, analyze == "1")
+                    for name, blob in members]
+
+        if _wants_json(request):
+            if len(accepted) == 1:
+                result, run_id = accepted[0]
+                return JSONResponse({**result.to_dict(), "run_id": run_id})
+            return JSONResponse({"samples": [{**r.to_dict(), "run_id": rid}
+                                             for r, rid in accepted]})
+        if len(accepted) > 1:
+            return RedirectResponse("/samples", status_code=303)
+        result, run_id = accepted[0]
+        if run_id:
+            return RedirectResponse("/run/{0}".format(run_id), status_code=303)
+        return RedirectResponse("/sample/{0}".format(result.sample.sample_id),
+                                status_code=303)
+
+    def _ingest_and_queue(session: Session, request: Request, name: str, blob: bytes,
+                          channel: str, analyze: bool):
         result = ingest_sample(
-            session, filename=file.filename or "unnamed", data=data,
+            session, filename=name, data=blob,
             submitted_by=_actor(request), source_ip=_client_ip(request),
-            channel="web",
+            channel=channel,
         )
         session.commit()
 
         run_id = None
-        if analyze == "1":
+        if analyze:
             latest = repo.latest_run_for_sample(session, result.sample)
             if result.is_duplicate and latest is not None \
                     and latest.status == RunStatus.COMPLETED:
@@ -226,13 +259,7 @@ def create_app() -> FastAPI:
                 session.commit()
                 get_runner().submit(result.sample.sample_id, run.run_id)
                 run_id = run.run_id
-
-        if _wants_json(request):
-            return JSONResponse({**result.to_dict(), "run_id": run_id})
-        if run_id:
-            return RedirectResponse("/run/{0}".format(run_id), status_code=303)
-        return RedirectResponse("/sample/{0}".format(result.sample.sample_id),
-                                status_code=303)
+        return result, run_id
 
     @app.post("/run/{run_id}/report")
     def generate_report(run_id: str, request: Request, fmt: str = Form("html"),

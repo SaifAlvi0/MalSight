@@ -109,6 +109,7 @@ class YaraTool(StaticTool):
         except ToolError as exc:
             result = self._run_fallback(ctx, user_rules)
             result.summary["native_error"] = str(exc)
+            result.summary["native_error_detail"] = getattr(exc, "detail", None)
             return result
         return self._run_fallback(ctx, user_rules)
 

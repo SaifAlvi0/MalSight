@@ -78,9 +78,8 @@ def cmd_init_db(args) -> int:
 
 
 def cmd_analyze(args) -> int:
-    from malsight.agent.runner import analyze_now
-    from malsight.db.base import SessionLocal, init_db
-    from malsight.ingest.pipeline import ingest_sample
+    from malsight.db.base import init_db
+    from malsight.ingest.archive import DEFAULT_PASSWORD, extract_members, is_archive
 
     init_db()
     paths = []
@@ -95,47 +94,70 @@ def cmd_analyze(args) -> int:
             exit_code = 1
             continue
 
-        session = SessionLocal()
+        # Encrypted malware archives are opened in memory; members go straight
+        # into the vault without ever being written out as executables.
         try:
-            result = ingest_sample(
-                session, filename=path.name, data=path.read_bytes(),
-                submitted_by="cli", channel="cli",
-            )
-            session.commit()
-            sample_id = result.sample.sample_id
-            duplicate = result.is_duplicate
-            for warning in result.warnings:
-                print("  note  {0}".format(warning))
+            if is_archive(path.name):
+                members = [(m.name, m.data) for m in extract_members(
+                    path.read_bytes(), args.zip_password or DEFAULT_PASSWORD)]
+                print("  zip   {0}: {1} member(s)".format(path.name, len(members)))
+            else:
+                members = [(path.name, path.read_bytes())]
         except Exception as exc:  # noqa: BLE001
             print("  FAIL  {0}: {1}".format(path.name, exc))
             exit_code = 1
             continue
+
+        for name, blob in members:
+            exit_code |= _analyze_one(args, name, blob)
+    return exit_code
+
+
+def _analyze_one(args, name: str, blob: bytes) -> int:
+    from malsight.agent.runner import analyze_now
+    from malsight.db.base import SessionLocal
+    from malsight.ingest.pipeline import ingest_sample
+
+    session = SessionLocal()
+    try:
+        result = ingest_sample(
+            session, filename=name, data=blob,
+            submitted_by="cli", channel="cli",
+        )
+        session.commit()
+        sample_id = result.sample.sample_id
+        duplicate = result.is_duplicate
+        for warning in result.warnings:
+            print("  note  {0}".format(warning))
+    except Exception as exc:  # noqa: BLE001
+        print("  FAIL  {0}: {1}".format(name, exc))
+        return 1
+    finally:
+        session.close()
+
+    if duplicate and not args.force:
+        print("  dup   {0} -> {1} (use --force to re-analyse)".format(name, sample_id))
+        return 0
+
+    exit_code = 0
+    run = analyze_now(sample_id, approved_by=args.approve)
+    print("  {0}  {1:<26} {2:<10} score {3:>5.1f}  {4:<13} {5}".format(
+        sample_id, name[:26], run.verdict, run.threat_score,
+        run.severity, run.malware_family or ""))
+    if run.error:
+        print("        error: {0}".format(run.error.splitlines()[0][:150]))
+        exit_code = 1
+
+    if args.report:
+        from malsight.reporting import service as report_service
+
+        session = SessionLocal()
+        try:
+            report = report_service.generate(session, run.run_id, args.report,
+                                             actor="cli")
+            print("        report: {0}".format(report.path))
         finally:
             session.close()
-
-        if duplicate and not args.force:
-            print("  dup   {0} -> {1} (use --force to re-analyse)".format(
-                path.name, sample_id))
-            continue
-
-        run = analyze_now(sample_id, approved_by=args.approve)
-        print("  {0}  {1:<26} {2:<10} score {3:>5.1f}  {4:<13} {5}".format(
-            sample_id, path.name[:26], run.verdict, run.threat_score,
-            run.severity, run.malware_family or ""))
-        if run.error:
-            print("        error: {0}".format(run.error.splitlines()[0][:150]))
-            exit_code = 1
-
-        if args.report:
-            from malsight.reporting import service as report_service
-
-            session = SessionLocal()
-            try:
-                report = report_service.generate(session, run.run_id, args.report,
-                                                 actor="cli")
-                print("        report: {0}".format(report.path))
-            finally:
-                session.close()
     return exit_code
 
 
@@ -234,11 +256,12 @@ def cmd_status(args) -> int:
         marker = "native " if tool["implementation"] in ("native", "library") else "fallback"
         print("  {0:<14} {1:<9} {2}".format(tool["name"], marker, tool["description"][:56]))
 
-    print("\nNATIVE BINARIES")
+    print("\nNATIVE BINARIES AND LIBRARIES")
     for entry in tool_inventory():
         state = entry["path"] if entry["available"] else entry["reason"]
-        print("  {0:<18} {1:<9} {2}".format(
-            entry["name"], "found" if entry["available"] else "absent", str(state)[:70]))
+        label = ("library" if entry.get("source") == "library"
+                 else "found" if entry["available"] else "absent")
+        print("  {0:<18} {1:<9} {2}".format(entry["name"], label, str(state)[:70]))
 
     print("\nDYNAMIC BACKENDS")
     for backend in backend_status():
@@ -303,6 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("paths", nargs="+")
     analyze.add_argument("--report", choices=["json", "html", "pdf"], default=None)
     analyze.add_argument("--force", action="store_true", help="re-analyse duplicates")
+    analyze.add_argument("--zip-password", default=None,
+                         help="password for .zip sample archives (default: infected)")
     analyze.add_argument("--approve", default=None,
                          help="approval note permitting live detonation")
     analyze.set_defaults(func=cmd_analyze)
