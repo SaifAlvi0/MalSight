@@ -22,22 +22,25 @@ not an observation, and that distinction is load-bearing.
     to "suspicious". They exist to give an analyst a readable timeline and to
     feed IOC extraction - not to move a verdict.
 
-``vmware`` / ``cape``
-    Integration points for real detonation. **Both refuse to run.** They
-    document their call sequences and then raise. Executing live malware needs
-    a physically isolated, non-routable analysis network that this project
-    does not provision, and a half-configured detonation path is more
-    dangerous than none at all. See ``docs/FUTURE_WORK.md`` for the CAPEv2
-    integration design.
+``vmware``
+    Real detonation in an isolated VMware Workstation VM, observed by Sysmon
+    (:mod:`malsight.dynamic.vmware`). Refuses to run unless the VM passes an
+    isolation preflight read from its ``.vmx``, the clean snapshot exists and
+    the sample carries a recorded approval; the VM is reverted before and
+    after every run. Requires MalSight on the Windows host (not Docker).
+
+``cape``
+    Integration point for a CAPEv2 sandbox. **Refuses to run**; the API
+    sequence is documented in ``docs/FUTURE_WORK.md``.
 
 What this means for the architecture
 ------------------------------------
-Component 11 contributes **no independent analytical signal** in this build.
-MalSight is a static-first triage platform with agentic orchestration; it is
-not a sandbox. Against a packed or obfuscated sample - where static analysis
-sees an unpacking stub and little else - that is a real and stated limitation,
-not a configuration gap. Any claim that MalSight performs dynamic analysis
-would be false.
+With the default ``projection`` backend, Component 11 contributes **no
+independent analytical signal**: MalSight is then a static-first triage
+platform. Observed behaviour - and with it the ability to see past a packer -
+exists only when the ``vmware`` backend is configured against a properly
+isolated VM. The UI and reports always say which of the two produced a
+timeline.
 """
 from __future__ import annotations
 
@@ -431,59 +434,64 @@ class ProjectionBackend(DynamicBackend):
 # VMware backend
 # ==========================================================================
 class VMwareBackend(DynamicBackend):
-    """Drives a real isolated VM through ``vmrun``."""
+    """Executes the sample in an isolated VMware Workstation VM via ``vmrun``.
+
+    Implementation in :mod:`malsight.dynamic.vmware`. It refuses to run unless
+    the VM passes the isolation preflight (no NAT/bridged adapter, no shared
+    folders, clipboard and drag-and-drop disabled, no host adapter on the
+    analysis network), the clean snapshot exists, guest credentials are
+    configured and the sample has a recorded human approval. The VM is
+    reverted before and after every run.
+    """
 
     name = "vmware"
     label = "VMware detonation (executes the sample)"
     simulated = False
     disclosure = (
-        "Events from this backend are OBSERVED during real execution in an "
-        "isolated VM."
+        "Events from this backend were OBSERVED by Sysmon while the sample ran in "
+        "an isolated VMware VM, which was reverted to a clean snapshot afterwards."
     )
 
     def available(self) -> tuple:
         from malsight.core.exec_guard import resolve
+        from malsight.dynamic.vmware import inspect_vmx
 
         if not settings.VMWARE_VMX_PATH:
             return False, "MALSIGHT_VMX_PATH is not configured"
-        if not settings.VMWARE_VMRUN_PATH:
-            resolution = resolve("vmrun")
-            if not resolution.available:
-                return False, "vmrun was not found and MALSIGHT_VMRUN_PATH is unset"
+        if not resolve("vmrun", settings.VMWARE_VMRUN_PATH).available:
+            return False, "vmrun was not found (set MALSIGHT_VMRUN_PATH)"
+        if not (settings.VMWARE_GUEST_USER and settings.VMWARE_GUEST_PASSWORD):
+            return False, "MALSIGHT_VM_USER / MALSIGHT_VM_PASSWORD are not set in .env"
+        isolation = inspect_vmx(settings.VMWARE_VMX_PATH)
+        if not isolation.ok:
+            return False, "VM not isolated - {0}".format(isolation.problems[0])
         return True, ""
 
     def detonate(self, ctx: DetonationContext) -> DynamicReport:
         ok, reason = self.available()
         if not ok:
-            raise MalSightError(
-                "VMware backend is not usable: {0}. Configure an isolated analysis "
-                "VM, or set MALSIGHT_DYNAMIC_BACKEND=simulated.".format(reason)
-            )
+            raise MalSightError("VMware backend is not usable: {0}".format(reason))
         if settings.DYNAMIC_REQUIRE_APPROVAL and not ctx.approved_by:
             raise ApprovalRequiredError(
                 "Live detonation of {0} requires a recorded human approval".format(
                     ctx.sample_id)
             )
+        if ctx.variant not in ("pe-exe", "pe"):
+            raise MalSightError(
+                "Only executables are detonated; {0} is a {1}. DLLs and drivers need "
+                "a loader and are analysed statically only.".format(
+                    ctx.sample_id, ctx.variant))
 
-        # The real sequence, documented so the integration point is unambiguous:
-        #   vmrun -T ws revertToSnapshot <vmx> <snapshot>
-        #   vmrun -T ws start <vmx> nogui
-        #   vmrun -T ws copyFileFromHostToGuest <vmx> <sample> C:\analysis\sample.exe
-        #   vmrun -T ws runProgramInGuest <vmx> C:\analysis\sample.exe
-        #   ... collect Sysmon/Procmon/FakeNet output ...
-        #   vmrun -T ws copyFileFromGuestToHost <vmx> C:\analysis\logs.zip <local>
-        #   vmrun -T ws revertToSnapshot <vmx> <snapshot>   (always, even on failure)
-        #
-        # Deliberately not implemented in this build: executing live malware
-        # needs a physically isolated, non-routable analysis network that this
-        # project does not provision, and a half-configured implementation is
-        # more dangerous than none.
-        raise MalSightError(
-            "The VMware backend is an integration point, not an implementation. "
-            "MalSight will not execute live malware without a verified isolated "
-            "analysis network. Wire up vmrun in malsight/dynamic/sandbox.py once "
-            "you have one; the call sequence is documented in this method."
-        )
+        from malsight.dynamic import vmware
+
+        report = DynamicReport(backend=self.name, simulated=False)
+        report.artifacts["approved_by"] = ctx.approved_by
+        vmware.detonate(ctx, report)
+        log.info("Detonation complete", extra={
+            "sample_id": ctx.sample_id, "events": len(report.events),
+            "reverted": report.reverted, "seconds": report.execution_seconds,
+        })
+        return report
 
 
 # ==========================================================================

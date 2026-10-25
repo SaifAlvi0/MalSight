@@ -199,6 +199,7 @@ def run_tool(
     path_args: Sequence[int] = (),
     check: bool = False,
     capture_limit: int = MAX_CAPTURE_BYTES,
+    secret_args: Sequence[int] = (),
 ) -> ToolResult:
     """Execute an allowlisted native tool with sanitised arguments.
 
@@ -217,6 +218,11 @@ def run_tool(
     capture_limit:
         Bytes of stdout/stderr kept. Raise it for tools whose structured output
         is legitimately large (capa's JSON on a big binary).
+    secret_args:
+        Indices of credentials (a guest password for vmrun). They skip the
+        character-class check - passwords legitimately contain symbols - but
+        not the NUL / empty checks, and are replaced by ``***`` in every log
+        line and in the returned ``ToolResult.argv``.
     """
     resolution = resolve(name, explicit_path)
     if not resolution.available or resolution.path is None:
@@ -226,9 +232,17 @@ def run_tool(
         )
 
     path_index = set(path_args)
+    secret_index = set(secret_args)
     argv: list[str] = [resolution.path]
     for index, raw in enumerate(args):
-        argv.append(sanitize_tool_argument(raw, allow_path=index in path_index))
+        if index in secret_index:
+            value = str(raw)
+            if not value or "\x00" in value:
+                raise SecurityViolation("Secret tool argument is empty or contains NUL")
+            argv.append(value)
+        else:
+            argv.append(sanitize_tool_argument(raw, allow_path=index in path_index))
+    shown = [("***" if i in secret_index else a) for i, a in enumerate(argv[1:])]
 
     timeout = timeout or settings.TOOL_TIMEOUT_SECONDS
     started = time.perf_counter()
@@ -239,7 +253,7 @@ def run_tool(
 
     log.info(
         "Invoking native tool",
-        extra={"control": "SC-2", "tool": name, "argv": argv[1:], "timeout_s": timeout},
+        extra={"control": "SC-2", "tool": name, "argv": shown, "timeout_s": timeout},
     )
 
     try:
@@ -273,7 +287,7 @@ def run_tool(
 
     result = ToolResult(
         name=name,
-        argv=argv[1:],
+        argv=shown,
         returncode=completed.returncode,
         stdout=stdout,
         stderr=stderr,

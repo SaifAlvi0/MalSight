@@ -14,7 +14,8 @@ def test_scrub_nul_recurses_through_json():
 def test_scrub_nul_leaves_clean_values_untouched():
     value = {"a": "plain", "b": [1, 2.5, None, True]}
     assert scrub_nul(value) == value
-    assert scrub_nul("plain") is "plain"  # noqa: F632 - same object, no copy
+    plain = "plain"
+    assert scrub_nul(plain) is plain        # untouched strings are not copied
 
 
 def test_nul_in_evidence_is_stored_escaped():

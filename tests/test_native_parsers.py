@@ -1,4 +1,4 @@
-﻿"""Native tool output parsing.
+"""Native tool output parsing.
 
 The real binaries are exercised in the Docker image; these tests pin the
 parsers to the documented output shapes of capa 9, Detect It Easy 3 and

@@ -88,18 +88,40 @@ def _fetch_piece(url: str, part: Path, start: int, end: int) -> None:
             out.write(chunk)
 
 
+# Training corpora (features only - no binaries). Kept under data/, which git
+# and the Docker build context both ignore.
+DATASETS = {
+    "ember2018": (
+        "ember_dataset_2018_2.tar.bz2",
+        "https://ember.elastic.co/ember_dataset_2018_2.tar.bz2",
+        None,   # Elastic publishes no digest; integrity is checked by bz2 on extract
+    ),
+}
+DATASET_DIR = Path(__file__).resolve().parent / "data" / "datasets"
+
+
 def fetch(name: str) -> Path:
+    if name in DATASETS:
+        filename, url, digest = DATASETS[name]
+        # The dataset host stalls when a client opens many connections at once.
+        return fetch_url(filename, url, digest, DATASET_DIR, pieces=4)
     filename, url, digest = TOOLS[name]
-    target = CACHE / filename
+    return fetch_url(filename, url, digest, CACHE)
+
+
+def fetch_url(filename: str, url: str, digest, directory: Path,
+              pieces: int = PIECES) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / filename
     if target.exists() and (digest is None or _sha256(target) == digest):
         print("[ok]   {0} already cached".format(filename))
         return target
 
     final_url, size = _final_url_and_size(url)
-    step = -(-size // PIECES)
-    ranges = [(i, i * step, min(size, (i + 1) * step) - 1) for i in range(PIECES)
+    step = -(-size // pieces)
+    ranges = [(i, i * step, min(size, (i + 1) * step) - 1) for i in range(pieces)
               if i * step < size]
-    parts = [CACHE / "{0}.part{1:02d}".format(filename, i) for i, _, _ in ranges]
+    parts = [directory / "{0}.part{1:02d}".format(filename, i) for i, _, _ in ranges]
     print("[get]  {0}  {1:.1f} MB in {2} pieces".format(filename, size / 1e6, len(ranges)))
 
     attempts = 0

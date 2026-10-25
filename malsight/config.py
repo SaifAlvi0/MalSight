@@ -1,4 +1,4 @@
-﻿"""
+"""
 MalSight :: Central configuration.
 
 All runtime paths, security toggles and thresholds are resolved here exactly
@@ -135,6 +135,7 @@ class Settings:
             "capa", "capa.exe",
             "analyzeHeadless", "analyzeHeadless.bat",
             "tlsh", "tlsh.exe", "ssdeep", "ssdeep.exe",
+            "vmrun", "vmrun.exe",
         }
     )
 
@@ -160,6 +161,10 @@ class Settings:
     VMWARE_VMRUN_PATH: str = _env("MALSIGHT_VMRUN_PATH", "")
     VMWARE_VMX_PATH: str = _env("MALSIGHT_VMX_PATH", "")
     VMWARE_SNAPSHOT: str = _env("MALSIGHT_VM_SNAPSHOT", "clean-baseline")
+    # Account inside the analysis guest. Set these in .env yourself; they are
+    # passed to vmrun only and redacted from every log line.
+    VMWARE_GUEST_USER: str = _env("MALSIGHT_VM_USER", "")
+    VMWARE_GUEST_PASSWORD: str = _env("MALSIGHT_VM_PASSWORD", "")
     CUCKOO_API_URL: str = _env("MALSIGHT_CUCKOO_URL", "")
     CUCKOO_API_TOKEN: str = _env("MALSIGHT_CUCKOO_TOKEN", "")
 

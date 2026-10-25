@@ -1,4 +1,4 @@
-﻿"""
+"""
 MalSight :: Component 5 - capa (capability detection).
 
 Native path

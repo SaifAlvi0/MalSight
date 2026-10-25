@@ -4,9 +4,16 @@ Honest limitations of the current build, and the design for closing them.
 
 ---
 
-## 1. Behavioural analysis — MalSight has no sandbox
+## 1. Behavioural analysis
 
-### What exists
+> **Update:** the `vmware` backend now performs real, observed detonation in an
+> isolated VMware Workstation VM (`malsight/dynamic/vmware.py`,
+> `docs/VM_SETUP.md`). What follows describes the default `projection`
+> backend, which still never executes anything, and the CAPEv2 design, which
+> remains future work (CAPE adds automated unpacking and config extraction
+> that a plain Sysmon-observed VM does not).
+
+### What exists by default
 
 Component 11 ships a **projection** backend. It forecasts the telemetry that
 the static findings imply and renders it in Sysmon / Procmon / FakeNet-NG /

@@ -23,7 +23,7 @@ keys. Every component has a working implementation out of the box.
 python main.py analyze samples/*.exe --report html   # command line
 python main.py status                                # what this host can see
 python main.py datasets                              # training corpora
-python -m pytest tests/ -q                           # 134 tests
+python -m pytest tests/ -q                           # 146 tests
 docker compose up --build                            # with PostgreSQL
 ```
 
@@ -195,13 +195,14 @@ reporting accuracy ≥ 0.995 or Brier ≤ 0.005 is flagged as trivially separabl
 (leakage, duplicates across the split, or a synthetic corpus) rather than
 reported as a detection rate.
 
-**MalSight has no sandbox. It does not execute samples.** Component 11 ships a
-*projection* backend: it forecasts the telemetry the static findings imply and
+**By default MalSight does not execute samples.** Component 11's default
+*projection* backend forecasts the telemetry the static findings imply and
 renders it in Sysmon/Procmon/FakeNet shapes. The forecast is grounded — a
 registry write appears only if the static layer found both registry APIs and a
 concrete key path — but it describes what the code is **equipped to do**, never
-what it did. The `vmware` and `cape` backends are documented integration points
-that **refuse to run**.
+what it did. Real detonation exists only through the `vmware` backend, against
+a VM you have isolated yourself (see below); `cape` remains an integration
+point that refuses to run.
 
 Projected events therefore carry **zero evidential weight** and map no ATT&CK
 technique. That is arithmetic, not caution: a projection restates a static
@@ -209,20 +210,27 @@ finding that was already scored, so counting it scores the same fact twice.
 During development that bug alone pushed `notepad.exe` from "benign" to
 "suspicious".
 
-The honest consequence: against a packed or obfuscated sample, where static
-analysis sees an unpacking stub and little else, MalSight has no second
-opinion to offer. It is a static-first triage platform with agentic
-orchestration — not a sandbox. See [`docs/FUTURE_WORK.md`](docs/FUTURE_WORK.md)
-for the CAPEv2 integration design.
+The honest consequence: without a configured VM, against a packed or
+obfuscated sample - where static analysis sees an unpacking stub and little
+else - MalSight has no second opinion to offer, and every report says which
+backend produced its timeline.
 
 **Packing means negative findings prove nothing.** When a sample is packed,
 static analysis describes the unpacking stub. Capabilities that were *not*
 found cannot be ruled out, and the report says so every time.
 
-**Live detonation is an integration point, not an implementation.** The VMware
-and Cuckoo backends document their call sequence and then refuse. Executing
-malware needs a physically isolated analysis network this project does not
-provision, and a half-configured detonation path is more dangerous than none.
+**Live detonation runs only in a VM that proves it is isolated.** The `vmware`
+backend drives VMware Workstation with `vmrun` and records the guest's Sysmon
+log, keeping only the sample's own process tree; those events are *observed*
+and carry evidential weight. Before every run it reads the VM's `.vmx` and
+refuses if any adapter is NAT or bridged, shared folders or clipboard/drag-and-
+drop are enabled, or the host has an adapter on the analysis network; it
+requires a recorded approval per sample and reverts to the clean snapshot
+before and after every run, including failed ones. `main.py vm-check` shows the
+verdict for a VM; `main.py vm-harden --apply` makes the `.vmx` edits (with a
+backup). Guest preparation: [`docs/VM_SETUP.md`](docs/VM_SETUP.md). The
+backend needs MalSight running on the Windows host - Docker cannot reach the
+hypervisor.
 
 ### A worked example of why the tuning matters
 
@@ -329,10 +337,40 @@ Copy `.env.example` to `.env`. Everything is optional; defaults run standalone.
 | `MALSIGHT_DEFANG_METHOD` | `aes` | or `xor` |
 | `MALSIGHT_DEFANG_AES_KEY` | auto | **Back this up** — losing it makes the vault unreadable |
 | `MALSIGHT_ALLOW_EXTERNAL_TOOLS` | `1` | `0` = pure-fallback, no subprocesses at all |
-| `MALSIGHT_DYNAMIC_BACKEND` | `projection` | never executes; `vmware` / `cape` refuse to run |
+| `MALSIGHT_DYNAMIC_BACKEND` | `projection` | never executes; `vmware` detonates in an isolated VM (see docs/VM_SETUP.md) |
 | `MALSIGHT_ML_TRAINED_SCHEMA` | `v1` | `v1-ember` to use a corpus-trained model |
 | `MALSIGHT_AGENT_SUFFICIENCY` | `0.72` | When the agent stops collecting |
-| `MALSIGHT_AI_BACKEND` | `local` | `anthropic` for LLM narrative |
+| `MALSIGHT_AI_BACKEND` | `local` | `anthropic` for Claude-written narrative |
+| `MALSIGHT_AI_MODEL` | `claude-opus-5-5` | with `MALSIGHT_AI_EFFORT` (`high`) and `ANTHROPIC_API_KEY` |
+| `MALSIGHT_REPUTATION_ENABLED` | `1` | `0` to evaluate the analysis without allowlists |
+| `MALSIGHT_CAPA_TIMEOUT` / `MALSIGHT_FLOSS_TIMEOUT` | `900` / `600` | seconds; large DLLs take minutes |
+
+### Reputation (known-good allowlists)
+
+Static capabilities cannot tell `certutil.exe` from a downloader - certutil
+*does* download, encrypt and manipulate tokens, which is why attackers abuse
+it. Products resolve that with reputation, not by ignoring capabilities.
+MalSight checks every sample's SHA-256 against lists in `rules/reputation/`:
+
+```bash
+python main.py reputation-build          # verifies System32 signatures with Windows' own verifier
+```
+
+On this project's development host that produced 4,184 valid
+Microsoft-signed entries in about 100 seconds. A match makes the verdict benign
+(score capped at 15) while every capability stays in the report. Matching is
+exact, so a patched or re-packed copy of a trusted file gets no benefit. You
+can add NSRL-derived or vendor hash lists in the same TSV format.
+
+### AI narrative (Claude)
+
+`MALSIGHT_AI_BACKEND=anthropic` with `ANTHROPIC_API_KEY` set makes Claude write
+the analyst narrative, using the official `anthropic` SDK with structured
+outputs (the reply must match the insight schema) and every claim required to
+cite evidence keys; unknown keys are dropped. Malware analysis can trip the
+model's cyber safety classifiers, so requests opt into the server-side refusal
+fallback. Any failure falls back to the deterministic local narrative, and the
+deterministic caveats are always kept alongside Claude's text.
 
 Custom YARA rules: drop `.yar` files into `rules/yara/`. They are compiled
 alongside the built-ins when `yara-python` is installed. (The fallback matcher
@@ -367,26 +405,26 @@ malsight/
   ingest/            magic-byte identification, validation, sealing
   router/            pipeline selection
   agent/             orchestrator loop + thread-pool runner
-  tools/             the eight static tools, PE parser, API intel, YARA rules
+  tools/             the nine static tools (incl. reputation), PE parser, API intel, YARA rules
   features/          v1 schema + vectoriser
   ml/                synthetic corpus, classifier, explainer
   assessment/        sufficiency and gap analysis
-  dynamic/           simulated / VMware / Cuckoo backends
+  dynamic/           projection (no execution) / VMware / CAPE backends
   intel/             ATT&CK catalogue, IOC extraction, correlation
   ai/                narrative synthesis
   reporting/         payload builder + JSON/HTML/PDF renderers
   web/               FastAPI app + Jinja templates
-tests/               119 tests + the fixture generators
+tests/               146 tests, fixture generators, clean-corpus sweep
 ```
 
 ---
 
 ## Requirements
 
-Python 3.11+. All dependencies are pure-Python or ship prebuilt wheels.
-Optional extras — `xgboost`, `shap`, `python-tlsh`, `ssdeep`, `flare-capa`,
-`flare-floss` — are listed commented-out in `requirements.txt`; MalSight
-detects and uses them automatically if present.
+Python 3.11+. Everything in `requirements.txt` is pure-Python or ships
+prebuilt wheels. `py-tlsh` needs a C++ compiler, so it is installed only in the
+Docker image; locally TLSH uses the fallback digest. capa, FLOSS, Detect It Easy
+and Ghidra are native programs - see *Installing the native tools* above.
 
 ---
 

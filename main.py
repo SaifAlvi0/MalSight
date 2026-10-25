@@ -214,6 +214,55 @@ def cmd_train(args) -> int:
     return 0
 
 
+def cmd_vm_check(args) -> int:
+    from malsight.config import settings
+    from malsight.dynamic.vmware import host_vmnet_adapters, inspect_vmx
+
+    vmx = args.vmx or settings.VMWARE_VMX_PATH
+    if not vmx:
+        print("Pass --vmx or set MALSIGHT_VMX_PATH.")
+        return 1
+    report = inspect_vmx(vmx, host_adapters=host_vmnet_adapters())
+    print("VM        {0}".format(vmx))
+    for adapter in report.adapters:
+        print("adapter   {adapter}: {type} {vnet}".format(**adapter))
+    print("verdict   {0}".format("SAFE TO DETONATE IN" if report.ok
+                                 else "NOT ISOLATED - detonation will be refused"))
+    for problem in report.problems:
+        print("  problem  {0}".format(problem))
+    for warning in report.warnings:
+        print("  warning  {0}".format(warning))
+    return 0 if report.ok else 2
+
+
+def cmd_vm_harden(args) -> int:
+    import datetime as dt
+    import shutil
+
+    from malsight.dynamic.vmware import plan_hardening
+
+    vmx = Path(args.vmx)
+    new_text, changes = plan_hardening(vmx)
+    if not changes:
+        print("Nothing to change - the .vmx already passes the isolation preflight.")
+        return 0
+    print("Planned changes to {0}:".format(vmx))
+    for change in changes:
+        print("  - {0}".format(change))
+    if not args.apply:
+        print("\nNothing was written. Power the VM off, then re-run with --apply.")
+        return 0
+    if (vmx.with_suffix(".vmx.lck")).exists() or any(vmx.parent.glob("*.vmx.lck")):
+        print("The VM appears to be running (lock folder present). Power it off first.")
+        return 1
+    backup = vmx.with_name("{0}.malsight-backup-{1}".format(
+        vmx.name, dt.datetime.now().strftime("%Y%m%d-%H%M%S")))
+    shutil.copy2(vmx, backup)
+    vmx.write_text(new_text, encoding="utf-8")
+    print("\nApplied. Backup of the original: {0}".format(backup))
+    return 0
+
+
 def cmd_reputation_build(args) -> int:
     import os
     import platform
@@ -382,6 +431,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="show tooling and model state")
     status.set_defaults(func=cmd_status)
+
+    vmcheck = sub.add_parser("vm-check",
+                             help="read-only: is this VMware VM isolated enough to detonate in?")
+    vmcheck.add_argument("--vmx", default=None, help="default: MALSIGHT_VMX_PATH")
+    vmcheck.set_defaults(func=cmd_vm_check)
+
+    vmharden = sub.add_parser("vm-harden",
+                              help="show (or with --apply, make) the .vmx edits that isolate a VM")
+    vmharden.add_argument("--vmx", required=True)
+    vmharden.add_argument("--apply", action="store_true",
+                          help="back up the .vmx and write the changes (VM must be off)")
+    vmharden.set_defaults(func=cmd_vm_harden)
 
     rep = sub.add_parser(
         "reputation-build",

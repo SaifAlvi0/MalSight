@@ -60,6 +60,7 @@ python-dateutil==2.9.0.post0
 pyzipper==0.4.0                   # AES-encrypted malware zips, opened in memory
 pycryptodomex==3.23.0             # pyzipper's AES backend
 ppdeep==20260221                  # pure-Python ssdeep, digests identical to libfuzzy
+python-evtx==0.8.1                # Sysmon .evtx parsing for VMware detonation
 
 # ===========================================================================
 # OPTIONAL - native implementations. The Docker image installs all of these

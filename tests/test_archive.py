@@ -1,4 +1,4 @@
-﻿"""Encrypted sample archives: opened in memory, sealed without touching disk."""
+"""Encrypted sample archives: opened in memory, sealed without touching disk."""
 from __future__ import annotations
 
 import io
