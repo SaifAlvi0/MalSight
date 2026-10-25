@@ -181,16 +181,18 @@ the static root. Reports are served by database id, never by client path.
 ## Things this project is honest about
 
 A malware analysis tool that overstates itself is worse than one that does
-less. Four claims MalSight deliberately does not make:
+less. What MalSight deliberately does not claim:
 
-**The default classifier is not trained on real malware.** It bootstraps from a
-synthetic corpus of documented archetypes. It learns the relationships those
-archetypes encode — useful for triage, ideal for demonstrating explainability —
-but its accuracy figure describes the generator, not the threat landscape.
-Every classification is tagged `bootstrap`, and the UI and report say so.
+**The classifier is only as real as its training data, and says which it is.**
+Out of the box MalSight bootstraps from a synthetic corpus of documented
+archetypes; that model's accuracy describes the generator, not the threat
+landscape, and every classification it makes is tagged `bootstrap`. Once a
+model has been trained on EMBER (see **Training on EMBER**), MalSight uses it
+automatically: 600,000 real samples, measured on 200,000 later ones (ROC AUC
+0.981). Even that model sees only 51 features and a 2018 corpus, so it is one
+signal in the verdict - weighted at 50% - never the verdict itself.
 
-Training on real data is wired up — see **Training on EMBER** below. The
-trainer also refuses to let a suspiciously perfect score pass quietly: any run
+The trainer refuses to let a suspiciously perfect score pass quietly: any run
 reporting accuracy ≥ 0.995 or Brier ≤ 0.005 is flagged as trivially separable
 (leakage, duplicates across the split, or a synthetic corpus) rather than
 reported as a detection rate.
