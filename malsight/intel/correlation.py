@@ -146,6 +146,28 @@ def correlate(
         native_ratio=native_ratio,
         threat_score=result.threat_score,
     )
+    # ---- 4b. reputation ------------------------------------------------
+    # An exact-hash match with a signature-verified vendor file settles what
+    # the file IS. Capability evidence still stands in the report - a trusted
+    # binary can be abused - but it does not make the file malware.
+    known_good = next((item for item in evidence_items
+                       if _get(item, "key") == "reputation.known_good"), None)
+    if known_good is not None:
+        context = _get(known_good, "context", {}) or {}
+        capped = min(result.threat_score, 15.0)
+        breakdown["reputation_cap"] = {"before": result.threat_score, "after": capped}
+        result.threat_score = capped
+        result.severity = severity_for(capped)
+        verdict, confidence = Verdict.BENIGN, 0.92
+        rationale = (
+            "Known-good by reputation: the SHA-256 exactly matches '{0}', signed by "
+            "{1} and verified when the allowlist was built. Static capabilities "
+            "were still collected and are listed below - dual-use binaries such as "
+            "certutil can be abused - but they describe what the file can do, not "
+            "what it is. Pre-reputation threat score was {2:.0f}. ".format(
+                context.get("filename", "?"), context.get("signer", "?"),
+                breakdown["total"]) + rationale)
+
     result.verdict = verdict
     result.confidence = confidence
     result.rationale = rationale

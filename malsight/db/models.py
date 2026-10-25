@@ -41,6 +41,49 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 JSONType = JSON().with_variant(JSONB, "postgresql")
 
 
+# --------------------------------------------------------------------------
+# NUL bytes
+# --------------------------------------------------------------------------
+# Strings recovered from malware routinely contain NUL: every UTF-16 string a
+# YARA rule matches "wide" is V\x00M\x00w\x00a\x00r\x00e\x00. PostgreSQL
+# rejects NUL in both TEXT and JSONB ("unsupported Unicode escape sequence"),
+# so a single wide-string match aborted the whole run - SQLite accepted it,
+# which is why only the Docker deployment failed. Every string bound for the
+# database is escaped to a visible "\x00" instead, on every backend, so both
+# store the same thing.
+_NUL = "\x00"
+
+
+def scrub_nul(value):
+    """Recursively replace NUL characters with the literal text ``\\x00``."""
+    if isinstance(value, str):
+        return value.replace(_NUL, "\\x00") if _NUL in value else value
+    if isinstance(value, dict):
+        return {scrub_nul(k): scrub_nul(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_nul(v) for v in value]
+    return value
+
+
+def _scrub_before_flush(session, _flush_context, _instances) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    for obj in list(session.new) + list(session.dirty):
+        mapper = sa_inspect(obj).mapper
+        for attr in mapper.column_attrs:
+            current = getattr(obj, attr.key, None)
+            if isinstance(current, (str, dict, list)):
+                cleaned = scrub_nul(current)
+                if cleaned != current:
+                    setattr(obj, attr.key, cleaned)
+
+
+from sqlalchemy import event as _sa_event  # noqa: E402
+from sqlalchemy.orm import Session as _Session  # noqa: E402
+
+_sa_event.listen(_Session, "before_flush", _scrub_before_flush)
+
+
 def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 

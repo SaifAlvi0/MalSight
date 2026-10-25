@@ -117,6 +117,7 @@ class YaraTool(StaticTool):
     def _run_library(self, ctx: ToolContext, builtin: Path, user_rules: list):
         started = time.perf_counter()
         own_exports = _own_exports(ctx)
+        imported = _imported_names(ctx)
         sources = {"malsight_builtin": str(builtin)}
         compile_errors = []
         for path in user_rules:
@@ -144,6 +145,12 @@ class YaraTool(StaticTool):
             meta = dict(getattr(match, "meta", {}) or {})
             strings_hit = _library_string_hits(match)
             rule = index.get(match.rule)
+            item = _match_evidence(
+                match.rule, meta, strings_hit, rule, self.name,
+                ToolImplementation.LIBRARY,
+                namespace=getattr(match, "namespace", ""),
+                own_exports=own_exports, imported=imported,
+            )
             normalised.append({
                 "rule": match.rule,
                 "namespace": getattr(match, "namespace", ""),
@@ -151,13 +158,9 @@ class YaraTool(StaticTool):
                 "meta": meta,
                 "matched_strings": strings_hit[:20],
                 "match_count": len(strings_hit),
+                "corroborating": bool(item["context"].get("corroborating")),
             })
-            result.add(_match_evidence(
-                match.rule, meta, strings_hit, rule, self.name,
-                ToolImplementation.LIBRARY,
-                namespace=getattr(match, "namespace", ""),
-                own_exports=own_exports,
-            ))
+            result.add(item)
 
         self._emit_summary(result, normalised, len(RULES), len(user_rules), compile_errors)
         result.duration_ms = int((time.perf_counter() - started) * 1000)
@@ -166,6 +169,7 @@ class YaraTool(StaticTool):
     # ------------------------------------------------------------------
     def _run_cli(self, ctx: ToolContext, builtin: Path, user_rules: list):
         own_exports = _own_exports(ctx)
+        imported = _imported_names(ctx)
         binary = "yara" if probe("yara", settings.YARA_PATH) else "yr"
         resolution = resolve(binary, settings.YARA_PATH)
         normalised = []
@@ -210,11 +214,13 @@ class YaraTool(StaticTool):
                 "family": rule.family if rule else None,
             }
             entry["match_count"] = len(entry["matched_strings"])
-            result.add(_match_evidence(
+            item = _match_evidence(
                 entry["rule"], meta, entry["matched_strings"], rule,
                 self.name, ToolImplementation.NATIVE,
-                own_exports=own_exports,
-            ))
+                own_exports=own_exports, imported=imported,
+            )
+            entry["corroborating"] = bool(item["context"].get("corroborating"))
+            result.add(item)
 
         self._emit_summary(result, normalised, len(RULES), len(user_rules), [])
         return result
@@ -223,6 +229,7 @@ class YaraTool(StaticTool):
     def _run_fallback(self, ctx: ToolContext, user_rules: list):
         started = time.perf_counter()
         own_exports = _own_exports(ctx)
+        imported = _imported_names(ctx)
         result = StaticToolResult(
             tool=self.name,
             implementation=ToolImplementation.FALLBACK,
@@ -241,17 +248,19 @@ class YaraTool(StaticTool):
                 "attack_technique": rule.technique,
                 "family": rule.family,
             }
+            item = _match_evidence(
+                rule.name, meta, hits, rule, self.name, ToolImplementation.FALLBACK,
+                own_exports=own_exports, imported=imported,
+            )
             normalised.append({
                 "rule": rule.name,
                 "tags": list(rule.tags),
                 "meta": meta,
                 "matched_strings": hits[:20],
                 "match_count": len(hits),
+                "corroborating": bool(item["context"].get("corroborating")),
             })
-            result.add(_match_evidence(
-                rule.name, meta, hits, rule, self.name, ToolImplementation.FALLBACK,
-                own_exports=own_exports,
-            ))
+            result.add(item)
 
         if user_rules:
             result.add(evidence(
@@ -275,12 +284,16 @@ class YaraTool(StaticTool):
     def _emit_summary(self, result: StaticToolResult, matches: list,
                       builtin_count: int, user_file_count: int,
                       compile_errors: list) -> None:
+        independent = [m for m in matches if not m.get("corroborating")]
         result.summary = {
             "backend": result.implementation,
             "builtin_rule_count": builtin_count,
             "user_rule_files": user_file_count,
-            "match_count": len(matches),
-            "matches": matches,
+            "match_count": len(independent),
+            # Feature engineering reads "matches": only signatures that add
+            # information beyond the import table belong there.
+            "matches": independent,
+            "corroborating_matches": [m for m in matches if m.get("corroborating")],
             "compile_errors": compile_errors,
         }
         if not matches:
@@ -352,6 +365,40 @@ def _own_exports(ctx: ToolContext) -> set:
     return {str(name).lower() for name in (getattr(pe, "exports", None) or [])}
 
 
+def _imported_names(ctx: ToolContext) -> set:
+    """Names in the sample's own import table."""
+    from malsight.tools.pe_structure import parse_pe
+
+    pe = ctx.remember("pe_structure", lambda: parse_pe(ctx.data))
+    return {str(name) for name in (getattr(pe, "imported_api_names", None) or [])}
+
+
+_API_TOKEN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{3,}$")
+
+
+def _hit_text(hit: str) -> str:
+    # Hits render as "$a @0xADDR: matched text".
+    return hit.split(":", 1)[-1].strip() if ":" in hit else hit.strip()
+
+
+def _api_hits_split(hits: list, imported: set) -> tuple:
+    """Partition a rule's hits into (imported APIs, API names not imported,
+    everything else). YARA text matches are substrings, so "CryptAcquireContext"
+    matches the import "CryptAcquireContextW"; a suffix of up to two
+    characters (A, W, Ex) is accepted."""
+    in_imports, not_imported, other = [], [], []
+    for hit in hits:
+        text = _hit_text(hit)
+        if not _API_TOKEN.match(text):
+            other.append(text)
+        elif any(name == text or (name.startswith(text) and len(name) - len(text) <= 2)
+                 for name in imported):
+            in_imports.append(text)
+        else:
+            not_imported.append(text)
+    return in_imports, not_imported, other
+
+
 def _self_export_only(hits: list, own_exports: set) -> bool:
     """Did this rule match nothing but the module's own export names?
 
@@ -376,7 +423,8 @@ def _self_export_only(hits: list, own_exports: set) -> bool:
 
 def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
                     tool_name: str, implementation: str,
-                    namespace: str = "", own_exports: set | None = None) -> dict:
+                    namespace: str = "", own_exports: set | None = None,
+                    imported: set | None = None) -> dict:
     severity = str(meta.get("severity", "medium"))
     try:
         weight = float(meta.get("weight", 1.5))
@@ -404,6 +452,31 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
                    "than on behaviour it performs. Recorded as context with no "
                    "weight.")
 
+    # API-name rules restate what the import table already shows. When every
+    # matched string is an API this module imports, import analysis (LIEF's
+    # API-chain evidence) has counted the capability once; counting it again
+    # here is how certutil.exe - which legitimately imports download and
+    # crypto APIs - reached "malicious". Such a hit is kept as corroboration
+    # with no weight. API names present only as *strings* are different: the
+    # function is resolved at runtime, out of the import table's sight, which
+    # is a deliberate evasion step, so the rule keeps its full weight.
+    corroborating = False
+    if not export_artefact and imported is not None and not namespace.startswith("user_"):
+        in_imports, not_imported, other = _api_hits_split(hits, imported)
+        if in_imports and not not_imported and not other:
+            corroborating = True
+            weight = 0.0
+            direction = Direction.NEUTRAL
+            severity = "informational"
+            technique = None
+            detail += (" Every matched string is an API this binary imports, which "
+                       "the import analysis has already weighed; recorded as "
+                       "corroboration so the capability is not counted twice.")
+        elif not_imported:
+            detail += (" {0} API name(s) appear as strings but are not imported "
+                       "({1}) - resolved at runtime, outside the import table."
+                       ).format(len(not_imported), ", ".join(sorted(set(not_imported))[:6]))
+
     return evidence(
         "signature", "yara.{0}".format(rule_name), rule_name,
         description=detail,
@@ -418,6 +491,7 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
             "family": family,
             "tags": list(rule.tags) if rule else [],
             "matched_strings": hits[:20],
+            "corroborating": corroborating,
         },
         source_tool=tool_name,
         implementation=implementation,

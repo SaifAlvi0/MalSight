@@ -292,6 +292,7 @@ def _ensure_loaded() -> None:
         ghidra_tool,
         lief_tool,
         pefile_tool,
+        reputation_tool,
         similarity_tool,
         yara_tool,
     )

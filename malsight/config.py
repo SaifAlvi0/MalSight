@@ -1,4 +1,4 @@
-"""
+﻿"""
 MalSight :: Central configuration.
 
 All runtime paths, security toggles and thresholds are resolved here exactly
@@ -117,6 +117,14 @@ class Settings:
     ALLOW_EXTERNAL_TOOLS: bool = _env_bool("MALSIGHT_ALLOW_EXTERNAL_TOOLS", True)
     TOOL_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_TOOL_TIMEOUT", 120)
     GHIDRA_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_GHIDRA_TIMEOUT", 600)
+    # capa and FLOSS are single-threaded and slow on large binaries (capa
+    # took 274 s on kernel32.dll in Docker). Past the budget the run falls
+    # back to the internal parser, so these are deliberately generous.
+    CAPA_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_CAPA_TIMEOUT", 900)
+    # Known-good hash lists in rules/reputation/. Turn off to measure what the
+    # analysis itself concludes about trusted files (evaluation only).
+    REPUTATION_ENABLED: bool = _env_bool("MALSIGHT_REPUTATION_ENABLED", True)
+    FLOSS_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_FLOSS_TIMEOUT", 600)
 
     # Explicit allowlist of binaries the wrapper layer may ever invoke.
     TOOL_BINARY_ALLOWLIST: frozenset = frozenset(
@@ -173,8 +181,11 @@ class Settings:
     # ---------------- AI investigation layer (Component 13) ----------------
     AI_BACKEND: str = _env("MALSIGHT_AI_BACKEND", "local")  # local | anthropic
     ANTHROPIC_API_KEY: str = _env("ANTHROPIC_API_KEY", "")
-    ANTHROPIC_MODEL: str = _env("MALSIGHT_AI_MODEL", "claude-sonnet-5")
-    AI_MAX_TOKENS: int = _env_int("MALSIGHT_AI_MAX_TOKENS", 2048)
+    ANTHROPIC_MODEL: str = _env("MALSIGHT_AI_MODEL", "claude-opus-5-5")
+    # low | medium | high | xhigh | max. Claude Opus 5.5 always thinks; effort
+    # is the depth control (its default is medium - set explicitly here).
+    AI_EFFORT: str = _env("MALSIGHT_AI_EFFORT", "high")
+    AI_MAX_TOKENS: int = _env_int("MALSIGHT_AI_MAX_TOKENS", 16000)
 
     # ---------------- Scoring thresholds ----------------
     SEVERITY_BANDS: tuple = (

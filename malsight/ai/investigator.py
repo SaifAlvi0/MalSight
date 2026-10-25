@@ -558,12 +558,10 @@ class AnthropicInvestigator(LocalInvestigator):
         "capability that does not appear in the input.\n"
         "3. If the evidence is weak or contradictory, say so plainly. Do not "
         "manufacture confidence.\n"
-        "4. Explicitly note where packing, fallback tooling, or simulated dynamic "
-        "data limits what can be concluded.\n"
-        "5. Write for an analyst who must act in the next ten minutes.\n\n"
-        "Respond with JSON only: {\"insights\": [{\"kind\": \"summary|correlation|"
-        "verification|gap|recommendation|next_step\", \"title\": str, \"body\": str, "
-        "\"confidence\": float, \"grounded_in\": [evidence keys]}]}"
+        "4. Explicitly note where packing, fallback tooling, or projected (never "
+        "executed) behaviour limits what can be concluded.\n"
+        "5. Write for an analyst who must act in the next ten minutes.\n"
+        "6. Put the evidence keys each insight relies on in its grounded_in list."
     )
 
     def investigate(self, ctx: InvestigationContext) -> list:
@@ -625,33 +623,66 @@ class AnthropicInvestigator(LocalInvestigator):
         return insights
 
     def _call_api(self, ctx: InvestigationContext) -> dict:
-        import httpx
+        import anthropic
 
-        response = httpx.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": settings.ANTHROPIC_API_KEY,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY,
+                                     timeout=180.0, max_retries=2)
+        # Malware analysis sits squarely in the cyber safety classifiers'
+        # territory, so a request can be declined. `fallbacks: "default"`
+        # re-runs a declined request server-side on Anthropic's recommended
+        # model for that refusal category instead of returning the refusal.
+        response = client.beta.messages.create(
+            model=settings.ANTHROPIC_MODEL,
+            max_tokens=settings.AI_MAX_TOKENS,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            system=self.SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": json.dumps(_prompt_payload(ctx))}],
+            output_config={
+                "effort": settings.AI_EFFORT,
+                # Structured output: the reply is guaranteed to be JSON that
+                # matches this schema, so nothing is scraped out of prose.
+                "format": {"type": "json_schema", "schema": INSIGHT_SCHEMA},
             },
-            json={
-                "model": settings.ANTHROPIC_MODEL,
-                "max_tokens": settings.AI_MAX_TOKENS,
-                "system": self.SYSTEM_PROMPT,
-                "messages": [{"role": "user", "content": json.dumps(_prompt_payload(ctx))}],
+        )
+        if response.stop_reason == "refusal":
+            details = getattr(response, "stop_details", None)
+            raise RuntimeError("the model declined the request (category: {0})".format(
+                getattr(details, "category", None) or "unspecified"))
+        if response.stop_reason == "max_tokens":
+            raise RuntimeError("the response hit MALSIGHT_AI_MAX_TOKENS ({0}) before "
+                               "finishing; raise it".format(settings.AI_MAX_TOKENS))
+        text = next((block.text for block in response.content if block.type == "text"), "")
+        if not text:
+            raise ValueError("the response contained no text block")
+        return json.loads(text)
+
+
+# The insight shape the model must return (structured outputs enforce it).
+INSIGHT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "insights": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": [
+                        "summary", "correlation", "verification", "gap",
+                        "recommendation", "next_step"]},
+                    "title": {"type": "string"},
+                    "body": {"type": "string"},
+                    "confidence": {"type": "number"},
+                    "grounded_in": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["kind", "title", "body", "confidence", "grounded_in"],
+                "additionalProperties": False,
             },
-            timeout=90.0,
-        )
-        response.raise_for_status()
-        body = response.json()
-        text = "".join(
-            block.get("text", "") for block in body.get("content", [])
-            if block.get("type") == "text"
-        )
-        start, end = text.find("{"), text.rfind("}")
-        if start == -1 or end == -1:
-            raise ValueError("Model response contained no JSON object")
-        return json.loads(text[start:end + 1])
+        },
+    },
+    "required": ["insights"],
+    "additionalProperties": False,
+}
 
 
 def _prompt_payload(ctx: InvestigationContext) -> dict:

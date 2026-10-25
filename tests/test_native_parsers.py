@@ -177,6 +177,25 @@ class TestDieParser:
 
 
 # --------------------------------------------------------------------------
+class TestGhidraScript:
+    """The Java post-script is generated from a Python string, so every
+    backslash is escaped twice. Ghidra rejected an earlier version with
+    "unclosed character literal"; pin the exact Java text."""
+
+    def test_java_escapes_survive_python(self):
+        from malsight.tools.ghidra_tool import _POST_SCRIPT, _SCRIPT_CLASS
+
+        assert "public class {0} extends GhidraScript".format(_SCRIPT_CLASS) in _POST_SCRIPT
+        assert "if (c == '\"' || c == '\\\\') { b.append('\\\\').append(c); }" in _POST_SCRIPT
+        assert 'String.format("\\\\u%04x", (int) c)' in _POST_SCRIPT
+        assert 'new StringBuilder("\\"")' in _POST_SCRIPT
+        # Java treats \u as a unicode escape anywhere in source when preceded
+        # by an even number of backslashes - make sure none slipped in.
+        import re
+        assert not re.search(r'(?<!\\)(\\\\)*\\u(?![0-9a-fA-F]{4})', _POST_SCRIPT)
+
+
+# --------------------------------------------------------------------------
 FLOSS_V3 = {
     "metadata": {"version": "3.1.1"},
     "strings": {

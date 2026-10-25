@@ -214,6 +214,28 @@ def cmd_train(args) -> int:
     return 0
 
 
+def cmd_reputation_build(args) -> int:
+    import os
+    import platform
+
+    from malsight.intel.reputation import DEFAULT_SIGNERS, build_known_good, reputation_dir
+
+    if os.name != "nt":
+        print("reputation-build verifies signatures with Windows' own verifier and must")
+        print("run on the Windows host. Copy the resulting .tsv into rules/reputation/;")
+        print("the Docker container reads that folder read-only.")
+        return 1
+    output = Path(args.output) if args.output else \
+        reputation_dir() / "windows-{0}.tsv".format(platform.node().lower() or "host")
+    signers = tuple(args.signer) if args.signer else DEFAULT_SIGNERS
+    print("Verifying signatures under {0} (this takes a few minutes) ...".format(args.dir))
+    outcome = build_known_good(args.dir, output, recurse=args.recurse, signers=signers)
+    print("  known-good entries written : {0}".format(outcome["written"]))
+    print("  valid but other signer     : {0} (not included)".format(outcome["rejected_signer"]))
+    print("  list                       : {0}".format(outcome["output"]))
+    return 0
+
+
 def cmd_datasets(args) -> int:
     from malsight.ml.datasets import ADAPTERS, available
 
@@ -270,6 +292,14 @@ def cmd_status(args) -> int:
             "ready" if backend["available"] else "unconfigured",
             backend["reason"] or ("never executes the sample" if backend["simulated"]
                                   else "executes the sample")))
+
+    from malsight.intel.reputation import store as reputation_store
+
+    rep = reputation_store.describe()
+    print("\nREPUTATION")
+    print("  known-good hashes          {0}".format(rep["entries"]))
+    print("  lists                      {0}".format(", ".join(rep["lists"]) or
+                                                     "none - run: python main.py reputation-build"))
 
     print("\nMACHINE LEARNING")
     classifier = get_classifier()
@@ -352,6 +382,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="show tooling and model state")
     status.set_defaults(func=cmd_status)
+
+    rep = sub.add_parser(
+        "reputation-build",
+        help="Windows only: verify signatures in a folder and write a known-good list")
+    rep.add_argument("--dir", default=r"C:\Windows\System32")
+    rep.add_argument("--recurse", action="store_true")
+    rep.add_argument("--output", default=None,
+                     help="default: rules/reputation/windows-<host>.tsv")
+    rep.add_argument("--signer", action="append", default=None,
+                     help="allowed signer CN (repeatable); default: Microsoft")
+    rep.set_defaults(func=cmd_reputation_build)
 
     report = sub.add_parser("report", help="render a report for a run")
     report.add_argument("run_id")

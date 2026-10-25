@@ -81,7 +81,8 @@ class RoutingDecision:
 # Pipeline registry
 # --------------------------------------------------------------------------
 # Tool names here are the keys the Component 5 registry dispatches on.
-PE_BASELINE = ("die", "lief", "pefile", "yara", "floss", "capa")
+# Reputation first: a one-line lookup that can settle a known-good file.
+PE_BASELINE = ("reputation", "die", "lief", "pefile", "yara", "floss", "capa")
 PE_ESCALATION = ("ghidra", "similarity")
 
 PE_PIPELINE = Pipeline(

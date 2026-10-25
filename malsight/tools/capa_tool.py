@@ -399,7 +399,7 @@ class CapaTool(StaticTool):
             outcome = run_tool(
                 "capa", ["-j", str(path)],
                 explicit_path=settings.CAPA_PATH, path_args=(1,),
-                timeout=max(settings.TOOL_TIMEOUT_SECONDS, 300),
+                timeout=settings.CAPA_TIMEOUT_SECONDS,
                 # capa's result document lists every match location; on a large
                 # binary it runs to tens of MB and must not be cut mid-JSON.
                 capture_limit=96 * 1024 * 1024,

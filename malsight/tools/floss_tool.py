@@ -138,7 +138,7 @@ class FlossTool(StaticTool):
                 ["--json", str(path), "--no", "static"],
                 explicit_path=settings.FLOSS_PATH,
                 path_args=(1,),
-                timeout=max(settings.TOOL_TIMEOUT_SECONDS, 300),
+                timeout=settings.FLOSS_TIMEOUT_SECONDS,
                 capture_limit=64 * 1024 * 1024,
             )
         if not outcome.ok or not (outcome.stdout or "").strip():

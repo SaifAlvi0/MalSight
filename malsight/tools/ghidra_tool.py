@@ -63,7 +63,9 @@ _POST_SCRIPT = """// MalSight headless metrics collector.
 // Emits JSON describing the program's function and call-graph structure.
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.listing.*;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.symbol.FlowType;
+import ghidra.program.model.symbol.Reference;
 import java.io.FileWriter;
 
 public class MalsightMetrics extends GhidraScript {
@@ -71,11 +73,29 @@ public class MalsightMetrics extends GhidraScript {
     private static String q(String s) {
         StringBuilder b = new StringBuilder("\\"");
         for (char c : s.toCharArray()) {
-            if (c == '"' || c == '\\') { b.append('\\').append(c); }
-            else if (c < 0x20) { b.append(String.format("\\u%04x", (int) c)); }
+            if (c == '"' || c == '\\\\') { b.append('\\\\').append(c); }
+            else if (c < 0x20) { b.append(String.format("\\\\u%04x", (int) c)); }
             else { b.append(c); }
         }
         return b.append('"').toString();
+    }
+
+    // A call is "resolved" when its target is known statically: a direct call,
+    // or a call through the import table (call [IAT slot]). Ghidra types the
+    // latter as a computed call, but the target is a named import - counting it
+    // as indirect made stock winver.exe look 59% indirect. Only calls whose
+    // target genuinely cannot be determined (register / vtable / hand-resolved
+    // pointer) are indirect.
+    private static boolean resolvedCall(Listing listing, Instruction ins, FlowType flow) {
+        if (!flow.isComputed() && ins.getFlows().length > 0) { return true; }
+        for (Reference ref : ins.getReferencesFrom()) {
+            Address to = ref.getToAddress();
+            if (to.isExternalAddress() || ref.getReferenceType().isCall()) { return true; }
+            Data slot = listing.getDataAt(to);
+            if (slot != null && slot.isPointer() && slot.getValue() instanceof Address
+                    && ((Address) slot.getValue()).isExternalAddress()) { return true; }
+        }
+        return false;
     }
 
     @Override
@@ -100,8 +120,8 @@ public class MalsightMetrics extends GhidraScript {
                 FlowType flow = ins.getFlowType();
                 if (flow.isConditional()) { branches++; }
                 if (flow.isCall()) {
-                    if (flow.isComputed() || ins.getFlows().length == 0) { indirectCalls++; }
-                    else { directCalls++; }
+                    if (resolvedCall(listing, ins, flow)) { directCalls++; }
+                    else { indirectCalls++; }
                 }
             }
             totalInstructions += instructions;
@@ -244,6 +264,7 @@ class GhidraTool(StaticTool):
                 return result
 
             metrics = json.loads(output_path.read_text(encoding="utf-8"))
+            _enrich_native_metrics(metrics, ctx)
             self._emit(result, metrics, ToolImplementation.NATIVE, estimated=False)
             result.summary = {"backend": "ghidra", "metrics": _trim(metrics)}
             return result
@@ -300,8 +321,19 @@ class GhidraTool(StaticTool):
             source_tool=self.name, implementation=implementation,
         ))
 
+        # Thresholds depend on who measured. The opcode scanner cannot tell an
+        # import-table call from a register call and counts both as indirect,
+        # so stock MSVC binaries sit near 0.44 and its bar is high. Ghidra
+        # resolves import calls, leaving only genuinely unknown targets:
+        # winver.exe measures 0.00 and notepad.exe 0.007 there, so a much lower
+        # bar is already far outside compiler output. Below 20 call sites the
+        # ratio is noise and is reported without weight.
+        note_at, strong_at = (0.62, 0.75) if estimated else (0.35, 0.55)
         if total_calls:
             ratio = indirect / total_calls
+            meaningful = total_calls >= 20
+            flagged = meaningful and ratio >= note_at
+            strong = meaningful and ratio >= strong_at
             result.add(evidence(
                 "code_structure", "ghidra.indirect_call_ratio", round(ratio, 3),
                 description=(
@@ -312,18 +344,24 @@ class GhidraTool(StaticTool):
                     "A high proportion means the code calls through pointers rather "
                     "than fixed targets, which is what runtime API resolution looks "
                     "like and what makes a call graph hard to reconstruct."
-                    if ratio >= 0.62 else
-                    "This is in the normal range for compiled code. Modern MSVC "
-                    "binaries built with Control Flow Guard route many calls "
-                    "indirectly by design - measured at 0.44 on a stock "
-                    "Windows 11 notepad.exe - so the threshold sits above that."
+                    if flagged else
+                    "Too few call sites for the ratio to mean anything."
+                    if not meaningful else
+                    ("This is in the normal range for compiled code. The opcode "
+                     "scanner counts import-table calls as indirect, so stock MSVC "
+                     "binaries measure around 0.44 here and the bar sits above that."
+                     if estimated else
+                     "This is in the normal range for compiled code; import-table "
+                     "calls are resolved by Ghidra and not counted as indirect.")
                 ),
                 confidence=0.85,
-                weight=2.0 if ratio >= 0.75 else (1.2 if ratio >= 0.62 else 0.0),
-                direction=Direction.SUPPORTING if ratio >= 0.62 else Direction.NEUTRAL,
-                severity="medium" if ratio >= 0.62 else "informational",
-                attack_technique="T1027" if ratio >= 0.75 else None,
-                context={"direct": direct, "indirect": indirect},
+                weight=2.0 if strong else (1.2 if flagged else 0.0),
+                direction=Direction.SUPPORTING if flagged else Direction.NEUTRAL,
+                severity="medium" if flagged else "informational",
+                attack_technique="T1027" if strong else None,
+                context={"direct": direct, "indirect": indirect,
+                         "thresholds": [note_at, strong_at], "engine":
+                         "opcode-scan" if estimated else "ghidra"},
                 source_tool=self.name, implementation=implementation,
             ))
 
@@ -379,6 +417,18 @@ class GhidraTool(StaticTool):
                 context={"edges": edges, "density": round(density, 3)},
                 source_tool=self.name, implementation=implementation,
             ))
+
+
+def _enrich_native_metrics(metrics: dict, ctx: ToolContext) -> None:
+    """Add the derived figures the fallback reports, so both paths emit the
+    same evidence: mean cyclomatic complexity and executable-section size."""
+    functions = [f for f in metrics.get("functions", []) or []
+                 if not f.get("is_external") and not f.get("is_thunk")]
+    if functions:
+        metrics["average_complexity"] = round(
+            sum(f.get("complexity", 1) for f in functions) / len(functions), 3)
+    pe = ctx.remember("pe_structure", lambda: parse_pe(ctx.data))
+    metrics["code_bytes"] = sum(s.raw_size for s in pe.sections if s.is_executable)
 
 
 # ==========================================================================

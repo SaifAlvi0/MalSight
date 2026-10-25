@@ -177,7 +177,7 @@ class OrchestratorAgent:
             sample_id=sample.sample_id, data=data, identification=identification,
             variant=decision.variant, run_id=run.run_id,
             session=self.session, sample_pk=sample.id,
-            hashes={"tlsh": sample.tlsh, "ssdeep": sample.ssdeep,
+            hashes={"sha256": sample.sha256, "tlsh": sample.tlsh, "ssdeep": sample.ssdeep,
                     "tlsh_impl": sample.tlsh_impl, "ssdeep_impl": sample.ssdeep_impl},
         )
         ctx.cache["pe_structure"] = pe

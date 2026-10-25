@@ -52,7 +52,8 @@ reportlab==4.2.5                  # PDF generation, pure Python
 markdown==3.7
 
 # ---- Utility --------------------------------------------------------------
-httpx==0.28.1                     # Cuckoo/sandbox API stubs, AI backend
+httpx==0.28.1                     # CAPE sandbox API availability probe
+anthropic==1.13.0                 # Claude API (AI investigation layer, optional backend)
 python-dateutil==2.9.0.post0
 
 # ---- Sample archives + fuzzy hashing --------------------------------------

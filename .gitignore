@@ -52,3 +52,6 @@ Thumbs.db
 # Encrypted sample archives dropped for analysis
 inbox/*
 !inbox/README.md
+
+# Machine-specific reputation lists
+rules/reputation/*.tsv
