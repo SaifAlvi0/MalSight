@@ -119,6 +119,26 @@ class TestCapaParser:
         total = sum(e["weight"] for e in result.evidence if e["weight"] > 0)
         assert total == pytest.approx(capa_tool._NATIVE_WEIGHT_CEILING, rel=0.01)
 
+    def test_pe_parsing_is_context_and_string_references_are_halved(self, monkeypatch):
+        def rule(name, namespace):
+            return {"meta": {"name": name, "namespace": namespace, "lib": False,
+                             "scopes": {"static": "function"}, "attack": [], "mbc": []},
+                    "matches": [[{"type": "absolute", "value": 4096}, {}]]}
+
+        doc = {"rules": {
+            "parse PE header": rule("parse PE header", "load-code/pe"),
+            "reference anti-VM strings targeting Xen":
+                rule("reference anti-VM strings targeting Xen", "anti-analysis/anti-vm/vm-detection"),
+            "check for sandbox via CPUID": rule("check for sandbox via CPUID",
+                                               "anti-analysis/anti-vm/vm-detection"),
+        }}
+        _patch(monkeypatch, capa_tool, json.dumps(doc))
+        by_key = {e["key"]: e for e in capa_tool.CapaTool()._run_native(_ctx()).evidence}
+        assert by_key["capa.parse PE header"]["weight"] == 0
+        behaviour = by_key["capa.check for sandbox via CPUID"]["weight"]
+        mention = by_key["capa.reference anti-VM strings targeting Xen"]["weight"]
+        assert mention == pytest.approx(behaviour / 2)
+
     def test_failure_raises_so_the_fallback_answers(self, monkeypatch):
         _patch(monkeypatch, capa_tool, "", returncode=1, stderr="unsupported file type")
         with pytest.raises(ToolInvocationError):
@@ -225,3 +245,21 @@ class TestFlossParser:
         _patch(monkeypatch, floss_tool, "", returncode=2)
         with pytest.raises(ToolInvocationError):
             floss_tool.FlossTool()._run_native(_ctx())
+
+
+# --------------------------------------------------------------------------
+class TestFamilyAttribution:
+    def test_zero_weight_context_cannot_name_a_family(self):
+        """crypt32.dll was labelled "Ransomware" from an imported crypto API
+        that carried no weight. Only evidence that counted may name a family."""
+        from malsight.intel.correlation import CorrelationResult, infer_family
+
+        context_only = [{"key": "import.api.CryptEncrypt", "category": "import",
+                         "direction": "neutral", "weight": 0.0,
+                         "attack_technique": "T1486", "context": {}}]
+        family, _ = infer_family(context_only, CorrelationResult())
+        assert family is None
+
+        counted = [dict(context_only[0], direction="supporting", weight=2.0)]
+        family, _ = infer_family(counted, CorrelationResult())
+        assert family == "Ransomware"

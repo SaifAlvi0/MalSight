@@ -356,8 +356,15 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
             "specific attribution available.".format(context.get("rule", "?"))
         )
 
+    # Only evidence that actually counted may name a family. Zero-weight
+    # context rows (an imported crypto API, a corroborating YARA hit) describe
+    # capabilities the verdict already set aside; letting them pick the family
+    # labelled crypt32.dll "Ransomware".
     markers = set()
     for item in evidence_items:
+        if _get(item, "direction") != "supporting" or \
+                float(_get(item, "weight", 0.0) or 0.0) <= 0.0:
+            continue
         context = _get(item, "context", {}) or {}
         if isinstance(context, dict) and context.get("namespace"):
             markers.add(str(context["namespace"]).lower())

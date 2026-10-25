@@ -454,6 +454,12 @@ class CapaTool(StaticTool):
             matches = rule_payload.get("matches") or []
             addresses = [_capa_address(m) for m in list(matches)[:8]]
 
+            weight = _native_weight(namespace)
+            # Rules named "reference ... strings" match text, not behaviour:
+            # a binary that *mentions* VirtualBox has not *checked* for it.
+            if rule_name.lower().startswith("reference "):
+                weight = round(weight * 0.5, 3)
+
             capabilities.append({
                 "name": rule_name, "namespace": namespace, "attack": technique,
                 "tactic": tactic, "mbc": mbc, "scope": str(scope),
@@ -466,10 +472,9 @@ class CapaTool(StaticTool):
                     " [{0}]".format(namespace) if namespace else "",
                     ". Matched at {0} location(s).".format(len(addresses)) if addresses else "."),
                 confidence=0.9,
-                weight=_native_weight(namespace),
-                direction=(Direction.SUPPORTING if _native_weight(namespace) > 0
-                           else Direction.NEUTRAL),
-                severity=_severity_for(namespace),
+                weight=weight,
+                direction=Direction.SUPPORTING if weight > 0 else Direction.NEUTRAL,
+                severity=_severity_for(namespace) if weight > 0 else "informational",
                 attack_technique=technique,
                 context={"namespace": namespace, "mbc": mbc, "tactic": tactic,
                          "scope": str(scope), "addresses": [str(a) for a in addresses]},
@@ -696,11 +701,16 @@ _NAMESPACE_WEIGHTS = (
     ("anti-analysis/anti-vm", 1.8),
     ("anti-analysis/anti-emulation", 1.8),
     ("anti-analysis/anti-disasm", 1.6),
-    ("anti-analysis/anti-debugging", 1.4),
+    # GetTickCount / QueryPerformanceCounter timing checks dominate this
+    # namespace and are ordinary in benign software; a weak signal on its own.
+    ("anti-analysis/anti-debugging", 0.8),
     ("anti-analysis/obfuscation", 1.4),
     ("anti-analysis/packer", 1.4),
     ("collection/screenshot", 1.4),
-    ("load-code/pe", 1.2),
+    # "load-code/pe" ("parse PE header", "resolve function by parsing PE
+    # exports") is deliberately absent: any tool that reads PE files - certutil
+    # verifying signatures, an installer, an AV - matches it. Reflective
+    # loading proper is reported under host-interaction/process/inject.
     ("collection/", 1.0),
     ("anti-analysis", 0.6),         # e.g. "reference analysis tools strings"
 )
