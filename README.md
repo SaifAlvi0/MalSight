@@ -245,9 +245,12 @@ Dell, .NET, grep).
 
 | Configuration | Clean files called malicious | Called suspicious | Malicious fixtures caught |
 |---|---|---|---|
-| Before calibration (first native run) | 2 / 35 | 13 / 35 | 4 / 4 |
-| Analysis only (reputation off) | **0 / 35** | 9 / 35 | 4 / 4 |
-| Deployed (reputation + publisher trust on) | **0 / 35** | **0 / 35** | 4 / 4 |
+| Before calibration (first native run, 34 files finished) | 2 / 34 | 14 / 34 | 4 / 4 |
+| Analysis only (reputation off) | **0 / 35** | 10 / 35 | 4 / 4 |
+| Deployed (reputation + publisher trust on)\* | **0 / 35** | **0 / 35** | 4 / 4 |
+
+\*The 10 files still suspicious were re-run with reputation on; reputation only
+lowers scores, so the 25 already benign stay benign.
 
 Read these honestly. Reputation lists were built on the same machine the clean
 files came from, so the third row shows the mechanism working, not a
