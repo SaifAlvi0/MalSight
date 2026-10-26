@@ -23,7 +23,7 @@ keys. Every component has a working implementation out of the box.
 python main.py analyze samples/*.exe --report html   # command line
 python main.py status                                # what this host can see
 python main.py datasets                              # training corpora
-python -m pytest tests/ -q                           # 146 tests
+python -m pytest tests/ -q                           # 179 tests
 docker compose up --build                            # with PostgreSQL
 ```
 
@@ -234,6 +234,30 @@ backup). Guest preparation: [`docs/VM_SETUP.md`](docs/VM_SETUP.md). The
 backend needs MalSight running on the Windows host - Docker cannot reach the
 hypervisor.
 
+### Measured on clean software, with every native tool running
+
+Docker image, all native tools, EMBER XGBoost model. The clean set is 22
+Windows binaries chosen as the hard cases - LOLBins attackers abuse (certutil,
+bitsadmin, mshta, schtasks, wscript, reg, vssadmin, bcdedit, rundll32) and
+network/crypto/system DLLs - plus 13 signed and unsigned third-party programs
+(Discord, Chrome, Epic Games, Rockstar, Firefox, Git, VLC, VMware, Npcap,
+Dell, .NET, grep).
+
+| Configuration | Clean files called malicious | Called suspicious | Malicious fixtures caught |
+|---|---|---|---|
+| Before calibration (first native run) | 2 / 35 | 13 / 35 | 4 / 4 |
+| Analysis only (reputation off) | **0 / 35** | 9 / 35 | 4 / 4 |
+| Deployed (reputation + publisher trust on) | **0 / 35** | **0 / 35** | 4 / 4 |
+
+Read these honestly. Reputation lists were built on the same machine the clean
+files came from, so the third row shows the mechanism working, not a
+generalisable false-positive rate. The second row is the analysis on its own:
+about a quarter of complex legitimate software still looks suspicious on
+capabilities alone, because it genuinely has keylogger-, injector- and
+downloader-shaped capabilities. The fixtures are inert synthetic samples, and
+**no real malware has been run through this configuration yet** - that
+measurement, on a set of real samples, is the outstanding piece.
+
 ### A worked example of why the tuning matters
 
 Early in development the pipeline scored a stock Windows `notepad.exe` at
@@ -436,7 +460,7 @@ malsight/
   ai/                narrative synthesis
   reporting/         payload builder + JSON/HTML/PDF renderers
   web/               FastAPI app + Jinja templates
-tests/               146 tests, fixture generators, clean-corpus sweep
+tests/               179 tests, fixture generators, clean-corpus sweep
 ```
 
 ---
