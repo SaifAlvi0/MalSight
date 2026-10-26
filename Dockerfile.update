@@ -1,0 +1,19 @@
+# ===========================================================================
+# Fast code-only update of an existing malsight:1.0 image.
+#
+#   docker build -f Dockerfile.update -t malsight:1.0 .
+#   docker compose up -d
+#
+# Use when only MalSight's own Python code changed (not requirements.txt, the
+# tools or the Dockerfile). It reuses every layer of the current image -
+# Java, Ghidra, capa, FLOSS, DIE and all Python packages - so nothing is
+# downloaded, which matters on a slow or metered connection. After changing
+# requirements or tools, run the full `docker compose build` instead.
+# ===========================================================================
+FROM malsight:1.0
+
+COPY --chown=malsight:malsight malsight/ /app/malsight/
+COPY --chown=malsight:malsight tests/ /app/tests/
+COPY --chown=malsight:malsight main.py /app/main.py
+
+RUN python -c "import malsight.config, malsight.web.app; print('code update ok')"
