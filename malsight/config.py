@@ -252,5 +252,22 @@ class Settings:
         }
 
 
+
+def _use_data_drive_for_temp(directory: Path) -> Path:
+    """Put every temporary file MalSight makes under its own data directory.
+
+    Temporary sample copies, Ghidra workspaces and VM logs otherwise land in
+    the system temp folder (on Windows, the C: drive), and so would the
+    unpacking folders of capa/FLOSS, which inherit TEMP. Keeping them under
+    DATA_DIR keeps them on the drive the operator chose, inside the area the
+    web server never serves.
+    """
+    import tempfile
+
+    directory.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = str(directory)
+    return directory
+
 settings = Settings()
 settings.ensure_directories()
+TEMP_DIR: Final[Path] = _use_data_drive_for_temp(settings.DATA_DIR / "tmp")

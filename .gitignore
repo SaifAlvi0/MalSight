@@ -55,3 +55,7 @@ inbox/*
 
 # Machine-specific reputation lists
 rules/reputation/*.tsv
+
+# Local scratch and caches kept on the project drive
+.pytest_tmp/
+.pipcache/

@@ -179,6 +179,11 @@ def _child_environment() -> dict:
     env = {key: os.environ[key] for key in _ENV_PASSTHROUGH if key in os.environ}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env["MALSIGHT_CHILD"] = "1"
+    # Tools unpack themselves into TEMP (capa and FLOSS are PyInstaller
+    # builds). Point them at MalSight's own temp area on the data drive.
+    from malsight.config import TEMP_DIR
+
+    env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(TEMP_DIR)
     return env
 
 

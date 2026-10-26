@@ -187,9 +187,12 @@ def install_windows() -> None:
 
     candidates = {
         "MALSIGHT_CAPA_PATH": first("capa.exe"),
-        "MALSIGHT_FLOSS_PATH": first("floss.exe"),
         "MALSIGHT_DIE_PATH": first("diec.exe"),
     }
+    # FLOSS is unpacked but not enabled: it starts, but its bundled
+    # binary2strings module is unsigned, so Smart App Control blocks it and
+    # raises a Windows Security notification on every analysis. The internal
+    # string extractor is used locally; the Docker image runs FLOSS natively.
     # Only enable a tool that actually starts here. Windows Smart App Control
     # / WDAC blocks unsigned PyInstaller builds (capa, FLOSS) by reputation;
     # pointing MalSight at a binary the OS refuses to run would just make
@@ -215,7 +218,8 @@ def install_windows() -> None:
                       exe.name, reason.splitlines()[-1] if reason else "no output"))
 
     lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-    lines = [line for line in lines if line.split("=", 1)[0].strip() not in candidates]
+    lines = [line for line in lines if line.split("=", 1)[0].strip()
+             not in set(candidates) | {"MALSIGHT_FLOSS_PATH"}]
     lines += ["{0}={1}".format(key, value) for key, value in paths.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     for key, value in paths.items():

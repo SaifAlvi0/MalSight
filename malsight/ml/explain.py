@@ -48,13 +48,23 @@ except Exception:  # noqa: BLE001
     np = None
     _NUMPY = False
 
-try:  # pragma: no cover - optional dependency
-    import shap
+# The shap package is imported only when an explanation actually needs it.
+# Importing it eagerly loaded its compiled helper (_cutils.pyd) in every
+# MalSight process, which Windows Smart App Control blocks as unsigned code -
+# one security notification per start. XGBoost models never need it: XGBoost
+# ships the same exact TreeSHAP algorithm in its own booster.
+_SHAP_MODULE = None
 
-    _SHAP = True
-except Exception:  # noqa: BLE001
-    shap = None
-    _SHAP = False
+
+def _load_shap():
+    global _SHAP_MODULE
+    if _SHAP_MODULE is None:
+        try:  # pragma: no cover - optional dependency
+            import shap as module
+            _SHAP_MODULE = module
+        except Exception:  # noqa: BLE001
+            _SHAP_MODULE = False
+    return _SHAP_MODULE or None
 
 
 @dataclass
@@ -116,6 +126,7 @@ def explain(classifier: MalSightClassifier, values: list,
     aligned = classifier._align(list(values))
 
     for engine_name, engine in (
+        ("shap-tree", _explain_xgboost_native),
         ("shap-tree", _explain_shap),
         ("tree-path", _explain_tree_path),
         ("occlusion", _explain_occlusion),
@@ -134,9 +145,34 @@ def explain(classifier: MalSightClassifier, values: list,
 
 
 # --------------------------------------------------------------------------
+def _explain_xgboost_native(bundle: dict, raw, values: list, result,
+                            names: list) -> Explanation | None:
+    """Exact TreeSHAP from XGBoost itself (``pred_contribs``): the same values
+    shap.TreeExplainer returns for a booster, without loading the shap package."""
+    if raw is None or not hasattr(raw, "get_booster"):
+        return None
+    import xgboost
+
+    booster = raw.get_booster()
+    matrix = xgboost.DMatrix(np.asarray([values], dtype=float),
+                             feature_names=booster.feature_names)
+    contributions = np.asarray(booster.predict(matrix, pred_contribs=True))[0]
+    base = float(contributions[-1])
+    rows = [
+        {"feature": name, "value": float(values[index]),
+         "contribution": float(contributions[index])}
+        for index, name in enumerate(names)
+        if abs(float(contributions[index])) > 1e-9
+    ]
+    rows.sort(key=lambda r: abs(r["contribution"]), reverse=True)
+    return Explanation("shap-tree", base, result.calibrated_probability,
+                       _format(rows, values, units="log-odds"), units="log-odds")
+
+
 def _explain_shap(bundle: dict, raw, values: list, result,
                   names: list) -> Explanation | None:
-    if not _SHAP or raw is None:
+    shap = _load_shap()
+    if shap is None or raw is None:
         return None
     explainer = shap.TreeExplainer(raw)
     vector = np.asarray([values], dtype=float)
