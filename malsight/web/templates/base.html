@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/malsight.css?v={{ version }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffe14d'/%3E%3Cg fill='none' stroke='%23111' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='6.9' cy='6.9' r='3.6'/%3E%3Cpath d='M9.6 9.6 12.6 12.6'/%3E%3C/g%3E%3C/svg%3E">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -15,6 +16,11 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a href="/" class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="6.8" cy="6.8" r="4.3"/><path d="M10.1 10.1 14 14"/>
+        </svg>
+      </span>
       <span class="brand-name">{{ app_name }}</span>
       <span class="brand-version">v{{ version }}</span>
     </a>

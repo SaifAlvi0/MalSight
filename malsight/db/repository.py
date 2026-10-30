@@ -126,7 +126,10 @@ def list_samples(
         count_stmt = count_stmt.where(Sample.status == status)
 
     if verdict:
-        sub = select(AnalysisRun.sample_pk).where(AnalysisRun.verdict == verdict)
+        # A sample's verdict is the one from its latest run, the same rule the
+        # dashboard counts by, so its figures and this filter always agree.
+        sub = select(AnalysisRun.sample_pk).where(
+            AnalysisRun.id.in_(_latest_run_ids()), AnalysisRun.verdict == verdict)
         stmt = stmt.where(Sample.id.in_(sub))
         count_stmt = count_stmt.where(Sample.id.in_(sub))
 
@@ -644,20 +647,30 @@ def recent_audit(session: Session, limit: int = 50) -> list[AuditLog]:
 # ==========================================================================
 # Dashboard aggregates (Component 15)
 # ==========================================================================
+def _latest_run_ids():
+    """Subquery: the id of each sample's most recent run."""
+    return select(func.max(AnalysisRun.id)).group_by(AnalysisRun.sample_pk)
+
+
 def dashboard_stats(session: Session) -> dict:
     total_samples = session.scalar(select(func.count(Sample.id))) or 0
     total_runs = session.scalar(select(func.count(AnalysisRun.id))) or 0
 
+    # Verdicts and severities are counted per sample, from its latest run.
+    # Counting every run would count a re-analysed sample once per run, so the
+    # verdict figures could add up to more than the number of samples.
+    current = (AnalysisRun.id.in_(_latest_run_ids()),
+               AnalysisRun.status == RunStatus.COMPLETED)
     verdict_rows = session.execute(
         select(AnalysisRun.verdict, func.count(AnalysisRun.id))
-        .where(AnalysisRun.status == RunStatus.COMPLETED)
+        .where(*current)
         .group_by(AnalysisRun.verdict)
     ).all()
     verdicts = {verdict: count for verdict, count in verdict_rows}
 
     severity_rows = session.execute(
         select(AnalysisRun.severity, func.count(AnalysisRun.id))
-        .where(AnalysisRun.status == RunStatus.COMPLETED)
+        .where(*current)
         .group_by(AnalysisRun.severity)
     ).all()
 

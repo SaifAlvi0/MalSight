@@ -51,7 +51,7 @@
       <tbody>
         {% for s in samples %}
         {% set run = s.latest_run %}
-        <tr class="link" onclick="location.href='/sample/{{ s.sample_id }}'">
+        <tr class="link{% if run and run.status == 'completed' %} stripe-{{ run.verdict }}{% endif %}" onclick="location.href='/sample/{{ s.sample_id }}'">
           <td>
             <a href="/sample/{{ s.sample_id }}" class="strong truncate" style="display:block;max-width:280px;text-decoration:none">{{ s.safe_filename }}</a>
             <div class="mono xsmall muted">{{ s.sample_id }}</div>
@@ -73,9 +73,12 @@
             {% elif run %}{{ verdict_badge(run.verdict) }}
             {% else %}<span class="faint small">Not analysed</span>{% endif %}
           </td>
-          <td class="r">
-            {% if run %}<span class="score {{ score_class(run.threat_score) }}">{{ '%.0f'|format(run.threat_score) }}</span>{% else %}<span class="faint">—</span>{% endif %}
+          {% if run %}
+          <td class="r score {{ score_class(run.threat_score) }}">
+            {{ '%.0f'|format(run.threat_score) }}
+            <div class="mini-meter"><span style="width: {{ run.threat_score|round(0) }}%"></span></div>
           </td>
+          {% else %}<td class="r faint">—</td>{% endif %}
           <td>{% if run %}{{ severity_badge(run.severity) }}{% endif %}</td>
           <td>
             <div class="tags" style="max-width:200px">
