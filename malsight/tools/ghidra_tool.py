@@ -58,6 +58,24 @@ from malsight.tools.pe_structure import PEStructure, parse_pe
 # its bundled OSGi framework on every supported version, whereas the Python
 # runtime has changed between releases (Jython, then PyGhidra).
 # --------------------------------------------------------------------------
+_PRE_SCRIPT_CLASS = "MalsightPreAnalysis"
+# "Decompiler Parameter ID" decompiles every function to refine parameter
+# types. The metrics below do not use parameter types, and the analyzer
+# dominates analysis time: about 200 s of auto-analysis for notepad.exe in
+# Docker, but 12,377 s on a Windows host, where it also ignores
+# -analysisTimeoutPerFile. Function discovery, references and the call graph
+# come from other analyzers and are unchanged.
+_PRE_SCRIPT = """// MalSight headless pre-analysis options.
+import ghidra.app.script.GhidraScript;
+
+public class MalsightPreAnalysis extends GhidraScript {
+    @Override
+    public void run() throws Exception {
+        setAnalysisOption(currentProgram, "Decompiler Parameter ID", "false");
+    }
+}
+"""
+
 _SCRIPT_CLASS = "MalsightMetrics"
 _POST_SCRIPT = """// MalSight headless metrics collector.
 // Emits JSON describing the program's function and call-graph structure.
@@ -225,6 +243,8 @@ class GhidraTool(StaticTool):
         script_dir.mkdir(parents=True, exist_ok=True)
         script_path = script_dir / "{0}.java".format(_SCRIPT_CLASS)
         script_path.write_text(_POST_SCRIPT, encoding="utf-8")
+        (script_dir / "{0}.java".format(_PRE_SCRIPT_CLASS)).write_text(_PRE_SCRIPT,
+                                                                       encoding="utf-8")
         output_path = workspace / "metrics.json"
 
         try:
@@ -235,6 +255,7 @@ class GhidraTool(StaticTool):
                         str(workspace), "malsight",
                         "-import", str(sample_path),
                         "-scriptPath", str(script_dir),
+                        "-preScript", "{0}.java".format(_PRE_SCRIPT_CLASS),
                         "-postScript", "{0}.java".format(_SCRIPT_CLASS), str(output_path),
                         "-deleteProject",
                         # Ghidra's own budget, inside ours, so a pathological
@@ -243,7 +264,7 @@ class GhidraTool(StaticTool):
                         str(max(60, settings.GHIDRA_TIMEOUT_SECONDS - 60)),
                     ],
                     explicit_path=settings.GHIDRA_HEADLESS_PATH,
-                    path_args=(0, 3, 5, 8),
+                    path_args=(0, 3, 5, 10),
                     timeout=settings.GHIDRA_TIMEOUT_SECONDS,
                 )
 

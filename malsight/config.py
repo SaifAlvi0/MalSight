@@ -145,6 +145,22 @@ class Settings:
     FLOSS_PATH: str = _env("MALSIGHT_FLOSS_PATH", "")
     CAPA_PATH: str = _env("MALSIGHT_CAPA_PATH", "")
     GHIDRA_HEADLESS_PATH: str = _env("MALSIGHT_GHIDRA_HEADLESS", "")
+    # JDK for Ghidra when no system Java is installed. Its bin/ is put first on
+    # the tool's PATH and it is exported as JAVA_HOME to tool processes only.
+    JAVA_HOME: str = _env("MALSIGHT_JAVA_HOME", "")
+
+    # Containerised tool execution. Tools named here that cannot run on the
+    # host - on Windows, Smart App Control blocks the unsigned capa and FLOSS
+    # builds - run instead from TOOL_CONTAINER_IMAGE: the same pinned Linux
+    # binaries the Docker deployment uses, in a throwaway container with no
+    # network, a read-only root filesystem, no capabilities, and the sample
+    # mounted read-only. Empty disables it.
+    TOOL_CONTAINER_IMAGE: str = _env("MALSIGHT_TOOL_CONTAINER_IMAGE", "")
+    CONTAINER_TOOLS: frozenset = frozenset(
+        t.strip().lower() for t in _env("MALSIGHT_CONTAINER_TOOLS", "capa,floss").split(",")
+        if t.strip()
+    )
+    TOOL_CONTAINER_MEMORY: str = _env("MALSIGHT_TOOL_CONTAINER_MEMORY", "4g")
 
     # ---------------- Orchestrator agent ----------------
     AGENT_MAX_ITERATIONS: int = _env_int("MALSIGHT_AGENT_MAX_ITERATIONS", 8)

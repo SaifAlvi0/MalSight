@@ -22,7 +22,7 @@ from __future__ import annotations
 import time
 
 from malsight.config import settings
-from malsight.core.hashing import ssdeep_compare, tlsh_distance
+from malsight.core.hashing import ssdeep_compare, tlsh_comparable, tlsh_distance
 from malsight.db.models import ToolImplementation
 from malsight.tools.base import (
     Direction,
@@ -42,11 +42,9 @@ class SimilarityTool(StaticTool):
     cost = 2
 
     def implementation(self) -> str:
-        from malsight.core.hashing import _SSDEEP_NATIVE, _TLSH_NATIVE
-
-        return (ToolImplementation.LIBRARY
-                if (_TLSH_NATIVE or _SSDEEP_NATIVE)
-                else ToolImplementation.FALLBACK)
+        # TLSH always has a reference implementation (native py-tlsh or the
+        # byte-identical port in core.tlsh_ref), so clustering never falls back.
+        return ToolImplementation.LIBRARY
 
     def analyze(self, ctx: ToolContext) -> StaticToolResult:
         started = time.perf_counter()
@@ -91,10 +89,12 @@ class SimilarityTool(StaticTool):
         for candidate in candidates:
             compared += 1
 
-            # Only compare digests produced by the same implementation - a
-            # native TLSH distance and a fallback one are not on the same scale,
-            # and silently mixing them would produce meaningless neighbours.
-            if own_tlsh and candidate.tlsh and candidate.tlsh_impl == own_tlsh_impl:
+            # Only compare digests from compatible implementations - py-tlsh and
+            # MalSight's reference port agree byte for byte, but the old
+            # fallback digest is on a different scale, and mixing them would
+            # produce meaningless neighbours.
+            if own_tlsh and candidate.tlsh \
+                    and tlsh_comparable(candidate.tlsh_impl, own_tlsh_impl):
                 distance = tlsh_distance(own_tlsh, candidate.tlsh)
                 if distance is not None and distance <= settings.TLSH_MATCH_DISTANCE:
                     matches.append({

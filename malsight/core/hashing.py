@@ -5,23 +5,24 @@ Cryptographic digests are computed in a single streaming pass over the sample
 so a 128 MiB upload is hashed without four separate reads.
 
 Fuzzy hashes (TLSH, ssdeep) are what let Component 12 cluster a new sample
-against historical ones.  Both have optional native bindings; when those are
-absent we fall back to deterministic pure-Python implementations that produce
-the same digest for the same input on every machine, so sample-to-sample
-comparison stays meaningful out of the box.  Which implementation produced a
-value is always recorded alongside it - an analyst must never be left
-guessing whether a TLSH distance came from the reference library or ours.
+against historical ones.  Both have optional native bindings; without them,
+TLSH comes from :mod:`malsight.core.tlsh_ref`, a port of the reference code
+whose digests match py-tlsh byte for byte, and ssdeep from ppdeep, a
+byte-compatible port of spamsum.  Which implementation produced a value is
+always recorded alongside it - an analyst must never be left guessing whether
+a TLSH distance came from the reference library or ours.
 """
 from __future__ import annotations
 
 import hashlib
 import math
-import struct
 from dataclasses import dataclass, field
 
 from malsight.core.logging_conf import get_logger
 
 log = get_logger("malsight.hashing")
+
+from malsight.core import tlsh_ref
 
 try:  # pragma: no cover - optional native binding
     import tlsh as _tlsh_lib
@@ -30,6 +31,15 @@ try:  # pragma: no cover - optional native binding
 except Exception:  # noqa: BLE001
     _tlsh_lib = None
     _TLSH_NATIVE = False
+
+# Implementations whose TLSH digests are byte-identical and so comparable:
+# py-tlsh, and MalSight's port of the same reference code (tlsh_ref).
+TLSH_REFERENCE_IMPLS = frozenset({"native", "reference"})
+
+
+def tlsh_comparable(impl_a: str, impl_b: str) -> bool:
+    return impl_a == impl_b or (impl_a in TLSH_REFERENCE_IMPLS
+                                and impl_b in TLSH_REFERENCE_IMPLS)
 
 # ssdeep: prefer the libfuzzy binding, then ppdeep - a pure-Python port of the
 # same algorithm whose digests are byte-identical to ssdeep's, so they compare
@@ -148,65 +158,32 @@ def compute_tlsh(data: bytes) -> tuple[str | None, str]:
                 return digest, "native"
             return None, "native_insufficient_variance"
         except Exception as exc:  # noqa: BLE001
-            log.debug("Native TLSH failed, using fallback", extra={"error": str(exc)})
+            log.debug("Native TLSH failed, using the reference port", extra={"error": str(exc)})
 
-    return _tlsh_fallback(data), "malsight_fallback"
-
-
-def _tlsh_fallback(data: bytes) -> str:
-    """Deterministic locality-sensitive digest in the spirit of TLSH.
-
-    Buckets trigram-like byte triples, derives quartile boundaries, and emits
-    a 70-hex-character digest: a 2-byte checksum, an encoded length and
-    quartile ratio, then 32 bytes of 2-bit bucket codes.  It is not
-    bit-compatible with Trend Micro's TLSH - the ``tlsh_impl`` field says so -
-    but it has the property that matters here: similar inputs produce similar
-    digests, so :func:`tlsh_distance` clusters related samples.
-    """
-    buckets = [0] * 128
-    window = data
-    for i in range(len(window) - 2):
-        a, b, c = window[i], window[i + 1], window[i + 2]
-        buckets[((a * 31 + b) * 31 + c) & 0x7F] += 1
-        buckets[((a ^ (b << 1) ^ (c << 2)) + i % 7) & 0x7F] += 1
-
-    ordered = sorted(buckets)
-    q1 = ordered[len(ordered) // 4]
-    q2 = ordered[len(ordered) // 2]
-    q3 = ordered[(3 * len(ordered)) // 4]
-
-    codes: list[int] = []
-    for value in buckets:
-        if value <= q1:
-            codes.append(0)
-        elif value <= q2:
-            codes.append(1)
-        elif value <= q3:
-            codes.append(2)
-        else:
-            codes.append(3)
-
-    body = bytearray()
-    for i in range(0, 128, 4):
-        body.append(codes[i] | (codes[i + 1] << 2) | (codes[i + 2] << 4) | (codes[i + 3] << 6))
-
-    checksum = hashlib.sha256(data).digest()[0]
-    length_code = min(255, int(math.log2(len(data) + 1) * 8))
-    q_ratio = ((q1 * 16 // (q3 + 1)) & 0x0F) << 4 | ((q2 * 16 // (q3 + 1)) & 0x0F)
-    header = struct.pack("BBB", checksum, length_code, q_ratio)
-    return (header + bytes(body)).hex().upper()
+    # Same algorithm, same digest, no compiled extension needed.
+    digest = tlsh_ref.tlsh_hash(data)
+    if digest is None:
+        return None, "reference_insufficient_variance"
+    return digest, "reference"
 
 
 def tlsh_distance(a: str | None, b: str | None) -> int | None:
-    """Approximate TLSH distance. Lower means more similar; ``None`` when a
-    digest is missing or the two came from different implementations."""
+    """TLSH distance. Lower means more similar; ``None`` when a digest is
+    missing or the two came from incompatible implementations."""
     if not a or not b or len(a) != len(b):
         return None
-    if _TLSH_NATIVE and len(a) in (70, 72):  # pragma: no cover
+    if a[:2].upper() == "T1" and len(a) == 72:
+        if _TLSH_NATIVE:  # pragma: no cover - depends on local install
+            try:
+                return int(_tlsh_lib.diff(a, b))
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            return int(_tlsh_lib.diff(a, b))
-        except Exception:  # noqa: BLE001
-            pass
+            return tlsh_ref.tlsh_diff(a, b)
+        except ValueError:
+            return None
+    # Digests from MalSight's older, non-reference TLSH-like fallback (stored
+    # before the reference port existed): compare them the way they were made.
     try:
         raw_a, raw_b = bytes.fromhex(a), bytes.fromhex(b)
     except ValueError:

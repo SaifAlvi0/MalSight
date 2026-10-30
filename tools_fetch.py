@@ -61,6 +61,14 @@ TOOLS = {
         "Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip",
         "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db",
     ),
+    # Java for Ghidra on Windows. Microsoft's build is Authenticode-signed, so
+    # Smart App Control lets it run; the digest is the one Microsoft publishes
+    # next to the file (<url>.sha256sum.txt).
+    "jdk-win": (
+        "microsoft-jdk-21.0.13.0.2-windows-x64.zip",
+        "https://aka.ms/download-jdk/microsoft-jdk-21.0.13.0.2-windows-x64.zip",
+        "c5706a9cf482ef1a0622a86eea5b13d557b07f04554572af061e2d02b58c0f99",
+    ),
 }
 
 
@@ -163,18 +171,38 @@ WIN_DIR = Path(__file__).resolve().parent / ".tools" / "win"
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
-def install_windows() -> None:
-    """Unpack the Windows builds into .tools/win and point .env at them.
+CONTAINER_IMAGE = "malsight:1.0"
+_ENV_KEYS = ("MALSIGHT_CAPA_PATH", "MALSIGHT_FLOSS_PATH", "MALSIGHT_DIE_PATH",
+             "MALSIGHT_GHIDRA_HEADLESS", "MALSIGHT_JAVA_HOME", "MALSIGHT_TOOL_CONTAINER_IMAGE")
 
-    Only the MALSIGHT_*_PATH keys are written; any other line already in .env
-    is preserved untouched.
+
+def install_windows() -> None:
+    """Set up every native tool for running MalSight directly on Windows.
+
+    * DIE: the Windows build, used directly.
+    * Ghidra: unpacked, with Microsoft's signed JDK 21 beside it (no system
+      Java needed; nothing is installed outside the project).
+    * capa and FLOSS: their Windows builds are unsigned PyInstaller bundles
+      that Smart App Control blocks, so they run from the MalSight Docker
+      image instead (MALSIGHT_TOOL_CONTAINER_IMAGE) - the same pinned Linux
+      binaries, in an isolated throwaway container. Build the image first
+      (docker compose build); Docker must be running during analyses.
+      Do not disable Smart App Control to get around this.
+
+    Only MalSight's tool keys are rewritten in .env; other lines are kept.
     """
+    import subprocess
     import zipfile
 
     WIN_DIR.mkdir(parents=True, exist_ok=True)
-    for name in ("capa-win", "floss-win", "die-win"):
+    for name, dest_name, marker in (("die-win", "die", "diec.exe"),
+                                    ("ghidra", "ghidra", "analyzeHeadless.bat"),
+                                    ("jdk-win", "jdk", "java.exe")):
+        dest = WIN_DIR / dest_name
+        if any(dest.rglob(marker)):
+            print("[ok]   {0} already unpacked in {1}".format(dest_name, dest))
+            continue
         archive = fetch(name)
-        dest = WIN_DIR / name.replace("-win", "")
         with zipfile.ZipFile(archive) as zf:
             zf.extractall(dest)
         print("[unpacked] {0} -> {1}".format(archive.name, dest))
@@ -185,44 +213,36 @@ def install_windows() -> None:
             raise SystemExit("could not find {0} under {1}".format(pattern, WIN_DIR))
         return hits[0]
 
-    candidates = {
-        "MALSIGHT_CAPA_PATH": first("capa.exe"),
-        "MALSIGHT_DIE_PATH": first("diec.exe"),
+    diec = first("diec.exe")
+    java = first("java.exe")
+    settings = {
+        "MALSIGHT_DIE_PATH": diec,
+        "MALSIGHT_GHIDRA_HEADLESS": first("analyzeHeadless.bat"),
+        "MALSIGHT_JAVA_HOME": java.parent.parent,
+        "MALSIGHT_TOOL_CONTAINER_IMAGE": CONTAINER_IMAGE,
     }
-    # FLOSS is unpacked but not enabled: it starts, but its bundled
-    # binary2strings module is unsigned, so Smart App Control blocks it and
-    # raises a Windows Security notification on every analysis. The internal
-    # string extractor is used locally; the Docker image runs FLOSS natively.
-    # Only enable a tool that actually starts here. Windows Smart App Control
-    # / WDAC blocks unsigned PyInstaller builds (capa, FLOSS) by reputation;
-    # pointing MalSight at a binary the OS refuses to run would just make
-    # every analysis try, fail and fall back. Do not disable Smart App
-    # Control to get around this - use the Docker image, which runs them.
-    import subprocess
-
-    paths = {}
-    for key, exe in candidates.items():
+    for label, argv in (("DIE", [str(diec), "--version"]), ("Java", [str(java), "-version"])):
         try:
-            probe = subprocess.run([str(exe), "--version"], capture_output=True,
-                                   timeout=120, shell=False)
-            ok = probe.returncode == 0
-            reason = (probe.stderr or probe.stdout).decode("utf-8", "replace").strip()[-160:]
-        except OSError as exc:
-            ok, reason = False, str(exc)
-        if ok:
-            paths[key] = exe
-            print("[ok]   {0} runs on this host".format(exe.name))
-        else:
-            print("[skip] {0} is blocked or broken here ({1}); MalSight will use its "
-                  "fallback locally - the Docker image runs it natively".format(
-                      exe.name, reason.splitlines()[-1] if reason else "no output"))
+            ok = subprocess.run(argv, capture_output=True, timeout=120, shell=False).returncode == 0
+        except OSError:
+            ok = False
+        print("[{0}] {1} {2} on this host".format("ok" if ok else "warn", label,
+                                                  "runs" if ok else "does NOT run"))
+
+    try:
+        image = subprocess.run(["docker", "image", "inspect", CONTAINER_IMAGE],
+                               capture_output=True, timeout=60, shell=False).returncode == 0
+    except OSError:
+        image = False
+    print("[{0}] capa and FLOSS will run from {1}{2}".format(
+        "ok" if image else "warn", CONTAINER_IMAGE,
+        "" if image else " - start Docker and run `docker compose build` first"))
 
     lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-    lines = [line for line in lines if line.split("=", 1)[0].strip()
-             not in set(candidates) | {"MALSIGHT_FLOSS_PATH"}]
-    lines += ["{0}={1}".format(key, value) for key, value in paths.items()]
+    lines = [line for line in lines if line.split("=", 1)[0].strip() not in _ENV_KEYS]
+    lines += ["{0}={1}".format(key, value) for key, value in settings.items()]
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    for key, value in paths.items():
+    for key, value in settings.items():
         print("[env] {0}={1}".format(key, value))
 
 

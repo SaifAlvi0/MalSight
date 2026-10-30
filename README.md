@@ -115,11 +115,27 @@ The build smoke-tests every tool, so a broken install fails the build instead
 of quietly degrading analyses to the fallbacks. Without the Ghidra archive the
 image still builds and Ghidra uses its fallback.
 
-For a local Windows run (outside Docker):
+For a local Windows run (outside Docker), every tool also runs natively:
 
 ```bash
-python tools_fetch.py --install-windows   # capa, FLOSS, DIE -> .tools/win, paths -> .env
+docker compose build                      # the image also serves capa and FLOSS (below)
+python tools_fetch.py --install-windows   # DIE, Ghidra + Microsoft JDK 21 -> .tools/win, paths -> .env
 ```
+
+| Tool | How it runs on Windows |
+|---|---|
+| DIE | Windows build, directly |
+| Ghidra | Windows install, with Microsoft's signed JDK 21 kept in `.tools/win/jdk` (no system Java) |
+| capa, FLOSS | From the MalSight image (`MALSIGHT_TOOL_CONTAINER_IMAGE`), in a throwaway container: no network, read-only root, no capabilities, the sample mounted read-only |
+| TLSH | `malsight/core/tlsh_ref.py`, a port of the reference code whose digests match py-tlsh byte for byte |
+| YARA, LIEF, pefile, ssdeep (ppdeep) | Python libraries |
+
+capa and FLOSS run from the container because their Windows builds are
+unsigned PyInstaller bundles, which Windows Smart App Control blocks; do not
+turn Smart App Control off to work around it. Docker must be running for them.
+When it is not, those two fall back to MalSight's internal parsers, and the
+System page says why. Ghidra's settings and cache go to `data/toolprofile`,
+not the user profile.
 
 ---
 

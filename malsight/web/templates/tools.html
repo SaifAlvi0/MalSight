@@ -43,7 +43,8 @@
     <div class="panel-head"><h2>Native binaries and libraries</h2></div>
     <p class="panel-note">
       Found through the allowlisted executor (SC-2). A missing binary is not an error;
-      it selects the fallback path.
+      it selects the fallback path. "container" means the tool runs from the MalSight
+      Docker image in a throwaway container with no network and the sample mounted read-only.
     </p>
     <div class="table-scroll">
       <table class="table">
@@ -55,6 +56,8 @@
             <td>
               {% if n.available and n.source == 'library' %}
                 <span class="tag is-native" title="Used in-process as a Python library">library</span>
+              {% elif n.available and n.source == 'container' %}
+                <span class="tag is-info" title="The pinned Linux build from the MalSight image, run in an isolated container (no network, read-only)">container</span>
               {% elif n.available %}
                 <span class="tag is-ok">found</span>
               {% else %}

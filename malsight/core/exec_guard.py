@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -55,6 +57,18 @@ _ENV_PASSTHROUGH = (
     # Ghidra and capa keep per-user caches under the profile directories.
     "USERNAME", "USER", "LOGNAME", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
 )
+
+# Where the MalSight image keeps the tools it can run for a host that cannot
+# (see settings.TOOL_CONTAINER_IMAGE and the Dockerfile's "tools" stage).
+_CONTAINER_TOOL_PATHS = {
+    "capa": "/opt/tools/bin/capa",
+    "floss": "/opt/tools/bin/floss",
+}
+# The Docker CLI reads its context (which engine to talk to) from these.
+_DOCKER_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH",
+               "DOCKER_TLS_VERIFY")
+_CONTAINER_CHECK_TTL = 30.0
+_container_state: dict = {"checked": None, "usable": False, "docker": None, "reason": ""}
 
 
 @dataclass(frozen=True)
@@ -120,22 +134,41 @@ def _allowlisted(basename: str) -> bool:
 
 
 def resolve(name: str, explicit_path: str = "", *, refresh: bool = False) -> ToolResolution:
-    """Locate a native tool, honouring the allowlist and the global kill switch."""
+    """Locate a native tool, honouring the allowlist and the global kill switch.
+
+    A tool that is missing on the host but configured for containerised
+    execution resolves to the container when Docker and the image are
+    available. That answer is not cached here - Docker can be started or
+    stopped while MalSight runs - and :func:`container_runtime` re-checks it
+    at most every few seconds.
+    """
     cache_key = "{0}|{1}".format(name, explicit_path)
     if not refresh and cache_key in _RESOLUTION_CACHE:
         return _RESOLUTION_CACHE[cache_key]
+    host = _resolve_on_host(name, explicit_path)
+    container_tool = _container_tool_name(name)
+    if host.available or container_tool is None or host.source == "disabled":
+        _RESOLUTION_CACHE[cache_key] = host
+        return host
 
+    usable, _, why = container_runtime()
+    if usable:
+        return ToolResolution(
+            name, True,
+            "{0}:{1}".format(settings.TOOL_CONTAINER_IMAGE, _CONTAINER_TOOL_PATHS[container_tool]),
+            "container", None)
+    return ToolResolution(name, False, None, host.source,
+                          "{0}; container execution unavailable: {1}".format(host.reason, why))
+
+
+def _resolve_on_host(name: str, explicit_path: str) -> ToolResolution:
     if not settings.ALLOW_EXTERNAL_TOOLS:
-        result = ToolResolution(name, False, source="disabled",
-                                reason="External tool execution disabled by configuration")
-        _RESOLUTION_CACHE[cache_key] = result
-        return result
+        return ToolResolution(name, False, source="disabled",
+                              reason="External tool execution disabled by configuration")
 
     if not _allowlisted(name):
-        result = ToolResolution(name, False, source="missing",
-                                reason="Binary {0!r} is not on the execution allowlist".format(name))
-        _RESOLUTION_CACHE[cache_key] = result
-        return result
+        return ToolResolution(name, False, source="missing",
+                              reason="Binary {0!r} is not on the execution allowlist".format(name))
 
     candidate: str | None = None
     source = "missing"
@@ -158,9 +191,51 @@ def resolve(name: str, explicit_path: str = "", *, refresh: bool = False) -> Too
             reason = "Not found on PATH"
 
     result = ToolResolution(name, candidate is not None, candidate, source, reason)
-    _RESOLUTION_CACHE[cache_key] = result
     log.debug("Tool resolution", extra=safe_extra(result.to_dict()))
     return result
+
+
+def _container_tool_name(name: str) -> str | None:
+    """The containerised tool ``name`` refers to, if it is configured as one."""
+    base = name.lower().removesuffix(".exe")
+    if base in _CONTAINER_TOOL_PATHS and base in settings.CONTAINER_TOOLS \
+            and settings.TOOL_CONTAINER_IMAGE:
+        return base
+    return None
+
+
+def container_runtime(*, refresh: bool = False) -> tuple[bool, str | None, str]:
+    """``(usable, docker_cli_path, reason)`` for containerised execution.
+
+    Usable means the Docker CLI exists, the engine answers, and the configured
+    image is present locally - nothing is ever pulled. Cached for a few
+    seconds so per-analysis availability checks stay cheap.
+    """
+    image = settings.TOOL_CONTAINER_IMAGE
+    if not image:
+        return False, None, "MALSIGHT_TOOL_CONTAINER_IMAGE is not set"
+    checked = _container_state["checked"]
+    if not refresh and checked is not None and time.monotonic() - checked < _CONTAINER_CHECK_TTL:
+        return _container_state["usable"], _container_state["docker"], _container_state["reason"]
+
+    docker = shutil.which("docker")
+    usable, reason = False, ""
+    if not docker:
+        reason = "the Docker CLI is not installed"
+    else:
+        try:
+            probe_run = subprocess.run(  # noqa: S603 - fixed argv, no user input
+                [docker, "image", "inspect", "--format", "{{.Id}}", image],
+                shell=False, capture_output=True, timeout=20, env=_docker_environment(),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+            usable = probe_run.returncode == 0
+            if not usable:
+                reason = "Docker is not running, or image {0} is not present".format(image)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            reason = "Docker did not answer ({0})".format(type(exc).__name__)
+    _container_state.update(checked=time.monotonic(), usable=usable, docker=docker, reason=reason)
+    return usable, docker, reason
 
 
 def probe(name: str, explicit_path: str = "") -> bool:
@@ -184,6 +259,23 @@ def _child_environment() -> dict:
     from malsight.config import TEMP_DIR
 
     env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(TEMP_DIR)
+
+    if settings.JAVA_HOME:
+        env["JAVA_HOME"] = settings.JAVA_HOME
+        env["PATH"] = os.pathsep.join(
+            p for p in (str(Path(settings.JAVA_HOME) / "bin"), env.get("PATH", "")) if p)
+    if os.name == "nt":
+        # Ghidra keeps its settings and cache under %APPDATA% / %LOCALAPPDATA%
+        # unless the XDG locations are set; keep them on the data drive.
+        profile = settings.DATA_DIR / "toolprofile"
+        env["XDG_CONFIG_HOME"] = str(profile / "config")
+        env["XDG_CACHE_HOME"] = str(profile / "cache")
+    return env
+
+
+def _docker_environment() -> dict:
+    env = _child_environment()
+    env.update({key: os.environ[key] for key in _DOCKER_ENV if key in os.environ})
     return env
 
 
@@ -250,6 +342,11 @@ def run_tool(
     shown = [("***" if i in secret_index else a) for i, a in enumerate(argv[1:])]
 
     timeout = timeout or settings.TOOL_TIMEOUT_SECONDS
+    env = _child_environment()
+    container_name = None
+    if resolution.source == "container":
+        argv, shown, container_name = _container_argv(name, argv[1:], path_index)
+        env = _docker_environment()
     started = time.perf_counter()
 
     creationflags = 0
@@ -258,33 +355,51 @@ def run_tool(
 
     log.info(
         "Invoking native tool",
-        extra={"control": "SC-2", "tool": name, "argv": shown, "timeout_s": timeout},
+        extra={"control": "SC-2", "tool": name, "argv": shown, "timeout_s": timeout,
+               "container": settings.TOOL_CONTAINER_IMAGE if container_name else None},
     )
 
     try:
-        completed = subprocess.run(  # noqa: S603 - argv is allowlisted + sanitised
+        process = subprocess.Popen(  # noqa: S603 - argv is allowlisted + sanitised
             argv,
             shell=False,
-            capture_output=True,
-            timeout=timeout,
+            stdin=subprocess.DEVNULL,   # a tool waiting for input (a batch `pause`) would hang
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             cwd=str(cwd) if cwd else None,
-            env=_child_environment(),
+            env=env,
             creationflags=creationflags,
+            # Own process group, so a timeout can end the tool's children too.
+            start_new_session=os.name != "nt",
         )
+    except OSError as exc:
+        raise ToolInvocationError(
+            "Failed to execute {0}: {1}".format(name, exc), detail={"tool": name}
+        ) from exc
+
+    try:
+        raw_out, raw_err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
+        # Kill the whole tree: analyzeHeadless.bat starts java.exe, and killing
+        # only the direct child leaves Java running and holding the output
+        # pipes, so the analysis would wait for it regardless of the budget.
+        _kill_process_tree(process)
+        if container_name:
+            _remove_container(container_name)
+        try:
+            raw_out, raw_err = process.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            raw_out, raw_err = b"", b""
         duration = int((time.perf_counter() - started) * 1000)
-        stdout, _ = _decode(exc.stdout or b"")
-        stderr, _ = _decode(exc.stderr or b"")
+        stdout, _ = _decode(raw_out or b"")
+        stderr, _ = _decode(raw_err or b"")
         log.warning("Native tool timed out",
                     extra={"tool": name, "timeout_s": timeout, "duration_ms": duration})
         raise ToolTimeoutError(
             "{0} exceeded its {1}s budget".format(name, timeout),
             detail={"tool": name, "stdout": stdout[-2000:], "stderr": stderr[-2000:]},
         ) from exc
-    except OSError as exc:
-        raise ToolInvocationError(
-            "Failed to execute {0}: {1}".format(name, exc), detail={"tool": name}
-        ) from exc
+    completed = subprocess.CompletedProcess(argv, process.returncode, raw_out, raw_err)
 
     duration = int((time.perf_counter() - started) * 1000)
     stdout, trunc_out = _decode(completed.stdout or b"", capture_limit)
@@ -299,6 +414,12 @@ def run_tool(
         duration_ms=duration,
         truncated=trunc_out or trunc_err,
     )
+    if container_name:
+        result.extra["container"] = settings.TOOL_CONTAINER_IMAGE
+        if completed.returncode == 125:      # the engine refused or failed to start it
+            raise ToolInvocationError(
+                "Docker could not start the {0} container".format(name),
+                detail={"tool": name, "stderr": stderr[-2000:]})
     log.debug("Native tool finished", extra=safe_extra(result.to_dict()))
 
     if check and not result.ok:
@@ -307,6 +428,95 @@ def run_tool(
             detail={"tool": name, "stderr": stderr[-2000:]},
         )
     return result
+
+
+def _kill_process_tree(process: subprocess.Popen) -> None:
+    """End ``process`` and everything it started."""
+    if os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+        try:
+            subprocess.run(  # noqa: S603 - fixed system binary, numeric pid
+                [str(taskkill), "/F", "/T", "/PID", str(process.pid)],
+                shell=False, capture_output=True, timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        process.kill()
+    except OSError:
+        pass
+
+
+def _container_argv(name: str, tool_args: list[str],
+                    path_index: set) -> tuple[list[str], list[str], str]:
+    """Build the ``docker run`` command for a containerised tool.
+
+    Each path argument must be an existing input file; it is bind-mounted
+    read-only at /work/argN and the argument is rewritten to that path.
+    Nothing else of the host is visible, the container has no network, its
+    root filesystem is read-only, it holds no capabilities, and it is removed
+    when the tool exits.
+    """
+    usable, docker, why = container_runtime()
+    if not usable or not docker:
+        raise ToolUnavailableError("Container execution unavailable: {0}".format(why),
+                                   detail={"tool": name})
+    tool = _container_tool_name(name)
+    container_name = "malsight-tool-{0}-{1}".format(tool, uuid.uuid4().hex[:12])
+
+    mounts: list[str] = []
+    mapped: list[str] = []
+    for index, value in enumerate(tool_args):
+        if index in path_index:
+            source = Path(value)
+            if not source.is_file():
+                raise ToolInvocationError(
+                    "Containerised {0} accepts input files only; {1} is not one".format(
+                        name, source.name), detail={"tool": name})
+            if "," in str(source.resolve()):   # would split the --mount option
+                raise ToolInvocationError("Input path contains a comma", detail={"tool": name})
+            target = "/work/arg{0}{1}".format(index, source.suffix.lower()[:8])
+            mounts += ["--mount", "type=bind,source={0},target={1},readonly".format(
+                source.resolve(), target)]
+            mapped.append(target)
+        else:
+            mapped.append(value)
+
+    argv = [
+        docker, "run", "--rm", "--name", container_name,
+        "--network", "none", "--read-only",
+        # The tools are PyInstaller builds that unpack into TMPDIR and run
+        # from there, so /tmp must allow exec.
+        "--tmpfs", "/tmp:rw,exec,nosuid,size=1g",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--pids-limit", "512", "--memory", settings.TOOL_CONTAINER_MEMORY,
+        "-e", "TMPDIR=/tmp", "-e", "HOME=/tmp",
+        *mounts,
+        "--entrypoint", _CONTAINER_TOOL_PATHS[tool],
+        settings.TOOL_CONTAINER_IMAGE,
+        *mapped,
+    ]
+    return argv, mapped, container_name
+
+
+def _remove_container(container_name: str) -> None:
+    """Best effort: a timed-out ``docker run`` leaves its container running."""
+    _, docker, _ = container_runtime()
+    if not docker:
+        return
+    try:
+        subprocess.run([docker, "rm", "-f", container_name],  # noqa: S603 - fixed argv
+                       shell=False, capture_output=True, timeout=60, env=_docker_environment(),
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                       if os.name == "nt" else 0)
+    except (OSError, subprocess.TimeoutExpired):
+        log.warning("Could not remove timed-out tool container",
+                    extra={"container": container_name})
 
 
 def tool_inventory() -> list[dict]:
@@ -346,8 +556,9 @@ def _library_implementations() -> dict:
         pass
     from malsight.core import hashing
 
-    if hashing._TLSH_NATIVE:
-        found["tlsh"] = "py-tlsh"
+    # Without py-tlsh, the in-tree port of the reference code produces the
+    # same digests (tests/test_tlsh_ref.py), so TLSH is never unavailable.
+    found["tlsh"] = "py-tlsh" if hashing._TLSH_NATIVE else "MalSight TLSH port (reference-identical)"
     if hashing._SSDEEP_NATIVE:
         found["ssdeep"] = getattr(hashing._ssdeep_lib, "__name__", "ssdeep")
     return found

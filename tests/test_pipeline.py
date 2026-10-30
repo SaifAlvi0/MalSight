@@ -10,10 +10,13 @@ failure mode that makes an analysis platform useless in practice.
 """
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import pytest
 
+from malsight.config import settings
+from malsight.core import exec_guard
 from malsight.core.exceptions import UnsupportedFileTypeError
 from malsight.core.hashing import (
     compute_hashset,
@@ -155,8 +158,16 @@ class TestHashing:
         a, b, c = (compute_hashset(x) for x in (base, near, far))
         if a.ssdeep and b.ssdeep:
             assert ssdeep_compare(a.ssdeep, b.ssdeep) > ssdeep_compare(a.ssdeep, c.ssdeep)
-        if a.tlsh and b.tlsh and c.tlsh:
-            assert tlsh_distance(a.tlsh, b.tlsh) < tlsh_distance(a.tlsh, c.tlsh)
+
+        # The synthetic fixtures are 3 KB of mostly identical generator output,
+        # which real TLSH rightly scores as near-equal; use files with real
+        # content variation: an edited copy against an unrelated file.
+        rng = random.Random(11)
+        original = bytes(rng.randrange(256) for _ in range(40_000))
+        edited = original[:20_000] + b"patched in a few bytes" + original[20_022:]
+        unrelated = bytes(rng.randrange(256) for _ in range(40_000))
+        a, b, c = (compute_hashset(x) for x in (original, edited, unrelated))
+        assert tlsh_distance(a.tlsh, b.tlsh) < 30 < tlsh_distance(a.tlsh, c.tlsh)
 
 
 # ==========================================================================
@@ -205,6 +216,16 @@ class TestToolLayer:
 # ==========================================================================
 class TestDetectionOutcomes:
     """The behaviour that actually matters."""
+
+    @pytest.fixture(autouse=True)
+    def _internal_parsers_only(self, monkeypatch):
+        # These fixtures are never sealed into the vault, and native tools read
+        # the sample from the vault, so pin the internal parsers: the outcome
+        # must not depend on which tools this machine happens to have.
+        monkeypatch.setattr(settings, "ALLOW_EXTERNAL_TOOLS", False)
+        exec_guard.clear_resolution_cache()
+        yield
+        exec_guard.clear_resolution_cache()
 
     @staticmethod
     def _analyse(data: bytes):
