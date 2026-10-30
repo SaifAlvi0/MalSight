@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Iterable, Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from malsight.core.ids import (
@@ -703,3 +703,256 @@ def dashboard_stats(session: Session) -> dict:
         "total_evidence": session.scalar(select(func.count(Evidence.id))) or 0,
         "avg_duration_ms": int(avg_duration),
     }
+
+
+# ==========================================================================
+# Agent activity (Component 4, as seen from the web layer)
+# ==========================================================================
+def recent_runs_with_steps(session: Session, *, limit: int = 15) -> list[AnalysisRun]:
+    return list(session.scalars(
+        select(AnalysisRun)
+        .order_by(AnalysisRun.id.desc())
+        .limit(limit)
+        .options(selectinload(AnalysisRun.sample), selectinload(AnalysisRun.steps))
+    ).all())
+
+
+def agent_overview(session: Session) -> dict:
+    """How the orchestrator has behaved across every run: when it stops, how
+    often it escalates, and which tools it chooses in which phase."""
+    completed = AnalysisRun.status == RunStatus.COMPLETED
+    runs, avg_iterations, avg_ms, avg_sufficiency = session.execute(
+        select(func.count(AnalysisRun.id), func.avg(AnalysisRun.iterations),
+               func.avg(AnalysisRun.duration_ms), func.avg(AnalysisRun.sufficiency_score))
+        .where(completed)
+    ).one()
+    total_steps = session.scalar(select(func.count(AgentStep.id))) or 0
+
+    stop_reasons = session.execute(
+        select(AnalysisRun.stop_reason, func.count(AnalysisRun.id))
+        .where(completed)
+        .group_by(AnalysisRun.stop_reason)
+        .order_by(func.count(AnalysisRun.id).desc())
+    ).all()
+
+    escalated_runs = session.scalar(
+        select(func.count(func.distinct(AgentStep.run_pk)))
+        .where(AgentStep.phase == "escalate")
+    ) or 0
+    dynamic_runs = session.scalar(
+        select(func.count(func.distinct(AgentStep.run_pk)))
+        .where(AgentStep.phase == "dynamic")
+    ) or 0
+
+    # Which phase each tool was chosen in: "collect" is the baseline sweep,
+    # "escalate" is the agent deciding the evidence was not yet enough.
+    choices: dict[str, dict] = {}
+    for tool, phase, count in session.execute(
+        select(AgentStep.target, AgentStep.phase, func.count(AgentStep.id))
+        .where(AgentStep.action == "run_tool", AgentStep.target.is_not(None))
+        .group_by(AgentStep.target, AgentStep.phase)
+    ).all():
+        entry = choices.setdefault(tool, {"tool": tool, "baseline": 0, "escalation": 0})
+        entry["escalation" if phase == "escalate" else "baseline"] += count
+
+    native = case((ToolExecution.implementation.in_(("native", "library")), 1), else_=0)
+    failed = case((ToolExecution.status != "completed", 1), else_=0)
+    for tool, count, native_count, failures, avg_tool_ms, evidence in session.execute(
+        select(ToolExecution.tool_name, func.count(ToolExecution.id), func.sum(native),
+               func.sum(failed), func.avg(ToolExecution.duration_ms),
+               func.sum(ToolExecution.evidence_count))
+        .group_by(ToolExecution.tool_name)
+    ).all():
+        entry = choices.setdefault(tool, {"tool": tool, "baseline": 0, "escalation": 0})
+        entry.update(executions=count, native=int(native_count or 0),
+                     failures=int(failures or 0), avg_ms=int(avg_tool_ms or 0),
+                     evidence=int(evidence or 0))
+
+    tools = sorted(choices.values(),
+                   key=lambda t: (t.get("executions", 0), t["baseline"]), reverse=True)
+    return {
+        "runs": runs or 0,
+        "total_steps": total_steps,
+        "avg_iterations": float(avg_iterations or 0),
+        "avg_duration_ms": int(avg_ms or 0),
+        "avg_sufficiency": float(avg_sufficiency or 0),
+        "stop_reasons": [{"reason": reason or "unrecorded", "count": count}
+                         for reason, count in stop_reasons],
+        "escalated_runs": escalated_runs,
+        "dynamic_runs": dynamic_runs,
+        "tools": tools,
+    }
+
+
+# ==========================================================================
+# Cross-sample intelligence
+# ==========================================================================
+def _ioc_match(term: str):
+    pattern = "%{0}%".format(term.strip().lower())
+    return or_(func.lower(Ioc.value).like(pattern),
+               func.lower(Ioc.defanged_value).like(pattern))
+
+
+def ioc_rollup(session: Session, *, search: str = "", ioc_type: str = "",
+               include_benign: bool = False, limit: int = 100,
+               offset: int = 0) -> tuple[list[dict], int]:
+    """Every distinct indicator, with how many samples it was seen in."""
+    benign = func.max(case((Ioc.is_benign_known, 1), else_=0))
+    samples = func.count(func.distinct(Ioc.sample_pk))
+    stmt = (select(Ioc.ioc_type, Ioc.value, func.max(Ioc.defanged_value), samples,
+                   func.max(Ioc.confidence), func.min(Ioc.created_at),
+                   func.max(Ioc.created_at), benign)
+            .group_by(Ioc.ioc_type, Ioc.value))
+    if search:
+        stmt = stmt.where(_ioc_match(search))
+    if ioc_type:
+        stmt = stmt.where(Ioc.ioc_type == ioc_type)
+    if not include_benign:
+        stmt = stmt.having(benign == 0)
+
+    total = session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = session.execute(
+        stmt.order_by(samples.desc(), func.max(Ioc.created_at).desc())
+        .limit(max(1, min(limit, 500))).offset(max(0, offset))
+    ).all()
+    return [
+        {"type": kind, "value": defanged or value, "samples": count,
+         "confidence": confidence, "first_seen": first, "last_seen": last,
+         "known_benign": bool(is_benign)}
+        for kind, value, defanged, count, confidence, first, last, is_benign in rows
+    ], total
+
+
+def ioc_type_counts(session: Session) -> dict:
+    rows = session.execute(
+        select(Ioc.ioc_type, func.count(func.distinct(Ioc.value)))
+        .where(Ioc.is_benign_known.is_(False))
+        .group_by(Ioc.ioc_type)
+        .order_by(func.count(func.distinct(Ioc.value)).desc())
+    ).all()
+    return {kind: count for kind, count in rows}
+
+
+# Kill-chain order, so the matrix reads left to right the way ATT&CK does.
+TACTIC_ORDER = ("TA0043", "TA0042", "TA0001", "TA0002", "TA0003", "TA0004", "TA0005",
+                "TA0006", "TA0007", "TA0008", "TA0009", "TA0011", "TA0010", "TA0040")
+
+
+def attack_coverage(session: Session) -> dict:
+    """Techniques seen across all samples, grouped by tactic."""
+    samples = func.count(func.distinct(AnalysisRun.sample_pk))
+    rows = session.execute(
+        select(AttackMapping.tactic_id, AttackMapping.tactic_name,
+               AttackMapping.technique_id, AttackMapping.technique_name,
+               samples, func.max(AttackMapping.confidence))
+        .join(AnalysisRun, AnalysisRun.id == AttackMapping.run_pk)
+        .group_by(AttackMapping.tactic_id, AttackMapping.tactic_name,
+                  AttackMapping.technique_id, AttackMapping.technique_name)
+        .order_by(samples.desc())
+    ).all()
+    covered = session.scalar(
+        select(func.count(func.distinct(AnalysisRun.sample_pk)))
+        .join(AttackMapping, AttackMapping.run_pk == AnalysisRun.id)
+    ) or 0
+
+    tactics: dict[str, dict] = {}
+    for tactic_id, tactic, technique_id, technique, count, confidence in rows:
+        bucket = tactics.setdefault(tactic_id, {"tactic_id": tactic_id, "tactic": tactic,
+                                                "techniques": []})
+        bucket["techniques"].append({"technique_id": technique_id, "technique": technique,
+                                     "samples": count, "confidence": confidence})
+    rank = {tid: i for i, tid in enumerate(TACTIC_ORDER)}
+    ordered = sorted(tactics.values(), key=lambda b: (rank.get(b["tactic_id"], 99),
+                                                      b["tactic_id"]))
+    peak = max((t["samples"] for b in ordered for t in b["techniques"]), default=0)
+    return {"tactics": ordered, "samples_with_techniques": covered,
+            "technique_count": len(rows), "peak": peak}
+
+
+def family_rollup(session: Session) -> list[dict]:
+    """Malware families named by each sample's latest completed run."""
+    rows = session.execute(
+        select(AnalysisRun.malware_family, func.count(AnalysisRun.id),
+               func.avg(AnalysisRun.threat_score), func.max(AnalysisRun.threat_score))
+        .where(AnalysisRun.id.in_(_latest_run_ids()),
+               AnalysisRun.status == RunStatus.COMPLETED,
+               AnalysisRun.malware_family.is_not(None))
+        .group_by(AnalysisRun.malware_family)
+        .order_by(func.count(AnalysisRun.id).desc())
+    ).all()
+    return [{"family": family, "samples": count, "avg_score": float(avg or 0),
+             "max_score": float(top or 0)} for family, count, avg, top in rows]
+
+
+def similar_pairs(session: Session, *, limit: int = 100) -> list[SimilarSample]:
+    """Fuzzy-hash neighbours, one row per pair of samples and method.
+
+    The same pair is recorded from both sides and again on every re-analysis;
+    only the strongest match for each is kept.
+    """
+    rows = session.scalars(
+        select(SimilarSample)
+        .order_by(SimilarSample.score.desc())
+        .options(selectinload(SimilarSample.sample).selectinload(Sample.runs),
+                 selectinload(SimilarSample.matched_sample).selectinload(Sample.runs))
+    ).all()
+    seen: set = set()
+    pairs = []
+    for row in rows:
+        key = (frozenset((row.sample_pk, row.matched_sample_pk)), row.method)
+        if key in seen or row.sample_pk == row.matched_sample_pk:
+            continue
+        seen.add(key)
+        pairs.append(row)
+        if len(pairs) >= limit:
+            break
+    return pairs
+
+
+def search_iocs(session: Session, term: str, *, limit: int = 50) -> list[Ioc]:
+    """Indicators matching ``term``, one row per sample and value."""
+    rows = session.scalars(
+        select(Ioc)
+        .where(_ioc_match(term))
+        .order_by(Ioc.id.desc())
+        .limit(500)
+        .options(selectinload(Ioc.sample).selectinload(Sample.runs))
+    ).all()
+    seen: set = set()
+    hits = []
+    for ioc in rows:
+        key = (ioc.sample_pk, ioc.ioc_type, ioc.value)
+        if key in seen:
+            continue
+        seen.add(key)
+        hits.append(ioc)
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+# ==========================================================================
+# Audit trail views
+# ==========================================================================
+def list_audit(session: Session, *, action: str = "", limit: int = 50,
+               offset: int = 0) -> tuple[list[AuditLog], int]:
+    stmt = select(AuditLog)
+    count_stmt = select(func.count(AuditLog.id))
+    if action:
+        stmt = stmt.where(AuditLog.action == action)
+        count_stmt = count_stmt.where(AuditLog.action == action)
+    total = session.scalar(count_stmt) or 0
+    rows = session.scalars(
+        stmt.order_by(AuditLog.id.desc())
+        .limit(max(1, min(limit, 200))).offset(max(0, offset))
+    ).all()
+    return list(rows), total
+
+
+def audit_action_counts(session: Session) -> dict:
+    rows = session.execute(
+        select(AuditLog.action, func.count(AuditLog.id))
+        .group_by(AuditLog.action)
+        .order_by(func.count(AuditLog.id).desc())
+    ).all()
+    return {action: count for action, count in rows}

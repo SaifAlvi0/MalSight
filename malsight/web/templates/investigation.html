@@ -9,7 +9,7 @@
 <div class="page-head" style="align-items:flex-start">
   <div class="case-head" style="flex:1">
     <div style="min-width:0;flex:1">
-      <div class="case-id"><a href="/samples" class="link">Samples</a> / {{ sample.sample_id }}</div>
+      <div class="case-id"><a href="/samples" class="link">Investigations</a> / {{ sample.sample_id }}</div>
       <h1 class="case-title">{{ sample.safe_filename }}</h1>
       <div class="case-hash">SHA-256 {{ sample.sha256 }}</div>
       <div class="case-badges">
@@ -386,8 +386,8 @@
         Each event is forecast from a specific static finding, named in the "Derived from"
         column, and describes what the code is equipped to do, not what it did. Projected
         events carry no evidential weight and map no ATT&amp;CK technique, because they
-        restate findings that were already scored. See the Tooling page for the detonation
-        backends and why they are not enabled.
+        restate findings that were already scored. See the System page for the detonation
+        backends and their status.
       </div>
       {% endif %}
       {% if dynamic.approved_by %}<p class="small muted">Approved by {{ dynamic.approved_by }}</p>{% endif %}

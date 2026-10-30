@@ -1,0 +1,146 @@
+"""Web layer: the navigation pages, the top-bar search, and the cross-sample
+queries behind them, run against an in-memory database."""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from malsight.core.ids import generate_run_id
+from malsight.db import repository as repo
+from malsight.db.base import get_session
+from malsight.db.models import AgentStep, AnalysisRun, AttackMapping, Base, Ioc, Sample
+from malsight.intel.ioc import extract_from_strings
+from malsight.web.app import _refang, create_app
+
+
+def _sample(sample_id: str, name: str, fill: str) -> Sample:
+    return Sample(sample_id=sample_id, original_filename=name, safe_filename=name,
+                  size=1024, md5=fill * 32, sha1=fill * 40, sha256=fill * 64,
+                  vault_path="vault/" + sample_id, defang_method="aes")
+
+
+def _run(sample: Sample, verdict: str, score: float) -> AnalysisRun:
+    return AnalysisRun(run_id=generate_run_id(), sample=sample, status="completed",
+                       verdict=verdict, threat_score=score, severity="high",
+                       stop_reason="conclude", iterations=2)
+
+
+@pytest.fixture()
+def session_factory():
+    engine = create_engine("sqlite://", poolclass=StaticPool,
+                           connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    with factory() as session:
+        stealer = _sample("MS-2026-AAAAA", "stealer.exe", "a")
+        tool = _sample("MS-2026-BBBBB", "tool.exe", "b")
+        first = _run(stealer, "malicious", 82)
+        # tool.exe was malicious once and benign on re-analysis: only the
+        # latest run may count.
+        _run(tool, "malicious", 75)
+        session.add_all([stealer, tool, first])
+        session.flush()
+        latest = _run(tool, "benign", 12)
+        session.add(latest)
+        session.flush()
+
+        session.add_all([
+            AgentStep(run=first, step_index=1, phase="collect", action="run_tool", target="capa"),
+            AgentStep(run=first, step_index=2, phase="escalate", action="run_tool", target="ghidra"),
+            AgentStep(run=first, step_index=3, phase="conclude", action="finalise"),
+            AttackMapping(run=first, tactic_id="TA0005", tactic_name="Defense Evasion",
+                          technique_id="T1027", technique_name="Obfuscated Files or Information"),
+        ])
+        for run, sample in ((first, stealer), (latest, tool)):
+            session.add(Ioc(run=run, sample=sample, ioc_type="domain", value="evil.example.org",
+                            defanged_value="evil[.]example[.]org", confidence=0.8))
+        repo.audit(session, action="sample.upload", target_type="sample",
+                   target_id="MS-2026-AAAAA", detail={"filename": "stealer.exe"})
+        session.commit()
+    return factory
+
+
+@pytest.fixture()
+def client(session_factory):
+    app = create_app()
+
+    def _session():
+        with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = _session
+    return TestClient(app)
+
+
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("path", [
+    "/", "/submit", "/samples", "/agent", "/intel", "/intel?view=attack",
+    "/intel?view=similar", "/intel?view=families", "/intel?q=hxxp&benign=1",
+    "/audit", "/audit?action=sample.upload", "/search?q=stealer",
+])
+def test_pages_render(client, path):
+    response = client.get(path, headers={"accept": "text/html"})
+    assert response.status_code == 200, path
+    assert 'class="topsearch"' in response.text
+
+
+def test_navigation_lists_every_section(client):
+    html = client.get("/").text
+    for label in ("Overview", "Submit", "Investigations", "Agent",
+                  "Intelligence", "Audit", "System"):
+        assert ">{0}</a>".format(label) in html
+
+
+def test_verdicts_count_each_sample_once(session_factory):
+    with session_factory() as session:
+        stats = repo.dashboard_stats(session)
+        assert (stats["malicious"], stats["benign"]) == (1, 1)
+        _, total = repo.list_samples(session, verdict="malicious")
+        assert total == 1
+
+
+def test_indicator_rollup_counts_distinct_samples(session_factory):
+    with session_factory() as session:
+        rows, total = repo.ioc_rollup(session)
+    assert total == 1
+    assert rows[0]["samples"] == 2
+    assert rows[0]["value"] == "evil[.]example[.]org"      # never the live value
+
+
+def test_agent_overview_separates_baseline_from_escalation(session_factory):
+    with session_factory() as session:
+        overview = repo.agent_overview(session)
+    tools = {t["tool"]: t for t in overview["tools"]}
+    assert tools["capa"]["baseline"] == 1 and tools["capa"]["escalation"] == 0
+    assert tools["ghidra"]["escalation"] == 1
+    assert overview["escalated_runs"] == 1
+
+
+def test_search_jumps_to_a_sample_by_id_or_hash(client):
+    for term in ("MS-2026-AAAAA", "ms-2026-aaaaa", "a" * 64):
+        response = client.get("/search", params={"q": term}, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/sample/MS-2026-AAAAA"
+
+
+def test_search_accepts_a_defanged_indicator(client):
+    html = client.get("/search", params={"q": "hxxp://evil[.]example[.]org"}).text
+    assert "stealer.exe" in html and "tool.exe" in html
+    assert "evil.example.org" not in html                  # rendered defanged only
+
+
+def test_refang():
+    assert _refang("hxxps://evil[.]com/a") == "https://evil.com/a"
+    assert _refang("user[@]mail(.)ru") == "user@mail.ru"
+
+
+def test_certificate_tail_is_trimmed_from_urls():
+    found = {(i.ioc_type, i.value): i for i in extract_from_strings(
+        ["http://ocsp.digicert.com0A", "http://evil.example.org/gate.php"])}
+    ocsp = found[("url", "http://ocsp.digicert.com")]
+    assert ocsp.known_benign
+    assert ("url", "http://evil.example.org/gate.php") in found

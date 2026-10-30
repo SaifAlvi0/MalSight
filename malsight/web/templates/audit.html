@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Audit &middot; {{ app_name }}{% endblock %}
+
+{% set labels = {
+  'sample.upload': ('Sample uploaded', ''),
+  'sample.upload.duplicate': ('Duplicate upload', 'is-off'),
+  'run.reanalyze': ('Re-analysis requested', 'is-info'),
+  'dynamic.request': ('Dynamic analysis requested', 'is-danger'),
+  'sample.label': ('Analyst label set', 'is-ok'),
+  'report.generate': ('Report exported', ''),
+  'model.retrain': ('Model retrained', 'is-warn')} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Audit</h1>
+    <p class="sub">
+      Every security-relevant action: who did it, from where, and when. Dynamic-analysis
+      approvals are recorded here before any sample is executed.
+    </p>
+  </div>
+</div>
+
+<form method="get" class="toolbar" style="margin-bottom:16px">
+  <select name="action" class="select" aria-label="Action" onchange="this.form.submit()">
+    <option value="">All actions ({{ actions.values()|sum }})</option>
+    {% for key, count in actions.items() %}
+    <option value="{{ key }}" {% if action == key %}selected{% endif %}>{{ labels.get(key, (key, ''))[0] }} ({{ count }})</option>
+    {% endfor %}
+  </select>
+  <noscript><button class="btn">Filter</button></noscript>
+  {% if action %}<a href="/audit" class="link small">Clear</a>{% endif %}
+</form>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Audit log</h2>
+    <span class="meta">{{ '{:,}'.format(total) }} entr{{ 'y' if total == 1 else 'ies' }}, newest first</span>
+  </div>
+  {% if entries %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr>
+        <th>When (UTC)</th><th>Action</th><th>Actor</th><th>Target</th>
+        <th>Outcome</th><th>Source</th><th>Detail</th>
+      </tr></thead>
+      <tbody>
+        {% for e in entries %}
+        {% set label, tone = labels.get(e.action, (e.action, '')) %}
+        <tr>
+          <td class="mono xsmall nowrap">{{ e.created_at.strftime('%Y-%m-%d %H:%M:%S') if e.created_at else '—' }}</td>
+          <td class="nowrap"><span class="tag {{ tone }}">{{ label }}</span></td>
+          <td class="small">{{ e.actor }}</td>
+          <td class="mono xsmall nowrap">
+            {% if e.target_type == 'sample' and e.target_id %}<a href="/sample/{{ e.target_id }}" class="link">{{ e.target_id }}</a>
+            {% elif e.target_type == 'run' and e.target_id %}<a href="/run/{{ e.target_id }}" class="link">{{ e.target_id }}</a>
+            {% elif e.target_type == 'report' and e.target_id %}<a href="/report/{{ e.target_id }}" class="link">{{ e.target_id }}</a>
+            {% else %}{{ e.target_id or '—' }}{% endif %}
+            {% if e.target_type %}<div class="faint">{{ e.target_type }}</div>{% endif %}
+          </td>
+          <td class="small {% if e.outcome not in ('success', 'trained', 'ok') %}text-amber strong{% endif %}">{{ e.outcome }}</td>
+          <td class="mono xsmall muted">{{ e.source_ip or '—' }}{% if e.control %}<div>{{ e.control }}</div>{% endif %}</td>
+          <td class="detail">
+            {% for key, value in (e.detail or {}).items() %}{% if loop.index <= 5 %}<div><b>{{ key }}</b> {{ value|string|truncate(70) }}</div>{% endif %}{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">No audit entries{% if action %} for this action{% endif %}.</div>
+  {% endif %}
+</section>
+
+{% if pages > 1 %}
+{% set qs = '&action=' ~ action|urlencode %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="?page={{ page - 1 }}{{ qs }}" class="btn btn-sm">Previous</a>{% endif %}
+  <span class="small muted">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="?page={{ page + 1 }}{{ qs }}" class="btn btn-sm">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

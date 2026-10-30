@@ -428,6 +428,21 @@ rather than skipping them silently.)
 
 ---
 
+## Web interface
+
+| Page | Path | Shows |
+|---|---|---|
+| Overview | `/` | Headline figures, recent investigations, severity mix, top ATT&CK techniques |
+| Submit | `/submit` | Upload (single file or encrypted .zip) and what the pipeline will do |
+| Investigations | `/samples`, `/run/{run_id}` | Every sample; the full case file for one run |
+| Agent | `/agent` | Live work, each run's decision path, tool choices (baseline vs escalation), stop reasons |
+| Intelligence | `/intel` | Indicators across samples, ATT&CK coverage matrix, similar samples, families |
+| Audit | `/audit` | Uploads, re-analyses, labels, exports and dynamic-analysis approvals |
+| System | `/system` | Tools, native binaries, pipelines, sandbox backends, model card, configuration |
+
+The search box in the top bar (press `/`) takes a sample id, an MD5/SHA-1/SHA-256,
+a filename or an indicator. Defanged input such as `hxxp://evil[.]com` is accepted.
+
 ## API
 
 Everything the UI does is available as JSON.
@@ -436,7 +451,9 @@ Everything the UI does is available as JSON.
 GET  /api/health              GET  /api/stats
 GET  /api/samples             GET  /api/sample/{sample_id}
 GET  /api/run/{run_id}        GET  /api/run/{run_id}/status
-GET  /api/tools               GET  /api/schema         GET /api/audit
+GET  /api/tools               GET  /api/schema
+GET  /api/agent               GET  /api/audit
+GET  /api/intel/indicators    GET  /api/intel/attack
 POST /upload                  (Accept: application/json)
 POST /model/retrain
 ```

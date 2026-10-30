@@ -1,0 +1,71 @@
+{# Upload form shared by the overview and the submit page. Needs `allowed` and `max_mb`. #}
+<form action="/upload" method="post" enctype="multipart/form-data" class="panel-body stack-sm" id="uploadForm">
+  <label class="dropzone" id="drop">
+    <span class="dropzone-icon" aria-hidden="true">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 11v2.5h11V11"/>
+      </svg>
+    </span>
+    <span class="dropzone-title" id="dropLabel">Choose a file or drop it here</span>
+    <span class="dropzone-hint">{{ allowed|join(', ') }} &middot; up to {{ max_mb }} MiB</span>
+    <input type="file" name="file" id="fileInput" hidden required
+           accept=".exe,.dll,.sys,.scr,.cpl,.zip">
+  </label>
+
+  <div id="zipBox" hidden>
+    <label class="field-label" for="zipPassword">Archive password</label>
+    <input type="text" name="archive_password" id="zipPassword" value="infected"
+           autocomplete="off" spellcheck="false" class="input mono" style="width:100%">
+    <p class="small muted" style="margin-top:6px">
+      The zip is opened in memory and each file inside goes straight into
+      quarantine; the executable is never written out.
+    </p>
+  </div>
+
+  <p class="small muted">
+    For live samples, upload the encrypted .zip as downloaded (MalwareBazaar
+    uses the password <code>infected</code>). Do not unzip malware on this machine.
+  </p>
+
+  <label class="check">
+    <input type="checkbox" name="analyze" value="1" checked>
+    Start the analysis straight away
+  </label>
+
+  <button type="submit" id="submitBtn" class="btn btn-primary btn-block" disabled>Analyse</button>
+</form>
+
+<script>
+(function () {
+  var input = document.getElementById('fileInput');
+  var label = document.getElementById('dropLabel');
+  var drop = document.getElementById('drop');
+  var btn = document.getElementById('submitBtn');
+  var form = document.getElementById('uploadForm');
+
+  function show() {
+    if (!input.files.length) return;
+    var f = input.files[0];
+    label.textContent = f.name + ' (' + (f.size / 1024).toFixed(1) + ' KiB)';
+    drop.classList.add('has-file');
+    btn.disabled = false;
+    document.getElementById('zipBox').hidden = !/\.zip$/i.test(f.name);
+  }
+  input.addEventListener('change', show);
+
+  ['dragenter', 'dragover'].forEach(function (e) {
+    drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add('is-over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (e) {
+    drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.remove('is-over'); });
+  });
+  drop.addEventListener('drop', function (ev) {
+    if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; show(); }
+  });
+
+  form.addEventListener('submit', function () {
+    btn.disabled = true;
+    btn.textContent = 'Uploading…';
+  });
+})();
+</script>

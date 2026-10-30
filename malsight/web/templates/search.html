@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge, score_class %}
+{% block title %}Search: {{ q }} &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Search results</h1>
+    <p class="sub">
+      For <span class="mono">{{ q }}</span>:
+      {{ sample_total }} sample{{ '' if sample_total == 1 else 's' }} and
+      {{ iocs|length }} indicator match{{ '' if iocs|length == 1 else 'es' }}.
+    </p>
+  </div>
+</div>
+
+<div class="stack">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Samples</h2>
+      <span class="meta">matched on id, filename or hash</span>
+    </div>
+    {% if samples %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th>Sample</th><th>Verdict</th><th class="r">Score</th><th>SHA-256</th><th>Submitted</th></tr></thead>
+        <tbody>
+          {% for s in samples %}
+          {% set run = s.latest_run %}
+          <tr class="link{% if run and run.status == 'completed' %} stripe-{{ run.verdict }}{% endif %}" onclick="location.href='/sample/{{ s.sample_id }}'">
+            <td>
+              <a href="/sample/{{ s.sample_id }}" class="strong" style="text-decoration:none">{{ s.safe_filename }}</a>
+              <div class="mono xsmall muted">{{ s.sample_id }}</div>
+            </td>
+            <td class="nowrap">{% if run and run.status == 'completed' %}{{ verdict_badge(run.verdict) }}{% elif run %}<span class="small muted">{{ run.status }}</span>{% else %}<span class="small faint">Not analysed</span>{% endif %}</td>
+            <td class="r">{% if run %}<span class="score {{ score_class(run.threat_score) }}">{{ '%.0f'|format(run.threat_score) }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+            <td class="mono xsmall muted break">{{ s.sha256 }}</td>
+            <td class="small nowrap">{{ s.created_at.strftime('%Y-%m-%d %H:%M') if s.created_at else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if sample_total > samples|length %}
+    <div class="panel-foot small"><a href="/samples?q={{ q|urlencode }}" class="link">All {{ sample_total }} matching samples</a></div>
+    {% endif %}
+    {% else %}
+    <div class="empty">No sample matches.</div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Indicators</h2>
+      <span class="meta">samples whose analysis extracted a matching indicator</span>
+    </div>
+    {% if iocs %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th>Indicator (defanged)</th><th>Type</th><th>Found in</th><th>Context</th><th class="r">Conf.</th></tr></thead>
+        <tbody>
+          {% for i in iocs %}
+          {% set run = i.sample.latest_run %}
+          <tr>
+            <td class="mono small break">{{ i.defanged_value or i.value }}{% if i.is_benign_known %} <span class="tag is-off">known benign</span>{% endif %}</td>
+            <td><span class="tag">{{ i.ioc_type }}</span></td>
+            <td>
+              <a href="/sample/{{ i.sample.sample_id }}" class="strong" style="text-decoration:none">{{ i.sample.safe_filename }}</a>
+              <span class="mono xsmall muted">{{ i.sample.sample_id }}</span>
+              {% if run and run.status == 'completed' %}{{ verdict_badge(run.verdict) }}{% endif %}
+            </td>
+            <td class="small muted">{{ i.context|truncate(90) }}</td>
+            <td class="r mono small">{{ '%.2f'|format(i.confidence) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif q|length < 3 %}
+    <div class="empty">Type at least three characters to search indicators.</div>
+    {% else %}
+    <div class="empty">No indicator matches.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

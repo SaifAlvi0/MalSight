@@ -189,6 +189,30 @@ def _plausible_domain(candidate: str) -> bool:
     return True
 
 
+def _trim_der_tail(url: str) -> str:
+    """Drop the stray bytes a certificate leaves on the end of a URL.
+
+    Signed binaries embed their certificate chain, where each URL (OCSP, CRL,
+    CA issuer) is followed directly by the next ASN.1 tag and length. Those
+    bytes are often printable - ``0`` is the SEQUENCE tag - so string recovery
+    yields ``http://ocsp.digicert.com0A``. The host then fails both the TLD
+    check and the benign allow-list, and the signer's OCSP responder shows up
+    as an indicator shared by every signed sample. When the host is not a
+    domain but becomes one after dropping at most three trailing characters,
+    the URL is cut there.
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep or "/" in rest or ":" in rest:
+        return url
+    host = rest.lower()
+    if _tld_of(host) in _VALID_TLDS:
+        return url
+    for cut in range(1, 4):
+        if len(rest) - cut >= 4 and _plausible_domain(host[:-cut]):
+            return "{0}://{1}".format(scheme, rest[:-cut])
+    return url
+
+
 def _looks_like_version(octets: list) -> bool:
     """Distinguish ``6.0.0.0`` (a version resource) from a real address.
 
@@ -253,6 +277,7 @@ def extract_from_strings(values, *, source_tool: str = "floss",
 
     # URLs first - they are unambiguous and also yield their host.
     for match in _URL_RE.findall(blob):
+        match = _trim_der_tail(match)
         host = re.sub(r"^\w+://", "", match).split("/")[0].split(":")[0].lower()
         benign = _is_benign_domain(host)
         add("url", match[:2048], "URL recovered from strings", 0.85, benign)

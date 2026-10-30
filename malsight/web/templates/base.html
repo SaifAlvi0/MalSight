@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/malsight.css?v={{ version }}">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffe14d'/%3E%3Cg fill='none' stroke='%23111' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='6.9' cy='6.9' r='3.6'/%3E%3Cpath d='M9.6 9.6 12.6 12.6'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -25,11 +25,25 @@
       <span class="brand-version">v{{ version }}</span>
     </a>
     <nav class="nav" aria-label="Main">
-      {% for key, href, label in [('dashboard','/','Dashboard'),('samples','/samples','Samples'),('tools','/tools','Tooling'),('api','/api/docs','API')] %}
+      {% for key, href, label in [
+        ('dashboard', '/', 'Overview'),
+        ('submit', '/submit', 'Submit'),
+        ('samples', '/samples', 'Investigations'),
+        ('agent', '/agent', 'Agent'),
+        ('intel', '/intel', 'Intelligence'),
+        ('audit', '/audit', 'Audit'),
+        ('system', '/system', 'System')] %}
       <a href="{{ href }}" {% if nav == key %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
-    <span class="topbar-note">{{ app_tagline }}</span>
+    <form class="topsearch" action="/search" method="get" role="search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/>
+      </svg>
+      <input type="search" name="q" value="{{ q if nav == '' and q else '' }}" placeholder="Hash, sample id or indicator"
+             aria-label="Search samples and indicators" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
+    </form>
   </div>
 </header>
 
@@ -38,9 +52,27 @@
 </main>
 
 <footer class="footer">
-  <p>Samples are sealed at rest and indicators are defanged for display.</p>
-  <p>{{ app_name }} assists analysis; it does not replace analyst judgement.</p>
+  <div>
+    <p>Samples are sealed at rest and indicators are defanged for display.</p>
+    <p>{{ app_name }} assists analysis; it does not replace analyst judgement.</p>
+  </div>
+  <nav class="footer-links" aria-label="Developer">
+    <span>{{ app_tagline }} &middot; v{{ version }}</span>
+    <a href="/api/docs" class="link">API documentation</a>
+    <a href="/api/health" class="link">Health</a>
+  </nav>
 </footer>
+
+<script>
+// "/" focuses the search box, as on most analysis platforms.
+document.addEventListener('keydown', function (ev) {
+  var t = ev.target;
+  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  var box = document.querySelector('.topsearch input');
+  if (box) { ev.preventDefault(); box.focus(); box.select(); }
+});
+</script>
 
 {% macro verdict_badge(verdict, size='sm') -%}
   {%- set known = ['malicious','suspicious','benign'] -%}

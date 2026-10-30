@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge %}
+{% block title %}Submit &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Submit a sample</h1>
+    <p class="sub">Upload a Windows PE file, or an encrypted .zip of samples, for the agent to investigate.</p>
+  </div>
+</div>
+
+<div class="grid-main-aside">
+  <div class="stack">
+    <section class="panel">
+      <div class="panel-head"><h2>Upload</h2><span class="meta">Up to {{ max_mb }} MiB</span></div>
+      {% include "_upload_form.html" %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>What happens next</h2></div>
+      <ol class="rows">
+        {% for phase, title, text in [
+          ('prepare', 'Sealed into quarantine', 'The file is hashed, identified by its contents and stored encrypted. It is never kept in a runnable form.'),
+          ('route', 'Pipeline chosen', 'The router picks the analysis pipeline for the file type and architecture.'),
+          ('collect', 'Baseline tools', 'Reputation, DIE, LIEF, pefile, YARA, FLOSS and capa run first, each recording which implementation produced its findings.'),
+          ('assess', 'Evidence assessed', 'The agent scores how complete the evidence is. If it is not enough, it chooses further tools.'),
+          ('escalate', 'Escalation if needed', 'Ghidra and similarity search are added when the first pass leaves gaps.'),
+          ('classify', 'Classified and explained', 'The trained model scores the sample and SHAP shows which features drove the score.'),
+          ('conclude', 'Verdict and report', 'Evidence, model output and ATT&CK mappings are combined into a verdict with a written narrative.')] %}
+        <li style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px">
+          <span class="legend"><i class="ph-{{ phase }}" style="height:18px;margin-top:1px"></i></span>
+          <div>
+            <div class="strong">{{ title }}</div>
+            <p class="small muted" style="margin-top:1px">{{ text }}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      <div class="panel-foot small"><a href="/agent" class="link">See the agent's recent decisions</a></div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <div class="notice notice-amber">
+      <strong>Handling live malware.</strong>
+      Upload real samples only as the password-protected .zip they were downloaded in,
+      and only with your supervisor's approval. Never extract them on this machine.
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Dynamic analysis</h2></div>
+      <div class="panel-body small">
+        Active backend: <strong>{{ dynamic_backend }}</strong>.
+        {% if dynamic_backend == 'projection' %}
+        Samples are never executed; behaviour is forecast from static findings.
+        {% else %}
+        Execution happens only in the isolated VM, and only after an approval is recorded for that sample.
+        {% endif %}
+        <a href="/system" class="link">Backends</a>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Recently submitted</h2><a href="/samples" class="link small">All</a></div>
+      {% if recent %}
+      <ul class="rows">
+        {% for s in recent %}
+        {% set run = s.latest_run %}
+        <li class="link-row">
+          <a href="/sample/{{ s.sample_id }}">
+            <span style="min-width:0">
+              <span class="strong truncate" style="display:block">{{ s.safe_filename }}</span>
+              <span class="mono xsmall muted">{{ s.sample_id }}</span>
+            </span>
+            <span>
+              {% if run and run.status == 'completed' %}{{ verdict_badge(run.verdict) }}
+              {% elif run %}<span class="small muted">{{ run.status }}</span>{% endif %}
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty">Nothing submitted yet.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

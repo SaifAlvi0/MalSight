@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge %}
+{% block title %}Agent &middot; {{ app_name }}{% endblock %}
+
+{% set phases = [
+  ('prepare', 'Prepare'), ('route', 'Route'), ('collect', 'Baseline tool'),
+  ('assess', 'Assess evidence'), ('escalate', 'Escalation tool'), ('dynamic', 'Dynamic / projection'),
+  ('classify', 'Classify'), ('explain', 'Explain'), ('correlate', 'Correlate'),
+  ('investigate', 'Narrative'), ('conclude', 'Conclude')] %}
+{% set stop_labels = {
+  'conclude': 'Evidence was sufficient',
+  'conclude_on_budget': 'Iteration limit reached, concluded with lower confidence',
+  'no_further_tools': 'No further tools to try',
+  'iteration_budget_exhausted': 'Iteration limit reached',
+  'unrecorded': 'Not recorded'} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Agent</h1>
+    <p class="sub">How the orchestrator investigates: what it is working on, the steps it chose and why it stopped.</p>
+  </div>
+  {% if active_jobs %}
+  <span class="tag is-info"><span class="status-dot"></span>&nbsp;{{ active_jobs|length }} running</span>
+  {% else %}
+  <span class="tag is-off">Idle</span>
+  {% endif %}
+</div>
+
+<div class="stack">
+
+  {% if active_jobs %}
+  <section class="panel accent-ink">
+    <div class="panel-head"><h2>Working now</h2><span class="meta">refreshes every few seconds</span></div>
+    <ul class="rows">
+      {% for job in active_jobs %}
+      <li class="link-row">
+        <a href="/run/{{ job.run_id }}">
+          <span class="mono small">{{ job.sample_id }}</span>
+          <span class="small"><span class="status-dot"></span>&nbsp; {{ job.phase }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% set o = overview %}
+  {% set runs_done = o.runs or 0 %}
+  <div class="figures">
+    {% for label, value, foot in [
+      ('Completed runs', '{:,}'.format(runs_done), '{:,} steps recorded'.format(o.total_steps)),
+      ('Steps per run', '%.1f'|format(o.total_steps / runs_done if runs_done else 0), 'decisions and tool calls'),
+      ('Iterations per run', '%.1f'|format(o.avg_iterations), 'assess-and-decide rounds'),
+      ('Escalated', '{:,}'.format(o.escalated_runs), '%d%% of runs needed more tools'|format((100 * o.escalated_runs / runs_done) if runs_done else 0)),
+      ('Behaviour projected', '{:,}'.format(o.dynamic_runs), 'static record was inconclusive'),
+      ('Sufficiency at stop', '%.2f'|format(o.avg_sufficiency), 'threshold %.2f'|format(sufficiency_threshold))] %}
+    <div class="figure">
+      <div class="figure-label">{{ label }}</div>
+      <div class="figure-value">{{ value }}</div>
+      <div class="figure-foot">{{ foot }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Decision paths</h2>
+      <span class="meta">one block per step, in order; hover a block for the step</span>
+    </div>
+    <div class="panel-note legend">
+      {% for key, label in phases %}<span><i class="ph-{{ key }}"></i>{{ label }}</span>{% endfor %}
+      <span><i style="background:repeating-linear-gradient(45deg,var(--red) 0 2px,var(--red-tint) 2px 4px)"></i>Failed step</span>
+    </div>
+    {% if runs %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr>
+          <th>Sample</th><th>Verdict</th><th style="width:40%">Path</th>
+          <th>Stopped because</th><th class="r">Steps</th><th class="r">Time</th>
+        </tr></thead>
+        <tbody>
+          {% for run in runs %}
+          <tr class="link{% if run.status == 'completed' %} stripe-{{ run.verdict }}{% endif %}" onclick="location.href='/run/{{ run.run_id }}#timeline'">
+            <td>
+              <a href="/run/{{ run.run_id }}#timeline" class="strong truncate" style="display:block;max-width:220px;text-decoration:none">{{ run.sample.safe_filename }}</a>
+              <div class="mono xsmall muted">{{ run.sample.sample_id }}</div>
+            </td>
+            <td class="nowrap">
+              {% if run.status == 'completed' %}{{ verdict_badge(run.verdict) }}
+              {% elif run.status == 'failed' %}<span class="text-red small strong">Failed</span>
+              {% else %}<span class="small muted">{{ run.status }}&hellip;</span>{% endif %}
+            </td>
+            <td>
+              <div class="path">
+                {% for step in run.steps %}<i class="ph-{{ step.phase }}{% if step.status == 'failed' %} is-failed{% endif %}"
+                   title="{{ step.step_index }}. {{ step.action }}{% if step.target %} {{ step.target }}{% endif %} ({{ step.phase }}){% if step.decision %} → {{ step.decision }}{% endif %}"></i>{% endfor %}
+              </div>
+            </td>
+            <td class="small">{{ stop_labels.get(run.stop_reason or 'unrecorded', run.stop_reason) }}</td>
+            <td class="r mono small">{{ run.steps|length }}</td>
+            <td class="r mono small muted nowrap">{{ '{:,}'.format(run.duration_ms or 0) }} ms</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty"><strong>No runs yet</strong><a href="/submit" class="link">Submit a sample</a> to see the agent work.</div>
+    {% endif %}
+  </section>
+
+  <div class="grid-main-aside" style="grid-template-columns:minmax(0,1fr) minmax(300px,420px)">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Tool choices</h2>
+        <span class="meta">baseline = first sweep, escalation = chosen after assessing the evidence</span>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr>
+            <th>Tool</th><th class="r">Baseline</th><th class="r">Escalation</th>
+            <th class="r">Native</th><th class="r">Failures</th>
+            <th class="r">Avg time</th><th class="r">Evidence</th>
+          </tr></thead>
+          <tbody>
+            {% for t in o.tools %}
+            {% set runs_of_tool = t.get('executions', 0) %}
+            <tr>
+              <td class="strong">{{ t.tool }}</td>
+              <td class="r mono small">{{ t.baseline or '—' }}</td>
+              <td class="r mono small">{% if t.escalation %}<span class="text-amber strong">{{ t.escalation }}</span>{% else %}—{% endif %}</td>
+              <td class="r mono small">{% if runs_of_tool %}{{ (100 * t.native / runs_of_tool)|round(0)|int }}%{% else %}—{% endif %}</td>
+              <td class="r mono small {% if t.get('failures') %}text-red strong{% endif %}">{{ t.get('failures', 0) }}</td>
+              <td class="r mono small muted nowrap">{{ '{:,}'.format(t.get('avg_ms', 0)) }} ms</td>
+              <td class="r mono small">{{ '{:,}'.format(t.get('evidence', 0)) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="muted">No tool has run yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Why runs stopped</h2></div>
+      {% set top = (o.stop_reasons|map(attribute='count')|max) if o.stop_reasons else 0 %}
+      <ul class="rows">
+        {% for s in o.stop_reasons %}
+        <li>
+          <div style="display:flex;justify-content:space-between;gap:8px">
+            <span class="small">{{ stop_labels.get(s.reason, s.reason) }}</span>
+            <span class="mono small">{{ s.count }}</span>
+          </div>
+          <div class="meter" style="margin-top:5px"><span style="width: {{ (100 * s.count / top)|round(1) if top else 0 }}%"></span></div>
+        </li>
+        {% else %}
+        <li class="muted small">No completed runs yet.</li>
+        {% endfor %}
+      </ul>
+      <p class="panel-foot small muted">
+        The agent stops when the evidence is sufficient, when no remaining tool could
+        add to it, or, as a safety limit, after {{ max_iterations }} iterations.
+      </p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if active_jobs %}
+<script>
+// Keep the live view current while the agent is working.
+setTimeout(function () { location.reload(); }, 4000);
+</script>
+{% endif %}
+{% endblock %}

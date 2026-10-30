@@ -20,6 +20,7 @@ Security posture of this layer
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
@@ -57,6 +58,8 @@ TEMPLATE_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 
 CONFIRMED_TAGS = {"confirmed-malicious", "confirmed-benign"}
+INTEL_VIEWS = ("indicators", "attack", "similar", "families")
+_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 
 def create_app() -> FastAPI:
@@ -117,6 +120,11 @@ def create_app() -> FastAPI:
     # ==================================================================
     # Pages
     # ==================================================================
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        # Browsers ask for this path whatever the page declares.
+        return RedirectResponse("/static/favicon.svg", status_code=301)
+
     @app.get("/", response_class=HTMLResponse)
     def dashboard(request: Request, session: Session = Depends(get_session)):
         return templates.TemplateResponse("dashboard.html", {
@@ -127,6 +135,96 @@ def create_app() -> FastAPI:
             "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
             "active_jobs": get_runner().active(),
             "nav": "dashboard",
+        })
+
+    @app.get("/submit", response_class=HTMLResponse)
+    def submit_page(request: Request, session: Session = Depends(get_session)):
+        recent, _ = repo.list_samples(session, limit=8)
+        return templates.TemplateResponse("submit.html", {
+            "request": request,
+            "allowed": sorted(settings.ALLOWED_EXTENSIONS),
+            "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
+            "recent": recent,
+            "dynamic_backend": settings.DYNAMIC_BACKEND,
+            "nav": "submit",
+        })
+
+    @app.get("/agent", response_class=HTMLResponse)
+    def agent_page(request: Request, session: Session = Depends(get_session)):
+        return templates.TemplateResponse("agent.html", {
+            "request": request,
+            "active_jobs": get_runner().active(),
+            "overview": repo.agent_overview(session),
+            "runs": repo.recent_runs_with_steps(session, limit=15),
+            "max_iterations": settings.AGENT_MAX_ITERATIONS,
+            "sufficiency_threshold": settings.AGENT_EVIDENCE_SUFFICIENCY,
+            "nav": "agent",
+        })
+
+    @app.get("/intel", response_class=HTMLResponse)
+    def intel_page(request: Request, view: str = "indicators", q: str = "",
+                   type: str = "", benign: str = "", page: int = 1,
+                   session: Session = Depends(get_session)):
+        if view not in INTEL_VIEWS:
+            view = "indicators"
+        page = max(1, page)
+        per_page = 50
+        context = {"request": request, "view": view, "q": q, "type": type,
+                   "benign": benign == "1", "page": page, "pages": 1,
+                   "type_counts": repo.ioc_type_counts(session), "nav": "intel"}
+        if view == "indicators":
+            rows, total = repo.ioc_rollup(
+                session, search=_refang(q), ioc_type=type, include_benign=benign == "1",
+                limit=per_page, offset=(page - 1) * per_page)
+            context.update(indicators=rows, total=total,
+                           pages=max(1, (total + per_page - 1) // per_page))
+        elif view == "attack":
+            context.update(coverage=repo.attack_coverage(session))
+        elif view == "similar":
+            context.update(pairs=repo.similar_pairs(session))
+        else:
+            context.update(families=repo.family_rollup(session))
+        return templates.TemplateResponse("intel.html", context)
+
+    @app.get("/audit", response_class=HTMLResponse)
+    def audit_page(request: Request, action: str = "", page: int = 1,
+                   session: Session = Depends(get_session)):
+        page = max(1, page)
+        per_page = 50
+        rows, total = repo.list_audit(session, action=action, limit=per_page,
+                                      offset=(page - 1) * per_page)
+        return templates.TemplateResponse("audit.html", {
+            "request": request, "entries": rows, "total": total,
+            "action": action, "actions": repo.audit_action_counts(session),
+            "page": page, "pages": max(1, (total + per_page - 1) // per_page),
+            "nav": "audit",
+        })
+
+    @app.get("/search", response_class=HTMLResponse)
+    def search_page(request: Request, q: str = "",
+                    session: Session = Depends(get_session)):
+        """The top-bar search: jumps straight to a sample when the term names
+        exactly one, otherwise lists matching samples and indicators."""
+        term = q.strip()[:256]
+        if not term:
+            return RedirectResponse("/samples", status_code=303)
+        if is_valid_sample_id(term.upper()) and repo.get_sample(session, term.upper()):
+            return RedirectResponse("/sample/{0}".format(term.upper()), status_code=303)
+
+        needle = _refang(term)
+        samples, total = repo.list_samples(session, search=needle, limit=25)
+        if _HASH_RE.match(needle) and total == 1:
+            return RedirectResponse("/sample/{0}".format(samples[0].sample_id),
+                                    status_code=303)
+        iocs = repo.search_iocs(session, needle) if len(needle) >= 3 else []
+        if not iocs and "://" in needle:
+            # A pasted URL with no exact match: try its host, which is how the
+            # same infrastructure is usually recorded in other samples.
+            host = needle.split("://", 1)[1].split("/")[0].split(":")[0]
+            iocs = repo.search_iocs(session, host) if len(host) >= 3 else []
+        return templates.TemplateResponse("search.html", {
+            "request": request, "q": term, "samples": samples, "sample_total": total,
+            "iocs": iocs, "nav": "",
         })
 
     @app.get("/samples", response_class=HTMLResponse)
@@ -183,7 +281,8 @@ def create_app() -> FastAPI:
             "nav": "samples",
         })
 
-    @app.get("/tools", response_class=HTMLResponse)
+    @app.get("/system", response_class=HTMLResponse)
+    @app.get("/tools", response_class=HTMLResponse, include_in_schema=False)
     def tools_page(request: Request):
         classifier = get_classifier()
         return templates.TemplateResponse("tools.html", {
@@ -197,7 +296,7 @@ def create_app() -> FastAPI:
             "model_card": classifier.model_card(),
             "importances": global_importances(classifier, top_k=15),
             "sklearn": sklearn_available(),
-            "nav": "tools",
+            "nav": "system",
         })
 
     # ==================================================================
@@ -438,8 +537,27 @@ def create_app() -> FastAPI:
         return schema_dict()
 
     @app.get("/api/audit")
-    def api_audit(limit: int = 50, session: Session = Depends(get_session)):
-        return {"entries": [a.to_dict() for a in repo.recent_audit(session, limit)]}
+    def api_audit(limit: int = 50, action: str = "", offset: int = 0,
+                  session: Session = Depends(get_session)):
+        rows, total = repo.list_audit(session, action=action, limit=limit, offset=offset)
+        return {"total": total, "entries": [a.to_dict() for a in rows]}
+
+    @app.get("/api/agent")
+    def api_agent(session: Session = Depends(get_session)):
+        return {"active_jobs": get_runner().active(), **repo.agent_overview(session)}
+
+    @app.get("/api/intel/indicators")
+    def api_indicators(q: str = "", type: str = "", include_benign: bool = False,
+                       limit: int = 100, offset: int = 0,
+                       session: Session = Depends(get_session)):
+        rows, total = repo.ioc_rollup(session, search=_refang(q), ioc_type=type,
+                                      include_benign=include_benign,
+                                      limit=limit, offset=offset)
+        return {"total": total, "indicators": rows}
+
+    @app.get("/api/intel/attack")
+    def api_attack(session: Session = Depends(get_session)):
+        return repo.attack_coverage(session)
 
     return app
 
@@ -483,6 +601,13 @@ def _client_ip(request: Request) -> str | None:
     if forwarded:
         return forwarded.split(",")[0].strip()[:64]
     return request.client.host if request.client else None
+
+
+def _refang(term: str) -> str:
+    """Undo common defanging so a pasted ``hxxp://evil[.]com`` still matches."""
+    text = re.sub(r"\[\.\]|\(\.\)|\{\.\}", ".", term.strip())
+    text = text.replace("[:]", ":").replace("[@]", "@")
+    return re.sub(r"^hxxp", "http", text, flags=re.IGNORECASE)
 
 
 def _attack_by_tactic(mappings) -> list:

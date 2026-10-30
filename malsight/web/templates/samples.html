@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge, severity_badge, score_class %}
-{% block title %}Samples &middot; {{ app_name }}{% endblock %}
+{% block title %}Investigations &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Samples</h1>
+    <h1>Investigations</h1>
     <p class="sub">
       {{ '{:,}'.format(total) }} sample{{ '' if total == 1 else 's' }} indexed.
       Search by sample id, filename, MD5, SHA-1 or SHA-256.
     </p>
   </div>
-  <a href="/" class="btn btn-primary">Submit a sample</a>
+  <a href="/submit" class="btn btn-primary">Submit a sample</a>
 </div>
 
 <form method="get" class="toolbar" style="margin-bottom:16px">
@@ -97,7 +97,7 @@
   {% else %}
   <div class="empty">
     <strong>No samples match</strong>
-    {% if q or verdict or status %}<a href="/samples" class="link">Clear the filters</a>{% else %}Submit one from the dashboard.{% endif %}
+    {% if q or verdict or status %}<a href="/samples" class="link">Clear the filters</a>{% else %}<a href="/submit" class="link">Submit a sample</a> to start one.{% endif %}
   </div>
   {% endif %}
 </section>
