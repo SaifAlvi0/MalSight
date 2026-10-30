@@ -6,239 +6,57 @@
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    // ---------------------------------------------------------------
-    // "Broadsheet" - printed-paper ground, black ink, square corners, hard
-    // offset shadows, serif type. A case file rather than a console.
-    //
-    // The templates were written against dark-theme colour classes, so the
-    // Tailwind scales are remapped here instead of in every template: the
-    // slate text scale is inverted, the ink surface scale becomes paper, and
-    // `white` becomes ink. A class like `text-slate-200` therefore still means
-    // "primary text" - it just prints dark on light now.
-    // ---------------------------------------------------------------
-    tailwind.config = {
-      theme: { extend: {
-        colors: {
-          white: '#111111',
-          ink:   { 950:'#fffdf8', 900:'#f1ece1', 850:'#f7f3ea', 800:'#ebe4d5',
-                   700:'#e0d7c3', 600:'#c9bea5', 500:'#9c917a' },
-          brand: { 200:'#3a3a3a', 300:'#1c1c1c', 400:'#111111', 500:'#111111',
-                   600:'#111111', 700:'#000000' },
-          cyan:  { 200:'#333', 300:'#222', 400:'#111', 500:'#111' },
-          slate: { 100:'#0a0a0a', 200:'#111111', 300:'#26231e', 400:'#48433a',
-                   500:'#6a6456', 600:'#888170', 700:'#a8a08d', 800:'#cfc6b2',
-                   900:'#e6dfcf' },
-          red:   { 200:'#7a1414', 300:'#8f1717', 400:'#a81b1b', 500:'#c62020',
-                   600:'#b01c1c', 700:'#7a1414', 900:'#f4d4cf', 950:'#fbe9e6' },
-          orange:{ 200:'#7c2d0a', 300:'#93360c', 400:'#b5440f', 500:'#d9581a',
-                   600:'#b5440f', 900:'#f6dcc8', 950:'#fcefe4' },
-          amber: { 200:'#5e3d05', 300:'#714a07', 400:'#8a5b08', 500:'#e0a400',
-                   600:'#9a6500', 900:'#f1e0b0', 950:'#fbf3da' },
-          emerald:{200:'#0a3d2a', 300:'#0c4a33', 400:'#0f5e40', 500:'#16855a',
-                   600:'#0f6b48', 900:'#cfe8da', 950:'#e9f5ee' },
-          sky:   { 200:'#0d3552', 300:'#104263', 400:'#14547d', 500:'#1d6fa5',
-                   600:'#14547d', 900:'#d3e5f1', 950:'#ecf4fa' },
-        },
-        fontFamily: {
-          sans:    ['"Source Serif 4"', 'Georgia', 'serif'],
-          display: ['Fraunces', 'Georgia', 'serif'],
-          mono:    ['"IBM Plex Mono"', 'Consolas', 'monospace'],
-        },
-        borderRadius: { none:'0', sm:'0', DEFAULT:'0', md:'0', lg:'0',
-                        xl:'0', '2xl':'0', '3xl':'0', full:'0' },
-      }},
-    };
-  </script>
-  <style>
-    :root {
-      --paper:  #f1ece1;
-      --sheet:  #fbf8f1;
-      --ink:    #111111;
-      --rule:   #d3c9b3;
-      --muted:  #6a6456;
-      --mark:   #ffe14d;   /* highlighter */
-    }
-    html { color-scheme: light; }
-    body {
-      background: var(--paper);
-      color: var(--ink);
-      font-family: "Source Serif 4", Georgia, serif;
-      font-size: 15px;
-      -webkit-font-smoothing: auto;
-    }
-
-    h1, h2, h3, .display { font-family: Fraunces, Georgia, serif; letter-spacing: -0.01em; }
-    .card h2 { font-size: 19px; font-weight: 700; }
-    /* Page titles are headlines, not labels. */
-    main h1:not(.font-mono):not([class*="text-["]) {
-      font-size: clamp(34px, 3.6vw, 50px); font-weight: 900; line-height: 1;
-    }
-
-    /* ---------- sidebar masthead ---------- */
-    .masthead {
-      background: var(--ink); color: var(--paper);
-    }
-    .masthead a { color: var(--paper); }
-    .masthead .wordmark { font-family: Fraunces, serif; font-weight: 900;
-                          font-size: 40px; line-height: .9; letter-spacing: -0.03em; }
-    .masthead .tag { font-family: "IBM Plex Mono", monospace; font-size: 10px;
-                     letter-spacing: .16em; text-transform: uppercase; color: #b8ae97; }
-    .navlink { display:flex; align-items:baseline; gap:14px; padding:13px 0;
-               border-top:1px solid #2e2b26; font-family: Fraunces, serif;
-               font-size:21px; font-weight:500; transition: padding .15s ease; }
-    .navlink .num { font-family:"IBM Plex Mono", monospace; font-size:11px; color:#8c836f; }
-    .navlink:hover { padding-left:8px; }
-    .navlink.active { color: var(--ink) !important; background: var(--mark);
-                      margin: 0 -24px; padding-left:24px; padding-right:24px; }
-    .navlink.active .num { color: var(--ink); }
-
-    /* ---------- surfaces ---------- */
-    .card {
-      position: relative;
-      background: var(--sheet);
-      border: 2px solid var(--ink);
-      border-radius: 0;
-      box-shadow: 5px 5px 0 var(--ink);
-      transition: transform .12s ease, box-shadow .12s ease;
-    }
-    a.card:hover { transform: translate(-2px,-2px); box-shadow: 7px 7px 0 var(--ink); }
-
-    .tbl th { font-family:"IBM Plex Mono", monospace; font-size:10.5px; font-weight:600;
-              text-transform:uppercase; letter-spacing:.14em;
-              background: var(--ink); color: var(--paper); }
-    .tbl td, .tbl th { padding:12px 14px; border-bottom:1px solid var(--rule); }
-    .tbl tr:last-child td { border-bottom:none; }
-    .tbl tbody tr:nth-child(even) { background: rgba(17,17,17,.025); }
-    .tbl tbody tr:hover { background: var(--mark); }
-
-    /* ---------- controls ---------- */
-    main button:not(.tabbtn), main summary,
-    main a.bg-ink-700, main a.bg-ink-800, main a.bg-brand-600 {
-      border: 2px solid var(--ink);
-      box-shadow: 3px 3px 0 var(--ink);
-      font-family: "IBM Plex Mono", monospace;
-      text-transform: uppercase; letter-spacing: .06em;
-      transition: transform .08s ease, box-shadow .08s ease;
-    }
-    main button:not(.tabbtn):active, main summary:active {
-      transform: translate(3px,3px); box-shadow: 0 0 0 var(--ink);
-    }
-    main button:disabled { box-shadow:none; }
-    /* Solid action fills keep paper-coloured text. */
-    .bg-brand-600, .bg-brand-500.text-white, .bg-red-600, .bg-emerald-600, .bg-amber-600 {
-      color: var(--sheet) !important;
-    }
-    input[type=text], input:not([type]), input[type=search], select, textarea {
-      border: 2px solid var(--ink) !important; background: var(--sheet) !important;
-      font-family: "IBM Plex Mono", monospace;
-    }
-    .tabbtn { font-family:"IBM Plex Mono", monospace; text-transform:uppercase;
-              letter-spacing:.06em; font-size:12px !important; }
-
-    /* ---------- strip every glow, gradient and blur from the old theme ---------- */
-    .chip { box-shadow:none !important; }
-    .figure-glow { text-shadow:none !important; }
-    [class*="bg-gradient-to-"] { background-image:none !important; background-color: var(--ink) !important; }
-    .shadow-2xl, [class*="shadow-["] { box-shadow: 6px 6px 0 var(--ink) !important; }
-    .backdrop-blur-xl { backdrop-filter:none !important; }
-
-    /* ---------- links ---------- */
-    .text-brand-400, .text-brand-300 { text-decoration: underline;
-      text-decoration-thickness: 1px; text-underline-offset: 3px; }
-    .text-brand-400:hover, .text-brand-300:hover { background: var(--mark); }
-
-    /* ---------- badges ---------- */
-    .vb { display:inline-flex; align-items:center; border:2px solid var(--ink);
-          font-family:"IBM Plex Mono", monospace; font-weight:700;
-          text-transform:uppercase; letter-spacing:.08em; line-height:1; }
-    .vb-sm { font-size:10.5px; padding:5px 8px; }
-    .vb-lg { font-size:13px; padding:7px 12px; box-shadow:3px 3px 0 var(--ink); }
-    .vb-malicious  { background:#c62020; color:#fbf8f1; }
-    .vb-suspicious { background:#e0a400; color:#111; }
-    .vb-benign     { background:#16855a; color:#fbf8f1; }
-    .vb-unknown    { background:var(--sheet); color:#111; }
-
-    .sb { display:inline-flex; align-items:center; gap:6px;
-          font-family:"IBM Plex Mono", monospace; font-size:10px; font-weight:600;
-          text-transform:uppercase; letter-spacing:.1em; color:var(--ink); }
-    .sb::before { content:''; width:9px; height:9px; border:1.5px solid var(--ink);
-                  background: var(--sev, transparent); }
-    .sb-critical { --sev:#7a1414; } .sb-high { --sev:#d9581a; } .sb-medium { --sev:#e0a400; }
-    .sb-low { --sev:#1d6fa5; } .sb-informational { --sev:transparent; color:var(--muted); }
-
-    .ib { display:inline-flex; align-items:center; padding:2px 6px; border:1.5px solid var(--ink);
-          font-family:"IBM Plex Mono", monospace; font-size:10px; font-weight:600;
-          text-transform:uppercase; letter-spacing:.06em; }
-    .ib-native { background:var(--ink); color:var(--sheet); }
-    .ib-fallback { background:transparent; color:var(--muted); border-style:dashed; }
-
-    details > summary { cursor:pointer; list-style:none; }
-    details > summary::-webkit-details-marker { display:none; }
-
-    ::-webkit-scrollbar { width:12px; height:12px; }
-    ::-webkit-scrollbar-track { background: var(--paper); border-left:1px solid var(--rule); }
-    ::-webkit-scrollbar-thumb { background: var(--ink); border:3px solid var(--paper); }
-
-    :focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
-    ::selection { background: var(--mark); color: var(--ink); }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/malsight.css?v={{ version }}">
   {% block head %}{% endblock %}
 </head>
-<body class="antialiased lg:pl-[260px]">
+<body>
 
-<!-- ============ masthead: a fixed left column instead of a top bar ============ -->
-<aside class="masthead px-6 py-7 lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:w-[260px] lg:flex-col">
-  <a href="/" class="block">
-    <div class="tag">Case file &middot; Vol. {{ version }}</div>
-    <div class="wordmark mt-3">Mal&shy;Sight.</div>
-    <div class="tag mt-3 leading-relaxed">{{ app_tagline }}</div>
-  </a>
-
-  <nav class="mt-9 border-b border-[#2e2b26]">
-    {% set tabs = [('dashboard','/','Dashboard'),('samples','/samples','Samples'),('tools','/tools','Tooling'),('api','/api/docs','API')] %}
-    {% for key, href, label in tabs %}
-    <a href="{{ href }}" class="navlink {% if nav == key %}active{% endif %}">
-      <span class="num">0{{ loop.index }}</span>{{ label }}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a href="/" class="brand">
+      <span class="brand-name">{{ app_name }}</span>
+      <span class="brand-version">v{{ version }}</span>
     </a>
-    {% endfor %}
-  </nav>
+    <nav class="nav" aria-label="Main">
+      {% for key, href, label in [('dashboard','/','Dashboard'),('samples','/samples','Samples'),('tools','/tools','Tooling'),('api','/api/docs','API')] %}
+      <a href="{{ href }}" {% if nav == key %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <span class="topbar-note">{{ app_tagline }}</span>
+  </div>
+</header>
 
-  <p class="mt-8 hidden text-[12px] leading-relaxed text-[#b8ae97] lg:mt-auto lg:block">
-    Samples are sealed at rest and indicators are defanged for display.
-    Analysis assistance only &mdash; it does not replace analyst judgement.
-  </p>
-  <div class="tag mt-4 hidden lg:block">{{ app_name }} v{{ version }}</div>
-</aside>
-
-<main class="px-5 py-8 lg:px-10 lg:py-10">
+<main class="wrap">
   {% block content %}{% endblock %}
 </main>
 
-<footer class="px-5 pb-10 font-mono text-[11px] uppercase tracking-[0.12em] text-slate-500 lg:hidden">
-  {{ app_name }} v{{ version }} &middot; analysis assistance only
+<footer class="footer">
+  <p>Samples are sealed at rest and indicators are defanged for display.</p>
+  <p>{{ app_name }} assists analysis; it does not replace analyst judgement.</p>
 </footer>
 
 {% macro verdict_badge(verdict, size='sm') -%}
   {%- set known = ['malicious','suspicious','benign'] -%}
-  <span class="vb {% if size == 'lg' %}vb-lg{% else %}vb-sm{% endif %}
-    vb-{{ verdict if verdict in known else 'unknown' }}">{{ verdict }}</span>
+  <span class="verdict verdict-{{ verdict if verdict in known else 'unknown' }}{% if size == 'lg' %} lg{% endif %}">{{ verdict }}</span>
 {%- endmacro %}
 
 {% macro severity_badge(severity) -%}
   {%- set known = ['critical','high','medium','low','informational'] -%}
-  <span class="sb sb-{{ severity if severity in known else 'informational' }}">{{ severity }}</span>
+  <span class="sev sev-{{ severity if severity in known else 'informational' }}">{{ severity }}</span>
 {%- endmacro %}
 
 {% macro impl_badge(implementation) -%}
   {%- if implementation in ('native','library') -%}
-    <span class="ib ib-native" title="Produced by the real tool">{{ implementation }}</span>
+    <span class="tag is-native" title="Produced by the real tool">{{ implementation }}</span>
   {%- else -%}
-    <span class="ib ib-fallback"
+    <span class="tag is-fallback"
           title="Produced by MalSight's internal parser because the native tool is not installed">fallback</span>
   {%- endif -%}
+{%- endmacro %}
+
+{% macro score_class(score) -%}
+  {{- 'high' if score >= 70 else ('medium' if score >= 45 else 'low') -}}
 {%- endmacro %}
 
 {% block scripts %}{% endblock %}
