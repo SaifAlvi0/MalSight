@@ -12,6 +12,18 @@
 # ===========================================================================
 FROM malsight:1.0
 
+# UPX (static unpacking) was added after the last full build; install it here
+# from the checksum-pinned archive so an update does not need a rebuild.
+USER root
+COPY .toolcache/upx-5.0.2-amd64_linux.tar.xz /tmp/upx.tar.xz
+RUN python -c "import hashlib, tarfile; \
+data = open('/tmp/upx.tar.xz', 'rb').read(); \
+assert hashlib.sha256(data).hexdigest() == 'ddc2654063fe4dc80d95b420788494e4db078ebb01a650692d623b5a9906e61e'; \
+member = tarfile.open('/tmp/upx.tar.xz').getmember('upx-5.0.2-amd64_linux/upx'); \
+member.name = 'upx'; tarfile.open('/tmp/upx.tar.xz').extract(member, '/opt/tools/bin')" \
+ && chmod 0755 /opt/tools/bin/upx && rm /tmp/upx.tar.xz && /opt/tools/bin/upx --version | head -1
+USER malsight
+
 COPY --chown=malsight:malsight malsight/ /app/malsight/
 COPY --chown=malsight:malsight tests/ /app/tests/
 COPY --chown=malsight:malsight main.py /app/main.py

@@ -136,6 +136,7 @@ class Settings:
             "analyzeHeadless", "analyzeHeadless.bat",
             "tlsh", "tlsh.exe", "ssdeep", "ssdeep.exe",
             "vmrun", "vmrun.exe",
+            "upx", "upx.exe",
         }
     )
 
@@ -145,6 +146,7 @@ class Settings:
     FLOSS_PATH: str = _env("MALSIGHT_FLOSS_PATH", "")
     CAPA_PATH: str = _env("MALSIGHT_CAPA_PATH", "")
     GHIDRA_HEADLESS_PATH: str = _env("MALSIGHT_GHIDRA_HEADLESS", "")
+    UPX_PATH: str = _env("MALSIGHT_UPX_PATH", "")
     # JDK for Ghidra when no system Java is installed. Its bin/ is put first on
     # the tool's PATH and it is exported as JAVA_HOME to tool processes only.
     JAVA_HOME: str = _env("MALSIGHT_JAVA_HOME", "")
@@ -157,7 +159,7 @@ class Settings:
     # mounted read-only. Empty disables it.
     TOOL_CONTAINER_IMAGE: str = _env("MALSIGHT_TOOL_CONTAINER_IMAGE", "")
     CONTAINER_TOOLS: frozenset = frozenset(
-        t.strip().lower() for t in _env("MALSIGHT_CONTAINER_TOOLS", "capa,floss").split(",")
+        t.strip().lower() for t in _env("MALSIGHT_CONTAINER_TOOLS", "capa,floss,upx").split(",")
         if t.strip()
     )
     TOOL_CONTAINER_MEMORY: str = _env("MALSIGHT_TOOL_CONTAINER_MEMORY", "4g")

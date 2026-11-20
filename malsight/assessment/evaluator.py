@@ -295,7 +295,9 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
     packed = any("packer" in str(_get(i, "key", "")) or
                  "high_entropy" in str(_get(i, "key", ""))
                  for i in evidence_items)
-    if packed and not dynamic_done:
+    # A payload unpacked statically (unpack.upx) is that view.
+    unpacked = any(_get(i, "key") == "unpack.upx" for i in evidence_items)
+    if packed and not unpacked and not dynamic_done:
         missing.append(MissingItem(
             key="unpacked_view",
             description="No visibility into the unpacked payload",

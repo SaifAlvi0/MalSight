@@ -358,10 +358,12 @@ CAPABILITY_RULES: tuple[CapabilityRule, ...] = (
        weight=2.6, severity="high", attack="T1027.002", tactic="Defense Evasion",
        mbc="B0002",
        structural=("packed_sections", "wx_section", "minimal_imports")),
+    # TLS callbacks are also how the MinGW, Rust and MSVC runtimes initialise
+    # thread-local storage, so on their own they are a weak signal.
     _r(name="execute code before the entry point",
        namespace="anti-analysis/anti-debugging",
        description="Registers TLS callbacks, which run before a debugger's entry-point breakpoint.",
-       weight=2.4, severity="high", attack="T1622", tactic="Defense Evasion",
+       weight=0.6, severity="low", attack=None, tactic=None,
        structural=("tls_callbacks",)),
 )
 
@@ -459,6 +461,10 @@ class CapaTool(StaticTool):
             # a binary that *mentions* VirtualBox has not *checked* for it.
             if rule_name.lower().startswith("reference "):
                 weight = round(weight * 0.5, 3)
+            # Precursors filed under an intent namespace but produced by
+            # ordinary runtimes: see _PRECURSOR_RULES.
+            if rule_name in _PRECURSOR_RULES:
+                weight = 0.0
 
             capabilities.append({
                 "name": rule_name, "namespace": namespace, "attack": technique,
@@ -714,6 +720,17 @@ _NAMESPACE_WEIGHTS = (
     ("collection/", 1.0),
     ("anti-analysis", 0.6),         # e.g. "reference analysis tools strings"
 )
+
+# Rules that capa files under an intent namespace but that ordinary compiler
+# runtimes satisfy on their own. "allocate or change RWX memory" sits in
+# host-interaction/process/inject, yet every MinGW binary matches it: the CRT's
+# pseudo-relocation code calls VirtualProtect with PAGE_EXECUTE_READWRITE. It
+# scored a plain word-count utility as a critical process-injection finding.
+# Real injection is still reported, by "inject thread", "spawn thread to RWX
+# shellcode" and the other inject rules that need the remote-process steps.
+_PRECURSOR_RULES = frozenset({
+    "allocate or change RWX memory",
+})
 
 # Ceiling on the combined weight native capa may contribute. Twenty modest
 # capabilities are not twenty times as damning as one; past this point extra

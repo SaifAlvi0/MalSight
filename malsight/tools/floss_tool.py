@@ -140,12 +140,17 @@ class FlossTool(StaticTool):
     # ------------------------------------------------------------------
     def _run_native(self, ctx: ToolContext) -> StaticToolResult:
         resolution = resolve("floss", settings.FLOSS_PATH)
+        # Go and Rust store string literals back to back with no terminator, so
+        # a plain strings pass runs them together ("0github.com",
+        # "atomic.storei64.atomic.store") and invents indicators. FLOSS splits
+        # them properly, but only with static extraction switched on.
+        language = _compiled_language(ctx.data)
         with ctx.materialize(suffix=".bin") as path:
             outcome = run_tool(
                 "floss",
                 # The sample goes before `--no`: that option takes a list and
                 # would otherwise swallow the path as a second string type.
-                ["--json", str(path), "--no", "static"],
+                ["--json", str(path)] + ([] if language else ["--no", "static"]),
                 explicit_path=settings.FLOSS_PATH,
                 path_args=(1,),
                 timeout=settings.FLOSS_TIMEOUT_SECONDS,
@@ -175,12 +180,17 @@ class FlossTool(StaticTool):
 
         strings_block = (payload.get("strings") or {})
         native_harvest = StringHarvest()
+        # For Go/Rust, the language-aware strings replace the plain static pass.
+        static_key = "language_strings" if language and strings_block.get("language_strings") \
+            else "static_strings" if not language else None
         for key, encoding in (
-            ("static_strings", "ascii"),
+            (static_key, "ascii"),
             ("stack_strings", "stack"),
             ("tight_strings", "stack"),
             ("decoded_strings", "decoded"),
         ):
+            if key is None:
+                continue
             for entry in strings_block.get(key, []) or []:
                 value = entry.get("string") if isinstance(entry, dict) else str(entry)
                 if not value:
@@ -208,6 +218,7 @@ class FlossTool(StaticTool):
         self._emit(result, native_harvest, ToolImplementation.NATIVE)
         result.summary.update({
             "backend": "floss",
+            "language": language or (payload.get("metadata") or {}).get("language") or "unknown",
             "static_count": len(native_harvest.static),
             "stack_count": len(native_harvest.stack),
             "decoded_count": len(native_harvest.decoded),
@@ -327,6 +338,8 @@ class FlossTool(StaticTool):
                 source_tool=self.name, implementation=implementation,
             ))
 
+        self._emit_concealed(result, found, implementation)
+
         # Command lines.
         blob = "\n".join(s.value for s in found.all)
         for pattern, label, weight, technique, explanation in _COMMAND_PATTERNS:
@@ -373,6 +386,58 @@ class FlossTool(StaticTool):
                 context=item.to_dict(),
                 source_tool=self.name, implementation=implementation,
             ))
+
+
+    def _emit_concealed(self, result: StaticToolResult, found: StringHarvest,
+                        implementation: str) -> None:
+        """A network address or command line that exists only in stack-built
+        or decoded strings was hidden on purpose: no ordinary program encrypts
+        its update URL or assembles ``cmd.exe /c`` byte by byte. FLOSS recovers
+        these by emulation, so this is an observation rather than a guess."""
+        hidden = found.stack + found.decoded
+        if not hidden:
+            return
+        from malsight.intel.ioc import extract_from_strings
+
+        visible = "\n".join(s.value for s in found.static).lower()
+        network = [i for i in extract_from_strings([s.value for s in hidden],
+                                                    source_tool=self.name)
+                   if i.ioc_type in ("url", "domain", "ipv4", "onion")
+                   and not i.known_benign and i.value.lower() not in visible]
+        commands = [s.value for s in hidden
+                    if _HIDDEN_COMMAND_RE.search(s.value) and s.value.lower() not in visible]
+        if not network and not commands:
+            return
+        shown = [i.to_dict()["defanged"] for i in network[:4]] + [c[:60] for c in commands[:3]]
+        result.add(evidence(
+            "obfuscation", "strings.concealed_indicator", len(network) + len(commands),
+            description=(
+                "{0} network indicator(s) and {1} command line(s) appear only in "
+                "stack-built or encoded strings, never as plain text: {2}. Hiding an "
+                "address or a command from a strings dump is a deliberate step."
+            ).format(len(network), len(commands), "; ".join(shown)),
+            confidence=0.85, weight=3.0, direction=Direction.SUPPORTING,
+            severity="critical", attack_technique="T1027.013",
+            context={"network": [i.to_dict()["defanged"] for i in network[:20]],
+                     "commands": [c[:200] for c in commands[:20]]},
+            source_tool=self.name, implementation=implementation,
+        ))
+
+
+def _compiled_language(data: bytes) -> str | None:
+    """'go' or 'rust' when the binary's toolchain markers say so."""
+    if b"Go build ID: \"" in data or b"\xff Go buildinf:" in data:
+        return "go"
+    if b"/rustc/" in data or b"rust_panic" in data:
+        return "rust"
+    return None
+
+
+# Command interpreters and living-off-the-land binaries worth hiding.
+_HIDDEN_COMMAND_RE = re.compile(
+    r"\b(cmd(\.exe)?\s+/[ck]|powershell(\.exe)?\s|pwsh\s|whoami|net(\.exe)?\s+(user|localgroup)"
+    r"|rundll32|regsvr32|mshta|certutil|bitsadmin|schtasks|wmic\s|vssadmin)",
+    re.IGNORECASE)
 
 
 register(FlossTool())

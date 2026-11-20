@@ -22,6 +22,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler
@@ -33,7 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from malsight.agent.runner import get_runner
 from malsight.config import settings
-from malsight.core.exceptions import MalSightError
+from malsight.core.exceptions import MalformedSampleError, MalSightError
 from malsight.core.exec_guard import tool_inventory
 from malsight.core.ids import is_valid_sample_id
 from malsight.core.logging_conf import get_logger
@@ -229,7 +230,8 @@ def create_app() -> FastAPI:
 
     @app.get("/samples", response_class=HTMLResponse)
     def samples_page(request: Request, q: str = "", status: str = "",
-                     verdict: str = "", page: int = 1,
+                     verdict: str = "", page: int = 1, accepted: int = 0,
+                     rejected: str = "",
                      session: Session = Depends(get_session)):
         page = max(1, page)
         per_page = 25
@@ -241,6 +243,8 @@ def create_app() -> FastAPI:
             "request": request, "samples": rows, "total": total,
             "q": q, "status": status, "verdict": verdict,
             "page": page, "pages": max(1, (total + per_page - 1) // per_page),
+            "upload_accepted": max(0, accepted),
+            "upload_rejected": [n.strip() for n in rejected.split(",") if n.strip()][:20],
             "nav": "samples",
         })
 
@@ -320,17 +324,37 @@ def create_app() -> FastAPI:
             members = [(filename, data)]
             channel = "web"
 
-        accepted = [_ingest_and_queue(session, request, name, blob, channel, analyze == "1")
-                    for name, blob in members]
+        # Each archive member is judged on its own: one empty or non-PE file in
+        # a malware zip must not throw away the samples next to it.
+        accepted, rejected = [], []
+        for name, blob in members:
+            try:
+                accepted.append(_ingest_and_queue(session, request, name, blob, channel,
+                                                  analyze == "1"))
+            except MalSightError as exc:
+                if len(members) == 1:
+                    raise
+                session.rollback()
+                rejected.append({"filename": name, "error": exc.to_dict()["error"],
+                                 "message": str(exc)})
+        if not accepted:
+            raise MalformedSampleError(
+                "None of the {0} files in the archive could be accepted: {1}".format(
+                    len(members), "; ".join("{0} ({1})".format(r["filename"], r["message"])
+                                            for r in rejected[:5])))
 
         if _wants_json(request):
-            if len(accepted) == 1:
+            if len(accepted) == 1 and not rejected:
                 result, run_id = accepted[0]
                 return JSONResponse({**result.to_dict(), "run_id": run_id})
             return JSONResponse({"samples": [{**r.to_dict(), "run_id": rid}
-                                             for r, rid in accepted]})
-        if len(accepted) > 1:
-            return RedirectResponse("/samples", status_code=303)
+                                             for r, rid in accepted],
+                                 "rejected": rejected})
+        if len(accepted) > 1 or rejected:
+            return RedirectResponse("/samples?{0}".format(urlencode({
+                "accepted": len(accepted),
+                "rejected": ", ".join(r["filename"] for r in rejected)[:300],
+            })), status_code=303)
         result, run_id = accepted[0]
         if run_id:
             return RedirectResponse("/run/{0}".format(run_id), status_code=303)

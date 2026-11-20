@@ -322,7 +322,14 @@ class LocalInvestigator:
         packed = any("packer" in str(_get(i, "key", "")).lower() or
                      "high_entropy" in str(_get(i, "key", "")).lower()
                      for i in ctx.evidence_items)
-        if packed:
+        unpacked = any(_get(i, "key") == "unpack.upx" for i in ctx.evidence_items)
+        if unpacked:
+            checks.append(
+                "The sample was packed with UPX and was unpacked statically, without "
+                "executing it. Findings marked [Unpacked payload] describe the real "
+                "program; the rest describe the packed file as submitted."
+            )
+        elif packed:
             checks.append(
                 "The sample is packed. Static analysis therefore describes the "
                 "unpacking stub, not the payload. Capabilities that were NOT found "
@@ -499,7 +506,8 @@ class LocalInvestigator:
 
         packed = any("packer" in str(_get(i, "key", "")).lower()
                      for i in ctx.evidence_items)
-        if packed:
+        unpacked = any(_get(i, "key") == "unpack.upx" for i in ctx.evidence_items)
+        if packed and not unpacked:
             steps.append(
                 "Obtain an unpacked image: detonate under a debugger and dump the "
                 "process after the unpacking stub completes, then re-submit the dump "

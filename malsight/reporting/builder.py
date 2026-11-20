@@ -219,7 +219,14 @@ def _limitations(run, classification, dynamic, vector) -> list:
     packed = any("packer" in (e.key or "").lower() or
                  "high_entropy" in (e.key or "").lower()
                  for e in run.evidence)
-    if packed:
+    unpacked = any(e.key == "unpack.upx" for e in run.evidence)
+    if unpacked:
+        limitations.append(
+            "The sample was UPX-packed and was unpacked statically. Findings marked "
+            "[Unpacked payload] describe the real program; packers other than UPX "
+            "inside it would still hide code from static analysis."
+        )
+    elif packed:
         limitations.append(
             "The sample is packed. Static findings describe the unpacking stub "
             "rather than the payload, so any capability NOT reported here cannot "

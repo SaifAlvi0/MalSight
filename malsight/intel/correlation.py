@@ -150,6 +150,14 @@ def correlate(
         native_ratio=native_ratio,
         threat_score=result.threat_score,
     )
+    # ---- 4a. corroborated behaviour --------------------------------------
+    # The model scores how a file is *built*; it cannot see what the code
+    # *does*. When independent tools confirm the same malicious behaviour,
+    # that observation may not be vetoed by a structural score.
+    behaviour = corroborated_behaviour(evidence_items)
+    breakdown["corroborated"] = behaviour
+    verdict, confidence, rationale = _apply_corroboration(
+        behaviour, verdict, confidence, rationale, result, breakdown)
     # ---- 4b. reputation ------------------------------------------------
     # An exact-hash match with a signature-verified vendor file settles what
     # the file IS. Capability evidence still stands in the report - a trusted
@@ -368,6 +376,111 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
             "neutral; no malicious behaviour was established.")
 
     return verdict, round(confidence, 4), " ".join(reasons)
+
+
+# --------------------------------------------------------------------------
+# Corroborated behaviour
+# --------------------------------------------------------------------------
+# ATT&CK techniques that show intent once two independent tools confirm them.
+# Deliberately absent: generic ones every program can match - obfuscation
+# (T1027), dynamic loading (T1129), discovery (T1082, T1083, T1057) and
+# debugger checks (T1622), which protected commercial software also does.
+_INTENT_TECHNIQUES = frozenset({
+    "T1056", "T1055", "T1547", "T1543", "T1053", "T1486", "T1490", "T1485", "T1489",
+    "T1105", "T1497", "T1555", "T1003", "T1539", "T1552", "T1113", "T1115", "T1219",
+    "T1562", "T1620", "T1071", "T1571", "T1573",
+})
+# Of those, behaviour with direct harm - destroying or holding data, stealing
+# credentials or keystrokes, running inside other processes.
+_HIGH_IMPACT_TECHNIQUES = frozenset({
+    "T1486", "T1490", "T1485", "T1055", "T1056", "T1555", "T1003", "T1539",
+})
+# Findings that are observations in their own right, needing no second tool:
+# FLOSS recovering a URL or command that exists only in hidden form.
+_SELF_EVIDENT_KEYS = frozenset({"strings.concealed_indicator"})
+# Tools that read the same data count once: LIEF and pefile both parse the
+# PE headers and import table.
+_SOURCE_FAMILY = {"lief": "pe-structure", "pefile": "pe-structure"}
+_SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "informational": 0}
+
+
+def corroborated_behaviour(evidence_items: list) -> dict:
+    """Malicious-intent behaviour that independent tools agree on.
+
+    A technique counts when at least two independent tools report it with
+    weight, at medium severity or above, and at least one of them at high or
+    above. Sub-techniques are pooled under their parent (T1055.002 and T1055
+    are the same behaviour seen at different precision).
+    """
+    techniques: dict[str, dict] = {}
+    self_evident: list[str] = []
+    for item in evidence_items:
+        if _get(item, "direction") != "supporting" or \
+                float(_get(item, "weight", 0.0) or 0.0) <= 0.0:
+            continue
+        severity = _SEVERITY_RANK.get(_get(item, "severity", "informational"), 0)
+        key = str(_get(item, "key", "")).removeprefix("payload.")
+        if key in _SELF_EVIDENT_KEYS and severity >= 3:
+            self_evident.append(key)
+        technique = str(_get(item, "attack_technique") or "").split(".")[0]
+        if severity < 2 or technique not in _INTENT_TECHNIQUES:
+            continue
+        tool = str(_get(item, "source_tool", "") or "")
+        entry = techniques.setdefault(technique, {"sources": set(), "top": 0})
+        entry["sources"].add(_SOURCE_FAMILY.get(tool, tool))
+        entry["top"] = max(entry["top"], severity)
+
+    confirmed = {technique: sorted(entry["sources"])
+                 for technique, entry in sorted(techniques.items())
+                 if len(entry["sources"]) >= 2 and entry["top"] >= 3}
+    return {
+        "techniques": confirmed,
+        "high_impact": sorted(t for t in confirmed if t in _HIGH_IMPACT_TECHNIQUES),
+        "self_evident": sorted(set(self_evident)),
+    }
+
+
+def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
+                         rationale: str, result: CorrelationResult,
+                         breakdown: dict) -> tuple:
+    """Raise the verdict to what corroborated behaviour establishes.
+
+    * Any confirmed intent behaviour, or a concealed indicator, makes a file at
+      least suspicious - whatever the model says about its structure.
+    * Two or more confirmed behaviours including one with direct harm
+      (ransom-style encryption, injection, keylogging, credential theft) make
+      it malicious.
+
+    The threat score is raised to the floor of the new band, and the
+    breakdown records that it was, so the number and the verdict agree.
+    """
+    confirmed = behaviour["techniques"]
+    described = ", ".join("{0} ({1})".format(t, " + ".join(s)) for t, s in confirmed.items())
+
+    if verdict != Verdict.MALICIOUS and len(confirmed) >= 2 and behaviour["high_impact"]:
+        floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.75)
+        rationale += (" Independent tools agree on {0} malicious behaviours, including "
+                      "{1}: {2}. Confirmed behaviour of this kind is decisive on its "
+                      "own, so the verdict is malicious whatever the structural model "
+                      "estimated.").format(len(confirmed), ", ".join(behaviour["high_impact"]),
+                                           described)
+    elif verdict in (Verdict.BENIGN, Verdict.UNKNOWN) and \
+            (confirmed or behaviour["self_evident"]):
+        floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
+        rationale += (" Raised to suspicious: {0}. The structural model cannot see what "
+                      "the code does, so it does not overrule behaviour that tools "
+                      "observed.").format(
+            "independent tools agree on " + described if confirmed else
+            "FLOSS recovered a network address or command line that exists only in "
+            "hidden form")
+    else:
+        return verdict, confidence, rationale
+
+    if result.threat_score < floor:
+        breakdown["corroboration_floor"] = {"before": result.threat_score, "after": floor}
+        result.threat_score = floor
+        result.severity = severity_for(floor)
+    return verdict, round(confidence, 4), rationale
 
 
 # --------------------------------------------------------------------------

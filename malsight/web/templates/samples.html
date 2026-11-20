@@ -14,6 +14,17 @@
   <a href="/submit" class="btn btn-primary">Submit a sample</a>
 </div>
 
+{% if upload_accepted or upload_rejected %}
+<div class="notice {{ 'notice-amber' if upload_rejected else 'notice-blue' }}" style="margin-bottom:16px">
+  <strong>Archive uploaded.</strong>
+  {{ upload_accepted }} file{{ '' if upload_accepted == 1 else 's' }} accepted and queued for analysis.
+  {% if upload_rejected %}
+  {{ upload_rejected|length }} rejected because they are not analysable Windows programs
+  (empty, not a PE file, or otherwise unsupported): <span class="mono small">{{ upload_rejected|join(', ') }}</span>.
+  {% endif %}
+</div>
+{% endif %}
+
 <form method="get" class="toolbar" style="margin-bottom:16px">
   <input type="search" name="q" value="{{ q }}" placeholder="Id, filename or hash"
          class="input" style="flex:1;min-width:220px" aria-label="Search">

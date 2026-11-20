@@ -386,8 +386,7 @@ def _import_evidence(pe: PEStructure) -> list:
             confidence=0.9 if combination["complete"] else 0.6,
             weight=0.0 if provider else combination["weight"],
             direction=Direction.NEUTRAL if provider else Direction.SUPPORTING,
-            severity="informational" if provider else
-                     ("critical" if combination["weight"] >= 3.0 else "high"),
+            severity="informational" if provider else _chain_severity(combination["weight"]),
             attack_technique=None if provider else combination["technique"],
             context=combination,
         ))
@@ -447,6 +446,14 @@ def _export_evidence(pe: PEStructure) -> list:
     return items
 
 
+def _chain_severity(weight: float) -> str:
+    if weight >= 3.0:
+        return "critical"
+    if weight >= 2.0:
+        return "high"
+    return "medium" if weight >= 1.2 else "low"
+
+
 def _tls_evidence(pe: PEStructure) -> list:
     if not pe.has_tls:
         return []
@@ -456,16 +463,20 @@ def _tls_evidence(pe: PEStructure) -> list:
             description="A TLS directory exists but declares no callbacks.",
             confidence=0.8, weight=0.3, direction=Direction.NEUTRAL,
         )]
+    # Weak on its own: the MinGW, Rust and MSVC runtimes register TLS callbacks
+    # to initialise thread-local storage, so every MinGW build has them. Scored
+    # as a high anti-debugging finding, it pushed ordinary programs towards
+    # "suspicious". It stays in the record as context for the analyst.
     return [evidence(
         "anti_analysis", "pe.tls_callbacks", len(pe.tls_callbacks),
         description=(
             "{0} TLS callback(s) registered: {1}. TLS callbacks execute before the "
-            "entry point, so code placed here runs before a debugger set to break "
-            "on main ever stops - a standard anti-debugging placement."
+            "entry point, which malware uses to run before a debugger stops on "
+            "main; compiler runtimes also use them to set up thread-local storage."
         ).format(len(pe.tls_callbacks),
                  ", ".join("0x{0:X}".format(cb) for cb in pe.tls_callbacks[:6])),
-        confidence=0.9, weight=2.0, direction=Direction.SUPPORTING,
-        severity="high", attack_technique="T1622",
+        confidence=0.9, weight=0.5, direction=Direction.SUPPORTING,
+        severity="low", attack_technique=None,
         context={"callbacks": ["0x{0:X}".format(cb) for cb in pe.tls_callbacks]},
     )]
 

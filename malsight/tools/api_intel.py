@@ -430,9 +430,12 @@ API_COMBINATIONS: tuple[tuple[tuple, str, float, str, str], ...] = (
     (("OpenSCManagerA", "CreateServiceA", "StartServiceA"),
      "Service-based persistence", 3.0, "T1543.003",
      "Install and start a service for SYSTEM-level persistence."),
+    # Weak: the MinGW CRT imports exactly these three (pseudo-relocations and
+    # TLS), as do many MSVC programs, so the combination alone is no unpacker.
     (("GetProcAddress", "LoadLibraryA", "VirtualProtect"),
-     "Runtime API resolution with memory remapping", 2.2, "T1027",
-     "Resolve APIs dynamically and make memory executable - unpacking stub."),
+     "Runtime API resolution with memory remapping", 0.8, "T1027",
+     "Resolve APIs dynamically and change memory protection - also what an "
+     "unpacking stub does, though compiler runtimes import the same three."),
 )
 
 

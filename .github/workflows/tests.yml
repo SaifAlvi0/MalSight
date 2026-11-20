@@ -1,0 +1,39 @@
+# Runs MalSight's test suite on every push and pull request.
+#
+# These are the unit and integration tests (pytest): parsers, hashing, the
+# corroboration and verdict logic, ingest and archive safety, the security
+# controls, the web pages. The static acceptance test with the native tools
+# (tests/static_corpus/evaluate.py) needs the Docker image and runs there;
+# see docs/TESTING_STATIC.md.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MALSIGHT_DATA_DIR: ${{ github.workspace }}/.ci-data
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest
+
+      - name: Generate the inert test fixtures
+        run: python tests/make_fixtures.py
+
+      - name: Run the tests
+        run: python -m pytest -q

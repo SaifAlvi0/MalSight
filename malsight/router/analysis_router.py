@@ -82,7 +82,10 @@ class RoutingDecision:
 # --------------------------------------------------------------------------
 # Tool names here are the keys the Component 5 registry dispatches on.
 # Reputation first: a one-line lookup that can settle a known-good file.
-PE_BASELINE = ("reputation", "die", "lief", "pefile", "yara", "floss", "capa")
+# "unpack" comes last: it reuses the PE parse, and when it unpacks a payload
+# it adds the payload's strings to the harvest FLOSS has already built. On a
+# file without UPX markers it returns at once.
+PE_BASELINE = ("reputation", "die", "lief", "pefile", "yara", "floss", "capa", "unpack")
 PE_ESCALATION = ("ghidra", "similarity")
 
 PE_PIPELINE = Pipeline(

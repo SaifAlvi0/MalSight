@@ -124,6 +124,10 @@ class ToolContext:
     session: Any = None
     sample_pk: int = 0
     hashes: dict = field(default_factory=dict)
+    # True for bytes that exist only in memory - a payload unpacked from the
+    # vaulted sample. Native tools then get the same shredding temp file,
+    # written from these bytes instead of loaded from the vault.
+    in_memory: bool = False
 
     @property
     def size(self) -> int:
@@ -131,8 +135,12 @@ class ToolContext:
 
     @contextmanager
     def materialize(self, suffix: str = ".vir") -> Iterator[Path]:
-        with vault.materialize(self.sample_id, suffix=suffix) as path:
-            yield path
+        if self.in_memory:
+            with vault.materialize_bytes(self.data, self.sample_id, suffix=suffix) as path:
+                yield path
+        else:
+            with vault.materialize(self.sample_id, suffix=suffix) as path:
+                yield path
 
     def remember(self, key: str, factory: Callable[[], Any]) -> Any:
         """Memoised cache accessor shared across tools in one run."""
@@ -294,5 +302,6 @@ def _ensure_loaded() -> None:
         pefile_tool,
         reputation_tool,
         similarity_tool,
+        unpack_tool,
         yara_tool,
     )

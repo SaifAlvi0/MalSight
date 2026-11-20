@@ -437,9 +437,19 @@ class QuarantineVault:
         *only* code path in MalSight that puts live sample bytes on disk, and
         it exists solely because YARA/capa/Ghidra take a filename.
         """
-        data = self.load(sample_id)
+        with self.materialize_bytes(self.load(sample_id), sample_id, suffix=suffix) as path:
+            yield path
+
+    @contextmanager
+    def materialize_bytes(self, data: bytes, name: str, *,
+                          suffix: str = ".vir") -> Iterator[Path]:
+        """The same shredding temp file for bytes that are not in the vault
+        themselves - a payload unpacked from a vaulted sample in memory."""
+        if not name or _SAFE_NAME_RE.search(name):
+            raise SecurityViolation("Unsafe temp-file name: {0!r}".format(name))
         tmpdir = tempfile.mkdtemp(prefix="malsight_work_")
-        target = Path(tmpdir) / (sample_id + suffix)
+        target = Path(tmpdir) / (name + suffix)
+        sample_id = name
         try:
             with open(target, "wb") as handle:
                 handle.write(data)

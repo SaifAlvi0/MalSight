@@ -63,6 +63,7 @@ _ENV_PASSTHROUGH = (
 _CONTAINER_TOOL_PATHS = {
     "capa": "/opt/tools/bin/capa",
     "floss": "/opt/tools/bin/floss",
+    "upx": "/opt/tools/bin/upx",
 }
 # The Docker CLI reads its context (which engine to talk to) from these.
 _DOCKER_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH",
@@ -297,6 +298,7 @@ def run_tool(
     check: bool = False,
     capture_limit: int = MAX_CAPTURE_BYTES,
     secret_args: Sequence[int] = (),
+    output_args: Sequence[int] = (),
 ) -> ToolResult:
     """Execute an allowlisted native tool with sanitised arguments.
 
@@ -320,6 +322,10 @@ def run_tool(
         character-class check - passwords legitimately contain symbols - but
         not the NUL / empty checks, and are replaced by ``***`` in every log
         line and in the returned ``ToolResult.argv``.
+    output_args:
+        Indices of paths the tool writes (``upx -d -o OUT``). Checked like path
+        arguments. In a container, only the parent directory of each one is
+        mounted, and it is the only writable mount.
     """
     resolution = resolve(name, explicit_path)
     if not resolution.available or resolution.path is None:
@@ -328,7 +334,8 @@ def run_tool(
             detail=resolution.to_dict(),
         )
 
-    path_index = set(path_args)
+    output_index = set(output_args)
+    path_index = set(path_args) | output_index
     secret_index = set(secret_args)
     argv: list[str] = [resolution.path]
     for index, raw in enumerate(args):
@@ -345,7 +352,8 @@ def run_tool(
     env = _child_environment()
     container_name = None
     if resolution.source == "container":
-        argv, shown, container_name = _container_argv(name, argv[1:], path_index)
+        argv, shown, container_name = _container_argv(name, argv[1:], path_index - output_index,
+                                                      output_index)
         env = _docker_environment()
     started = time.perf_counter()
 
@@ -452,15 +460,16 @@ def _kill_process_tree(process: subprocess.Popen) -> None:
         pass
 
 
-def _container_argv(name: str, tool_args: list[str],
-                    path_index: set) -> tuple[list[str], list[str], str]:
+def _container_argv(name: str, tool_args: list[str], path_index: set,
+                    output_index: set = frozenset()) -> tuple[list[str], list[str], str]:
     """Build the ``docker run`` command for a containerised tool.
 
     Each path argument must be an existing input file; it is bind-mounted
-    read-only at /work/argN and the argument is rewritten to that path.
-    Nothing else of the host is visible, the container has no network, its
-    root filesystem is read-only, it holds no capabilities, and it is removed
-    when the tool exits.
+    read-only at /work/argN and the argument is rewritten to that path. An
+    output path's parent directory (which must exist and be empty, so nothing
+    else is exposed) is mounted writable at /out/argN. Nothing else of the
+    host is visible, the container has no network, its root filesystem is
+    read-only, it holds no capabilities, and it is removed when the tool exits.
     """
     usable, docker, why = container_runtime()
     if not usable or not docker:
@@ -472,7 +481,18 @@ def _container_argv(name: str, tool_args: list[str],
     mounts: list[str] = []
     mapped: list[str] = []
     for index, value in enumerate(tool_args):
-        if index in path_index:
+        if index in output_index:
+            target_dir = Path(value).parent
+            if not target_dir.is_dir() or any(target_dir.iterdir()) \
+                    or "," in str(target_dir.resolve()):
+                raise ToolInvocationError(
+                    "Containerised {0} needs an empty, dedicated output directory".format(name),
+                    detail={"tool": name})
+            mount_point = "/out/arg{0}".format(index)
+            mounts += ["--mount", "type=bind,source={0},target={1}".format(
+                target_dir.resolve(), mount_point)]
+            mapped.append("{0}/{1}".format(mount_point, Path(value).name))
+        elif index in path_index:
             source = Path(value)
             if not source.is_file():
                 raise ToolInvocationError(
@@ -530,6 +550,7 @@ def tool_inventory() -> list[dict]:
         ("floss", settings.FLOSS_PATH),
         ("capa", settings.CAPA_PATH),
         ("analyzeHeadless", settings.GHIDRA_HEADLESS_PATH),
+        ("upx", settings.UPX_PATH),
         ("tlsh", ""),
         ("ssdeep", ""),
     )

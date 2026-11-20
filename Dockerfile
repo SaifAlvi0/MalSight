@@ -35,7 +35,7 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels py-tlsh==5.0.0
 # ---------------------------------------------------------------------------
 FROM ${PY_IMAGE} AS tools
 RUN apt-get update \
- && apt-get install -y --no-install-recommends unzip \
+ && apt-get install -y --no-install-recommends unzip xz-utils \
  && rm -rf /var/lib/apt/lists/*
 COPY .toolcache/ /toolcache/
 COPY tools.sha256 /toolcache/tools.sha256
@@ -46,6 +46,8 @@ RUN cd /toolcache && sha256sum -c --ignore-missing tools.sha256 \
  && unzip -q capa-v9.4.0-linux.zip -d /opt/tools/bin \
  && unzip -q floss-v3.1.1-linux.zip -d /opt/tools/bin \
  && chmod 0755 /opt/tools/bin/capa /opt/tools/bin/floss \
+ && tar -xJf upx-5.0.2-amd64_linux.tar.xz -C /tmp \
+ && install -m 0755 /tmp/upx-5.0.2-amd64_linux/upx /opt/tools/bin/upx \
  && if [ -f ghidra_12.1.4_PUBLIC_20260921.zip ]; then \
       unzip -q ghidra_12.1.4_PUBLIC_20260921.zip -d /opt/ghidra-unpack \
       && rm -rf /opt/ghidra && mv /opt/ghidra-unpack/ghidra_12.1.4_PUBLIC /opt/ghidra \
@@ -107,7 +109,7 @@ USER malsight
 
 # Smoke-test every native tool at build time, so a broken install fails the
 # build instead of silently degrading analyses to the fallback parsers.
-RUN capa --version && floss --version && diec --version \
+RUN capa --version && floss --version && diec --version && upx --version | head -1 \
  && python -c "import tlsh, ppdeep; print('tlsh', tlsh.hash(bytes(range(256))*4)[:12], 'ppdeep ok')" \
  && java -version \
  && if [ -x /opt/ghidra/support/analyzeHeadless ]; then echo "ghidra present"; \

@@ -64,6 +64,8 @@ _BENIGN_DOMAIN_SUFFIXES = (
     "schemas.android.com", "apache.org", "googleapis.com", "gstatic.com",
     "intel.com", "amd.com", "nvidia.com", "adobe.com", "oracle.com",
     "java.com", "sun.com", "icann.org", "iana.org", "example.com",
+    # Go toolchain metadata compiled into every Go binary.
+    "go.dev", "golang.org",
 )
 
 _BENIGN_DOMAIN_EXACT = {"localhost", "localhost.localdomain"}
@@ -189,6 +191,33 @@ def _plausible_domain(candidate: str) -> bool:
     return True
 
 
+def _bare_domain_ok(candidate: str) -> bool:
+    """A domain standing alone in a string - not inside a URL - needs a
+    registrable name of three or more characters. Compressed and encrypted
+    sections are random bytes, and runs like "g.lb", "6.by" and "d.ke" match
+    the domain pattern with a real TLD by chance: a UPX-packed sample yielded
+    three such "indicators". A genuine short domain is still extracted when
+    it appears in a URL."""
+    labels = candidate.lower().rstrip(".").split(".")
+    if len(labels) < 2 or len(labels[-2]) < 3:
+        return False
+    # Qualified names from code - Go "runtime.link", "json.name", "quic.stream",
+    # JavaScript "window.top" - end in words that are now gTLDs.
+    return labels[0] not in _CODE_IDENTIFIERS
+
+
+# First labels that mark a dotted string as a code identifier, not a host:
+# Go standard-library and common module packages, and script globals.
+_CODE_IDENTIFIERS = frozenset("""
+runtime atomic sync reflect syscall unicode utf8 utf16 strconv bytes strings errors
+context crypto tls x509 math sort time fmt bufio base64 hex binary filepath regexp
+http http2 http3 quic url mime json xml yaml log flag path template elliptic ecdsa
+ed25519 rsa sha1 sha256 sha512 md5 aes cipher rand big heap list zlib gzip flate
+embed unsafe internal cpu abi poll godebug slices maps iter netip textproto
+window document console module exports self this navigator
+""".split())
+
+
 def _trim_der_tail(url: str) -> str:
     """Drop the stray bytes a certificate leaves on the end of a URL.
 
@@ -279,6 +308,8 @@ def extract_from_strings(values, *, source_tool: str = "floss",
     for match in _URL_RE.findall(blob):
         match = _trim_der_tail(match)
         host = re.sub(r"^\w+://", "", match).split("/")[0].split(":")[0].lower()
+        if "." not in host:        # "https://checkingMemory": a format string, not a host
+            continue
         benign = _is_benign_domain(host)
         add("url", match[:2048], "URL recovered from strings", 0.85, benign)
         if _plausible_domain(host):
@@ -295,7 +326,7 @@ def extract_from_strings(values, *, source_tool: str = "floss",
                 0.75 if not benign else 0.4, benign)
 
     for match in _DOMAIN_RE.findall(blob):
-        if _plausible_domain(match):
+        if _plausible_domain(match) and _bare_domain_ok(match):
             add("domain", match, "Domain recovered from strings", 0.6,
                 _is_benign_domain(match))
 

@@ -33,6 +33,13 @@ TOOLS = {
         # GitHub publishes no digest for this release; pinned at first fetch.
         "40c05a869f34f7e2417b17ca290cc54bd3671ee1f0a2d9bd5103284c01a54666",
     ),
+    # Static unpacking (`upx -d` decompresses; nothing is executed). GitHub
+    # publishes this digest with the release.
+    "upx": (
+        "upx-5.0.2-amd64_linux.tar.xz",
+        "https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz",
+        "ddc2654063fe4dc80d95b420788494e4db078ebb01a650692d623b5a9906e61e",
+    ),
     "die": (
         "die_3.21_Debian_13_amd64.deb",
         "https://github.com/horsicq/DIE-engine/releases/download/3.21/die_3.21_Debian_13_amd64.deb",

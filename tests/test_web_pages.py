@@ -133,6 +133,39 @@ def test_search_accepts_a_defanged_indicator(client):
     assert "evil.example.org" not in html                  # rendered defanged only
 
 
+def test_archive_upload_keeps_good_members_when_one_is_rejected(client, monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    import pyzipper
+
+    from malsight.core.exceptions import MalformedSampleError
+    from malsight.web import app as web_app
+
+    def fake_ingest(session, *, filename, data, **_):
+        if not data:
+            raise MalformedSampleError("Empty upload")
+        sample = SimpleNamespace(sample_id="MS-2026-CCCCC")
+        return SimpleNamespace(sample=sample, is_duplicate=False,
+                               to_dict=lambda: {"sample_id": sample.sample_id})
+
+    monkeypatch.setattr(web_app, "ingest_sample", fake_ingest)
+    buffer = io.BytesIO()
+    with pyzipper.AESZipFile(buffer, "w", encryption=pyzipper.WZ_AES) as zf:
+        zf.setpassword(b"infected")
+        zf.writestr("good.exe", b"MZ" + b"\x00" * 200)
+        zf.writestr("empty.exe", b"")
+
+    response = client.post("/upload", data={"analyze": "0", "archive_password": "infected"},
+                           files={"file": ("set.zip", buffer.getvalue(), "application/zip")},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert "accepted=1" in response.headers["location"]
+    assert "rejected=empty.exe" in response.headers["location"]
+    page = client.get(response.headers["location"]).text
+    assert "1 file accepted" in page and "empty.exe" in page
+
+
 def test_refang():
     assert _refang("hxxps://evil[.]com/a") == "https://evil.com/a"
     assert _refang("user[@]mail(.)ru") == "user@mail.ru"
