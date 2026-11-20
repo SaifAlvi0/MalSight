@@ -371,10 +371,14 @@ TOOL_CHECKS = [
 ]
 
 
-def run_tool_checks(outcomes: list, members: dict) -> list:
+def run_tool_checks(outcomes: list, members: dict, *, partial: bool = False) -> list:
     submitted = {o.file: (o.sample_id, members[o.file]) for o in outcomes if o.sample_id}
     results = []
     for tool, name, what, predicate in TOOL_CHECKS:
+        if partial and name not in members:
+            continue                       # --only: not part of this run
+        if partial and tool == "similarity" and "t_net.exe" not in members:
+            continue
         outcome = Outcome(file="{0}: {1}".format(tool, name), what=what)
         started = time.perf_counter()
         if name not in submitted:
@@ -468,7 +472,7 @@ def main(argv=None) -> int:
 
     outcomes = run_corpus(members)
     print("\n  Per-tool verification", flush=True)
-    outcomes += run_tool_checks(outcomes, dict(members))
+    outcomes += run_tool_checks(outcomes, dict(members), partial=bool(args.only))
     environment = "Docker" if Path("/.dockerenv").exists() else platform.platform()
     report = write_report(outcomes, environment)
     checks = [c for o in outcomes for c in o.checks]

@@ -59,3 +59,6 @@ rules/reputation/*.tsv
 # Local scratch and caches kept on the project drive
 .pytest_tmp/
 .pipcache/
+
+# Third-party YARA rule sets (installed by tools_fetch.py; their own licences)
+rules/yara/yara-forge-*.yar

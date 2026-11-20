@@ -298,7 +298,8 @@ def cmd_reputation_build(args) -> int:
     signers = tuple(args.signer) if args.signer else DEFAULT_SIGNERS
     print("Verifying signatures under {0} (this takes a few minutes) ...".format(args.dir))
     outcome = build_known_good(args.dir, output, recurse=args.recurse, signers=signers)
-    print("  known-good entries written : {0}".format(outcome["written"]))
+    print("  known-good entries         : {0} ({1} new since the last build)".format(
+        outcome["written"], outcome["added"]))
     print("  valid but other signer     : {0} (not included)".format(outcome["rejected_signer"]))
     print("  list                       : {0}".format(outcome["output"]))
     return 0

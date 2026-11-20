@@ -121,15 +121,23 @@ class YaraTool(StaticTool):
         sources = {"malsight_builtin": str(builtin)}
         compile_errors = []
         for path in user_rules:
-            sources["user_{0}".format(path.stem)] = str(path)
+            sources["{0}_{1}".format(_namespace_kind(path), path.stem)] = str(path)
 
-        try:
-            compiled = yara_lib.compile(filepaths=sources)
-        except Exception as exc:  # noqa: BLE001 - a bad analyst rule must not kill the run
-            compile_errors.append(str(exc))
-            log.warning("YARA compilation failed with user rules; retrying built-ins only",
-                        extra={"error": str(exc)})
-            compiled = yara_lib.compile(filepaths={"malsight_builtin": str(builtin)})
+        # Thousands of community rules take a second or more to compile, so the
+        # compiled set is reused until a rule file changes.
+        signature = tuple(sorted((name, _mtime(path)) for name, path in sources.items()))
+        if self._compiled is not None and self._compiled_mtime == signature:
+            compiled = self._compiled
+        else:
+            try:
+                compiled = yara_lib.compile(filepaths=sources)
+            except Exception as exc:  # noqa: BLE001 - a bad analyst rule must not kill the run
+                compile_errors.append(str(exc))
+                log.warning("YARA compilation failed with user rules; retrying built-ins only",
+                            extra={"error": str(exc)})
+                compiled = yara_lib.compile(filepaths={"malsight_builtin": str(builtin)})
+            else:
+                self._compiled, self._compiled_mtime = compiled, signature
 
         matches = compiled.match(data=ctx.data, timeout=60)
 
@@ -421,6 +429,52 @@ def _self_export_only(hits: list, own_exports: set) -> bool:
     return found_any
 
 
+def _namespace_kind(path: Path) -> str:
+    """'community' for curated public rule sets (YARA-Forge), else 'user'."""
+    return "community" if path.stem.lower().startswith("yara-forge") else "user"
+
+
+def _mtime(path: str) -> float:
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _community_weight(meta: dict) -> tuple:
+    """(weight, severity) for a YARA-Forge rule from its author-assigned score.
+
+    Most rules carry 75; 80+ are rules their authors consider specific. These
+    rules map no ATT&CK technique, so they add weight but never satisfy the
+    corroboration rule on their own.
+    """
+    try:
+        score = int(meta.get("score", 75))
+    except (TypeError, ValueError):
+        score = 75
+    if score >= 90:
+        return 3.0, "high"
+    if score >= 80:
+        return 2.4, "high"
+    if score >= 75:
+        return 1.8, "medium"
+    return 1.0, "low"
+
+
+_MALPEDIA_NAME_RE = re.compile(r"^MALPEDIA_Win_([A-Za-z0-9]+)_Auto$", re.IGNORECASE)
+_DETECTS_FAMILY_RE = re.compile(r"\bDetects win\.([a-z0-9_]+)", re.IGNORECASE)
+
+
+def _community_family(rule_name: str, meta: dict) -> str | None:
+    """Family named by a community rule: Malpedia rules are family-specific."""
+    match = _MALPEDIA_NAME_RE.match(rule_name) or \
+        _DETECTS_FAMILY_RE.search(str(meta.get("description", "")))
+    if not match:
+        return None
+    name = match.group(1).replace("_", " ").strip()
+    return name[:1].upper() + name[1:] if name else None
+
+
 def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
                     tool_name: str, implementation: str,
                     namespace: str = "", own_exports: set | None = None,
@@ -433,12 +487,19 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
     description = str(meta.get("description", "")) or "YARA rule {0} matched.".format(rule_name)
     technique = meta.get("attack_technique") or (rule.technique if rule else None)
     family = meta.get("family") or (rule.family if rule else None)
+    community = namespace.startswith("community_")
+    if community:
+        weight, severity = _community_weight(meta)
+        family = family or _community_family(rule_name, meta)
 
     detail = "{0} Matched {1} string pattern(s).".format(description, len(hits))
     if family:
         detail += " Associated family: {0}.".format(family)
     if namespace.startswith("user_"):
         detail += " (analyst-authored rule)"
+    if community:
+        detail += " (YARA-Forge community rule by {0}, score {1})".format(
+            meta.get("author", "unknown"), meta.get("score", "?"))
 
     direction = Direction.SUPPORTING
     export_artefact = _self_export_only(hits, own_exports or set())
@@ -461,7 +522,7 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
     # function is resolved at runtime, out of the import table's sight, which
     # is a deliberate evasion step, so the rule keeps its full weight.
     corroborating = False
-    if not export_artefact and imported is not None and not namespace.startswith("user_"):
+    if not export_artefact and imported is not None and namespace == "malsight_builtin":
         in_imports, not_imported, other = _api_hits_split(hits, imported)
         if in_imports and not not_imported and not other:
             corroborating = True

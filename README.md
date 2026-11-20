@@ -93,7 +93,37 @@ bytes. The fallbacks are not stubs — they parse real structure:
 | FLOSS | `floss --json` | Stack-string reconstruction, inverted single-byte XOR search |
 | capa | `capa -j` | Capability rules over imports, strings and structure, mapped to ATT&CK + MBC |
 | Ghidra | `analyzeHeadless` | Opcode-level control-flow scan: functions, call graph, indirect-call ratio |
-| TLSH/ssdeep | `py-tlsh`, libfuzzy or `ppdeep` | Pure-Python spamsum (format-compatible) + locality-sensitive digest |
+| UPX unpacker | `upx -d` | Reports the packing and that the payload could not be examined |
+| TLSH/ssdeep | `py-tlsh`, libfuzzy or `ppdeep` | Pure-Python TLSH identical to py-tlsh + format-compatible spamsum |
+
+**Packed samples are unpacked statically.** When a file carries UPX markers,
+the `unpack` tool decompresses it with UPX 5.0.2 (decompression only - nothing
+runs; on Windows it runs inside the sealed tool container) and runs DIE, LIEF,
+pefile, YARA, FLOSS and capa on the payload in parallel. Those findings join
+the same run, labelled *[Unpacked payload]* and keyed `payload.*`, so one
+verdict covers both layers. A real UPX-packed Go stealer went from
+*suspicious, 47.6* (stub only) to *malicious, 81.8, Information stealer, 16
+ATT&CK techniques* this way. A file with UPX markers that UPX refuses to
+unpack has usually had its headers altered to stop exactly this, and that is
+recorded as a finding.
+
+**YARA runs MalSight's own rules plus 5,134 community rules.** The
+[YARA-Forge](https://github.com/YARAHQ/yara-forge) *core* package (Malpedia,
+Signature Base, ESET, Mandiant and others, curated for few false positives) is
+installed by `tools_fetch.py` into `rules/yara/`. A community match is weighted
+by its rule's own score (75 -> medium, 80+ -> high), names the malware family
+when the rule is family-specific (Malpedia rules), and maps no ATT&CK
+technique, so it can add weight but never satisfy the corroboration rule on its
+own. Scanned against the 58-file clean set below it matched nothing.
+
+**Two independent tools beat a structural model.** The EMBER model judges how
+a file is *built*; it cannot see what the code *does*. When two independent
+tools confirm the same malicious-intent behaviour (keylogging, injection,
+persistence, ransom-style encryption, credential theft, VM evasion and similar
+ATT&CK techniques - not generic ones such as obfuscation or dynamic loading),
+the model may not veto the verdict below *suspicious*; two such behaviours
+including one with direct harm make it *malicious*. LIEF and pefile read the
+same headers, so they count as one source.
 
 Every finding carries its `implementation` into the database, the UI and the
 report. You are never left guessing whether a claim came from Ghidra or from a
@@ -102,14 +132,17 @@ byte-pattern estimate. `python main.py status` shows the whole picture.
 ### Installing the native tools
 
 The **Docker image installs all of them**: capa 9.4.0, FLOSS 3.1.1, Detect It
-Easy 3.21, Ghidra 12.1.4 (with OpenJDK 21), py-tlsh and ppdeep. Each archive is
-an official release pinned by version and SHA-256 (`tools.sha256`), fetched on
-the host by a resumable downloader and re-verified inside the build:
+Easy 3.21, Ghidra 12.1.4 (with OpenJDK 21), UPX 5.0.2, py-tlsh and ppdeep. Each
+archive is an official release pinned by version and SHA-256 (`tools.sha256`),
+fetched on the host by a resumable downloader and re-verified inside the build:
 
 ```bash
-python tools_fetch.py              # Linux builds for the image -> .toolcache/
+python tools_fetch.py              # Linux builds -> .toolcache/, YARA-Forge rules -> rules/yara/
 docker compose build               # fails if any checksum does not match
 ```
+
+After a code change, `docker build -f Dockerfile.update -t malsight:1.0 .`
+updates the image without downloading anything again.
 
 The build smoke-tests every tool, so a broken install fails the build instead
 of quietly degrading analyses to the fallbacks. Without the Ghidra archive the
@@ -126,7 +159,7 @@ python tools_fetch.py --install-windows   # DIE, Ghidra + Microsoft JDK 21 -> .t
 |---|---|
 | DIE | Windows build, directly |
 | Ghidra | Windows install, with Microsoft's signed JDK 21 kept in `.tools/win/jdk` (no system Java) |
-| capa, FLOSS | From the MalSight image (`MALSIGHT_TOOL_CONTAINER_IMAGE`), in a throwaway container: no network, read-only root, no capabilities, the sample mounted read-only |
+| capa, FLOSS, UPX | From the MalSight image (`MALSIGHT_TOOL_CONTAINER_IMAGE`), in a throwaway container: no network, read-only root, no capabilities, the sample mounted read-only (UPX also gets one empty, private output directory) |
 | TLSH | `malsight/core/tlsh_ref.py`, a port of the reference code whose digests match py-tlsh byte for byte |
 | YARA, LIEF, pefile, ssdeep (ppdeep) | Python libraries |
 
@@ -233,9 +266,11 @@ obfuscated sample - where static analysis sees an unpacking stub and little
 else - MalSight has no second opinion to offer, and every report says which
 backend produced its timeline.
 
-**Packing means negative findings prove nothing.** When a sample is packed,
-static analysis describes the unpacking stub. Capabilities that were *not*
-found cannot be ruled out, and the report says so every time.
+**Packing means negative findings prove nothing - unless it was unpacked.**
+UPX is unpacked statically (above). Any other packer or crypter still leaves
+static analysis looking at the stub: capabilities that were *not* found cannot
+be ruled out, and the report says so every time. When UPX unpacking succeeded,
+the report says which findings describe the payload instead.
 
 **Live detonation runs only in a VM that proves it is isolated.** The `vmware`
 backend drives VMware Workstation with `vmrun` and records the guest's Sysmon
@@ -403,12 +438,13 @@ Copy `.env.example` to `.env`. Everything is optional; defaults run standalone.
 | `MALSIGHT_DEFANG_AES_KEY` | auto | **Back this up** — losing it makes the vault unreadable |
 | `MALSIGHT_ALLOW_EXTERNAL_TOOLS` | `1` | `0` = pure-fallback, no subprocesses at all |
 | `MALSIGHT_DYNAMIC_BACKEND` | `projection` | never executes; `vmware` detonates in an isolated VM (see docs/VM_SETUP.md) |
-| `MALSIGHT_ML_TRAINED_SCHEMA` | `v1` | `v1-ember` to use a corpus-trained model |
+| `MALSIGHT_ML_TRAINED_SCHEMA` | `auto` | prefers the EMBER-trained model when present; `v1` forces the bootstrap model |
 | `MALSIGHT_AGENT_SUFFICIENCY` | `0.72` | When the agent stops collecting |
 | `MALSIGHT_AI_BACKEND` | `local` | `anthropic` for Claude-written narrative |
 | `MALSIGHT_AI_MODEL` | `claude-opus-5-5` | with `MALSIGHT_AI_EFFORT` (`high`) and `ANTHROPIC_API_KEY` |
 | `MALSIGHT_REPUTATION_ENABLED` | `1` | `0` to evaluate the analysis without allowlists |
 | `MALSIGHT_CAPA_TIMEOUT` / `MALSIGHT_FLOSS_TIMEOUT` | `900` / `600` | seconds; large DLLs take minutes |
+| `MALSIGHT_HTTP_PORT` | `8000` | host port for `docker compose` (e.g. `8010` when 8000 is taken) |
 
 ### Reputation (known-good allowlists)
 
@@ -427,6 +463,12 @@ Microsoft-signed entries in about 100 seconds. A match makes the verdict benign
 exact, so a patched or re-packed copy of a trusted file gets no benefit. You
 can add NSRL-derived or vendor hash lists in the same TSV format.
 
+**Re-run it after Windows updates.** Matching by hash means every update makes
+part of the list stale: between 26 October and 20 November, 2,334 System32
+files changed (including `notepad.exe`), and the updated notepad was no longer
+recognised. Rebuilds merge with the existing list, so earlier verified
+versions stay listed (6,518 entries now).
+
 ### AI narrative (Claude)
 
 `MALSIGHT_AI_BACKEND=anthropic` with `ANTHROPIC_API_KEY` set makes Claude write
@@ -438,7 +480,8 @@ fallback. Any failure falls back to the deterministic local narrative, and the
 deterministic caveats are always kept alongside Claude's text.
 
 Custom YARA rules: drop `.yar` files into `rules/yara/`. They are compiled
-alongside the built-ins when `yara-python` is installed. (The fallback matcher
+alongside the built-ins and the YARA-Forge rules when `yara-python` is
+installed, and the compiled set is cached until a file changes. (The fallback matcher
 understands MalSight's own declarations, not arbitrary YARA syntax, and says so
 rather than skipping them silently.)
 
@@ -487,7 +530,7 @@ malsight/
   ingest/            magic-byte identification, validation, sealing
   router/            pipeline selection
   agent/             orchestrator loop + thread-pool runner
-  tools/             the nine static tools (incl. reputation), PE parser, API intel, YARA rules
+  tools/             the ten static tools (incl. reputation, UPX unpacker), PE parser, API intel, YARA rules
   features/          v1 schema + vectoriser
   ml/                synthetic corpus, classifier, explainer
   assessment/        sufficiency and gap analysis
@@ -496,7 +539,8 @@ malsight/
   ai/                narrative synthesis
   reporting/         payload builder + JSON/HTML/PDF renderers
   web/               FastAPI app + Jinja templates
-tests/               179 tests, fixture generators, clean-corpus sweep
+tests/               unit tests, fixture generators, clean-corpus sweep,
+  static_corpus/     inert C test programs + the static acceptance test (docs/TESTING_STATIC.md)
 ```
 
 ---
@@ -505,8 +549,9 @@ tests/               179 tests, fixture generators, clean-corpus sweep
 
 Python 3.11+. Everything in `requirements.txt` is pure-Python or ships
 prebuilt wheels. `py-tlsh` needs a C++ compiler, so it is installed only in the
-Docker image; locally TLSH uses the fallback digest. capa, FLOSS, Detect It Easy
-and Ghidra are native programs - see *Installing the native tools* above.
+Docker image; elsewhere MalSight's own TLSH port produces identical digests.
+capa, FLOSS, Detect It Easy, UPX and Ghidra are native programs - see
+*Installing the native tools* above.
 
 ---
 

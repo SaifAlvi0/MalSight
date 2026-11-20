@@ -56,7 +56,7 @@ services:
     ports:
       # Bound to localhost by default. MalSight ships without authentication,
       # so do not expose it on 0.0.0.0 without an authenticating proxy in front.
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${MALSIGHT_HTTP_PORT:-8000}:8000"
     volumes:
       # Sample material and reports live on a named volume, outside the
       # application directory and outside any web-served path (SC-3).
@@ -84,7 +84,7 @@ services:
       MALSIGHT_DATABASE_URL: ""        # empty selects the SQLite default
       MALSIGHT_DYNAMIC_BACKEND: projection
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${MALSIGHT_HTTP_PORT:-8000}:8000"
     volumes:
       - malsight-data:/data
       - ./rules:/app/rules:ro

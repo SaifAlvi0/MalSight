@@ -33,6 +33,15 @@ TOOLS = {
         # GitHub publishes no digest for this release; pinned at first fetch.
         "40c05a869f34f7e2417b17ca290cc54bd3671ee1f0a2d9bd5103284c01a54666",
     ),
+    # Community YARA rules: YARA-Forge's "core" package (5,134 curated rules
+    # from Malpedia, Signature Base, ESET, Mandiant and others, tuned for few
+    # false positives). Installed to rules/yara/ by install_yara_rules().
+    # GitHub publishes this digest with the release.
+    "yara-forge": (
+        "yara-forge-rules-core-20261101.zip",
+        "https://github.com/YARAHQ/yara-forge/releases/download/20261101/yara-forge-rules-core.zip",
+        "c6d6915f8253bb8e9a8e282e67ae9a45d42587c1349f8bd7f7167bee651c783b",
+    ),
     # Static unpacking (`upx -d` decompresses; nothing is executed). GitHub
     # publishes this digest with the release.
     "upx": (
@@ -178,6 +187,27 @@ WIN_DIR = Path(__file__).resolve().parent / ".tools" / "win"
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
+RULES_DIR = Path(__file__).resolve().parent / "rules" / "yara"
+
+
+def install_yara_rules() -> Path:
+    """Unpack the pinned YARA-Forge core rules into rules/yara/.
+
+    MalSight loads every .yar there; files named yara-forge* are treated as
+    community rules (weighted by their score, family taken from the rule).
+    rules/ is mounted into the container, so Docker sees them without a rebuild.
+    """
+    import zipfile
+
+    archive = fetch("yara-forge")
+    target = RULES_DIR / "yara-forge-core.yar"
+    RULES_DIR.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as zf:
+        target.write_bytes(zf.read("packages/core/yara-rules-core.yar"))
+    print("[rules] {0} ({1:,} bytes)".format(target, target.stat().st_size))
+    return target
+
+
 CONTAINER_IMAGE = "malsight:1.0"
 _ENV_KEYS = ("MALSIGHT_CAPA_PATH", "MALSIGHT_FLOSS_PATH", "MALSIGHT_DIE_PATH",
              "MALSIGHT_GHIDRA_HEADLESS", "MALSIGHT_JAVA_HOME", "MALSIGHT_TOOL_CONTAINER_IMAGE")
@@ -258,7 +288,12 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--install-windows"]:
         install_windows()
         raise SystemExit(0)
+    if sys.argv[1:] == ["--install-rules"]:
+        install_yara_rules()
+        raise SystemExit(0)
     wanted = sys.argv[1:] or [name for name in TOOLS if not name.endswith("-win")]
     with cf.ThreadPoolExecutor(max_workers=len(wanted)) as pool:
         for future in [pool.submit(fetch, name) for name in wanted]:
             future.result()
+    if not sys.argv[1:]:
+        install_yara_rules()

@@ -357,14 +357,33 @@ def build_known_good(directory: str, output: Path, *, recurse: bool = False,
         source = "authenticode-{0}".format((record.get("type") or "unknown").lower())
         rows.append((digest, signer, source, path.name))
 
+    # Merge with the existing list rather than replace it. Windows Update
+    # swaps system files every month; a rebuild that dropped the previous
+    # versions would turn yesterday's genuine notepad.exe into an unknown
+    # file. Every row was signature-verified when it was added.
+    previous = _existing_rows(output)
+    merged = set(rows) | previous
     output.parent.mkdir(parents=True, exist_ok=True)
     with open(output, "w", encoding="utf-8", newline="") as handle:
         handle.write("# MalSight known-good list. Exact SHA-256 matches only.\n")
-        handle.write("# Built from {0} with Get-AuthenticodeSignature; signers: {1}\n".format(
-            directory, ", ".join(signers)))
+        handle.write("# Built from {0} with Get-AuthenticodeSignature; signers: {1}. "
+                     "Rebuilds merge, so earlier verified versions stay listed.\n".format(
+                         directory, ", ".join(signers)))
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(_HEADER)
-        for row in sorted(set(rows)):
+        for row in sorted(merged):
             writer.writerow(row)
-    return {"written": len(set(rows)), "rejected_signer": rejected_signer,
-            "output": str(output), "stderr": completed.stderr.decode("utf-8", "replace")[-500:]}
+    return {"written": len(merged), "added": len(merged - previous),
+            "rejected_signer": rejected_signer, "output": str(output),
+            "stderr": completed.stderr.decode("utf-8", "replace")[-500:]}
+
+
+def _existing_rows(output: Path) -> set:
+    """Rows already in a known-good list, for merging."""
+    if not output.is_file():
+        return set()
+    with open(output, encoding="utf-8", newline="") as handle:
+        lines = [line for line in handle if line.strip() and not line.startswith("#")]
+    reader = csv.reader(lines, delimiter="\t")
+    header = next(reader, None)
+    return {tuple(row) for row in reader if header and len(row) == len(header)}
