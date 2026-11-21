@@ -22,6 +22,11 @@ assert hashlib.sha256(data).hexdigest() == 'ddc2654063fe4dc80d95b420788494e4db07
 member = tarfile.open('/tmp/upx.tar.xz').getmember('upx-5.0.2-amd64_linux/upx'); \
 member.name = 'upx'; tarfile.open('/tmp/upx.tar.xz').extract(member, '/opt/tools/bin')" \
  && chmod 0755 /opt/tools/bin/upx && rm /tmp/upx.tar.xz && /opt/tools/bin/upx --version | head -1
+# Document analysis (Office/PDF) was added after the last full build too:
+# a few small pure-Python packages, pinned as in requirements.txt.
+RUN pip install --no-cache-dir oletools==0.60.2 msoffcrypto-tool==6.1.0 olefile==0.47 \
+        pcodedmp==1.2.6 pypdf==6.21.4 \
+ && python -c "import oletools.olevba, oletools.rtfobj, msoffcrypto, pypdf; print('document tools ok')"
 USER malsight
 
 COPY --chown=malsight:malsight malsight/ /app/malsight/

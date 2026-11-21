@@ -52,6 +52,17 @@ VARIANT_CATEGORIES: dict[str, tuple] = {
     "pe-dll": (("export", "Export table analysis"),),
     "pe-driver": (("export", "Driver dispatch entry points"),),
 }
+# A document has no headers, imports or code to disassemble. What a complete
+# document investigation reaches is its structure and active content.
+DOCUMENT_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("document", "Document structure and active content"),
+)
+
+
+def expected_categories(variant: str) -> list:
+    if variant.startswith(("office", "pdf")):
+        return list(DOCUMENT_CATEGORIES)
+    return list(EXPECTED_CATEGORIES) + list(VARIANT_CATEGORIES.get(variant, ()))
 
 
 @dataclass
@@ -179,7 +190,7 @@ def assess(
     )
 
     # ---- coverage -----------------------------------------------------
-    expected = list(EXPECTED_CATEGORIES) + list(VARIANT_CATEGORIES.get(variant, ()))
+    expected = expected_categories(variant)
     covered = [key for key, _label in expected if categories_seen.get(key)]
     result.coverage = {
         "expected": [{"key": key, "label": label, "present": bool(categories_seen.get(key))}
@@ -203,7 +214,8 @@ def assess(
 
     # ---- missing evidence ---------------------------------------------
     result.missing = _identify_missing(
-        evidence_items, categories_seen, expected, tools_run, dynamic_done, result
+        evidence_items, categories_seen, expected, tools_run, dynamic_done, result,
+        document=variant.startswith(("office", "pdf")),
     )
 
     # ---- decision ------------------------------------------------------
@@ -268,7 +280,7 @@ def assess(
 
 # --------------------------------------------------------------------------
 def _identify_missing(evidence_items, categories_seen, expected, tools_run,
-                      dynamic_done, result) -> list:
+                      dynamic_done, result, document: bool = False) -> list:
     """Name what a competent analyst would still want."""
     missing: list[MissingItem] = []
     values_blob = " ".join(str(_get(item, "value", "")) for item in evidence_items).lower()
@@ -282,13 +294,14 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
             key="category_{0}".format(key),
             description="No {0} evidence".format(label.lower()),
             why_it_matters=(
-                "This category is part of a complete PE assessment; its absence "
+                "This category is part of a complete {0} assessment; its absence "
                 "means the picture has a known hole rather than a clean result."
+                .format("document" if document else "PE")
             ),
             suggested_action=("Run the {0} tool".format(tool) if tool
                               else "Collect {0}".format(label.lower())),
             tool=tool,
-            blocking=key in ("import", "pe_section", "capability"),
+            blocking=key in ("import", "pe_section", "capability", "document"),
         ))
 
     # 2. Packed sample with no view past the packer.
@@ -361,12 +374,18 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
         ))
 
     # 6. Escalation tools not yet attempted.
-    for tool_name, label, reason in (
+    escalations = [
         ("ghidra", "code structure analysis",
          "Function and call-graph metrics distinguish real program logic from a stub."),
         ("similarity", "corpus clustering",
          "A fuzzy-hash neighbour would connect this sample to prior findings."),
-    ):
+    ]
+    if document:
+        escalations = escalations[1:]       # no code to disassemble
+        # The sandbox detonates executables; a document's open questions are
+        # recorded, but not as a request the agent cannot act on.
+        missing = [m for m in missing if m.tool != "dynamic"]
+    for tool_name, label, reason in escalations:
         if tool_name not in tools_run:
             missing.append(MissingItem(
                 key="tool_{0}".format(tool_name),
@@ -388,6 +407,7 @@ _TOOL_FOR_CATEGORY = {
     "string": "floss",
     "signature": "lief",
     "code_structure": "ghidra",
+    "document": "oletools",
     "packer": "die",
     "similarity": "similarity",
 }

@@ -299,6 +299,8 @@ def _ensure_loaded() -> None:
         floss_tool,
         ghidra_tool,
         lief_tool,
+        office_tool,
+        pdf_tool,
         pefile_tool,
         reputation_tool,
         similarity_tool,

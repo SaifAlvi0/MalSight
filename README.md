@@ -31,10 +31,21 @@ docker compose up --build                            # with PostgreSQL
 
 ## What it does
 
-Upload a PE file. MalSight seals it, identifies it, runs a static analysis
-pipeline, decides whether it has enough evidence, escalates if not, classifies
-it, explains the classification, maps it to ATT&CK, extracts indicators,
-writes a narrative, and produces a report.
+Upload a Windows executable, an Office document or a PDF. MalSight seals it,
+identifies it by its contents, routes it to the matching static pipeline,
+decides whether it has enough evidence, escalates if not, classifies it
+(executables), explains the classification, maps it to ATT&CK, extracts
+indicators, writes a narrative, and produces a report.
+
+| Pipeline | Files | Tools |
+|---|---|---|
+| Portable Executable | .exe .dll .sys .scr .cpl | reputation, DIE, LIEF, pefile, YARA, FLOSS, capa, UPX unpacking; Ghidra and similarity on escalation; EMBER model |
+| Office document | .doc .docx .docm .xls .xlsx .xlsm .xlsb .ppt .pptx .pptm .rtf ... | reputation, DIE, YARA, oletools (olevba, mraptor, msodde, oleobj, rtfobj, oleid) |
+| PDF document | .pdf | reputation, DIE, YARA, PDF object walk (pypdf) + pdfid-style keyword scan |
+
+Documents are judged on their evidence with standard maldoc triage rules
+(`malsight/intel/correlation.py`); the EMBER model only scores executables.
+See [docs/TESTING_STATIC.md](docs/TESTING_STATIC.md) for the test sets.
 
 ```
                         ┌──────────────────────────────────────┐

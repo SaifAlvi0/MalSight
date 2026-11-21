@@ -62,6 +62,13 @@ pycryptodomex==3.23.0             # pyzipper's AES backend
 ppdeep==20260221                  # pure-Python ssdeep, digests identical to libfuzzy
 python-evtx==0.8.1                # Sysmon .evtx parsing for VMware detonation
 
+# ---- Document analysis (Office and PDF pipelines) -------------------------
+oletools==0.60.2                  # olevba, mraptor, msodde, oleobj, rtfobj, oleid
+msoffcrypto-tool==6.1.0           # decrypts Office files using default passwords
+olefile==0.47
+pcodedmp==1.2.6                   # VBA p-code, for VBA stomping detection
+pypdf==6.21.4                     # PDF object model (pure Python)
+
 # ===========================================================================
 # OPTIONAL - native implementations. The Docker image installs all of these
 # (plus capa, FLOSS, Detect It Easy and Ghidra) itself; see Dockerfile.

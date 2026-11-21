@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sample</h1>
-    <p class="sub">Upload a Windows PE file, or an encrypted .zip of samples, for the agent to investigate.</p>
+    <p class="sub">Upload a Windows executable, an Office document or a PDF - or an encrypted .zip of samples - for the agent to investigate.</p>
   </div>
 </div>
 
@@ -23,10 +23,10 @@
         {% for phase, title, text in [
           ('prepare', 'Sealed into quarantine', 'The file is hashed, identified by its contents and stored encrypted. It is never kept in a runnable form.'),
           ('route', 'Pipeline chosen', 'The router picks the analysis pipeline for the file type and architecture.'),
-          ('collect', 'Baseline tools', 'Reputation, DIE, LIEF, pefile, YARA, FLOSS and capa run first, each recording which implementation produced its findings.'),
+          ('collect', 'Baseline tools', 'Executables: reputation, DIE, LIEF, pefile, YARA, FLOSS, capa and static unpacking. Office files: oletools. PDFs: the PDF object walk. Each records which implementation produced its findings.'),
           ('assess', 'Evidence assessed', 'The agent scores how complete the evidence is. If it is not enough, it chooses further tools.'),
-          ('escalate', 'Escalation if needed', 'Ghidra and similarity search are added when the first pass leaves gaps.'),
-          ('classify', 'Classified and explained', 'The trained model scores the sample and SHAP shows which features drove the score.'),
+          ('escalate', 'Escalation if needed', 'Ghidra (executables) and similarity search are added when the first pass leaves gaps.'),
+          ('classify', 'Classified and explained', 'For executables, the trained model scores the sample and SHAP shows which features drove the score. Documents are judged on their evidence.'),
           ('conclude', 'Verdict and report', 'Evidence, model output and ATT&CK mappings are combined into a verdict with a written narrative.')] %}
         <li style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px">
           <span class="legend"><i class="ph-{{ phase }}" style="height:18px;margin-top:1px"></i></span>

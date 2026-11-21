@@ -68,15 +68,24 @@ def _t(technique_id: str, name: str, tactic_id: str) -> Technique:
 
 
 TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
+    # --- Initial Access ---
+    _t("T1566", "Phishing", "TA0001"),
+    _t("T1566.001", "Spearphishing Attachment", "TA0001"),
+
     # --- Execution ---
     _t("T1059", "Command and Scripting Interpreter", "TA0002"),
     _t("T1059.001", "PowerShell", "TA0002"),
     _t("T1059.003", "Windows Command Shell", "TA0002"),
+    _t("T1059.005", "Visual Basic", "TA0002"),
+    _t("T1059.007", "JavaScript", "TA0002"),
     _t("T1106", "Native API", "TA0002"),
     _t("T1129", "Shared Modules", "TA0002"),
     _t("T1203", "Exploitation for Client Execution", "TA0002"),
+    _t("T1204", "User Execution", "TA0002"),
     _t("T1204.002", "Malicious File", "TA0002"),
     _t("T1053.005", "Scheduled Task", "TA0002"),
+    _t("T1559", "Inter-Process Communication", "TA0002"),
+    _t("T1559.002", "Dynamic Data Exchange", "TA0002"),
 
     # --- Persistence ---
     _t("T1547", "Boot or Logon Autostart Execution", "TA0003"),
@@ -86,6 +95,8 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1546.015", "Component Object Model Hijacking", "TA0003"),
     _t("T1136.001", "Local Account", "TA0003"),
     _t("T1197", "BITS Jobs", "TA0003"),
+    _t("T1137", "Office Application Startup", "TA0003"),
+    _t("T1137.001", "Office Template Macros", "TA0003"),
 
     # --- Privilege Escalation ---
     _t("T1134", "Access Token Manipulation", "TA0004"),
@@ -113,6 +124,7 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1218.005", "Mshta", "TA0005"),
     _t("T1218.010", "Regsvr32", "TA0005"),
     _t("T1218.011", "Rundll32", "TA0005"),
+    _t("T1221", "Template Injection", "TA0005"),
     _t("T1222.001", "Windows File and Directory Permissions Modification", "TA0005"),
     _t("T1480", "Execution Guardrails", "TA0005"),
     _t("T1497", "Virtualization/Sandbox Evasion", "TA0005"),
@@ -122,7 +134,9 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1562", "Impair Defenses", "TA0005"),
     _t("T1562.001", "Disable or Modify Tools", "TA0005"),
     _t("T1562.004", "Disable or Modify System Firewall", "TA0005"),
+    _t("T1564", "Hide Artifacts", "TA0005"),
     _t("T1564.001", "Hidden Files and Directories", "TA0005"),
+    _t("T1564.007", "VBA Stomping", "TA0005"),
     _t("T1622", "Debugger Evasion", "TA0005"),
 
     # --- Credential Access ---

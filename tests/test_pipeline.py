@@ -79,7 +79,7 @@ class TestValidation:
 
     def test_rejects_planned_but_unimplemented_types(self):
         with pytest.raises(UnsupportedFileTypeError) as info:
-            validate_upload("invoice.pdf", 4096)
+            validate_upload("dropper.ps1", 4096)
         assert "roadmap" in str(info.value).lower()
 
     def test_rejects_oversize_and_tiny(self):
@@ -103,9 +103,15 @@ class TestRouting:
         assert "lief" in decision.tool_plan
 
     def test_planned_format_is_rejected_with_a_specific_reason(self):
-        decision = analysis_router.route(identify(b"%PDF-1.7\n" + b"x" * 200, ".pdf"))
+        decision = analysis_router.route(identify(b"\x7fELF\x02\x01\x01" + b"\x00" * 200, ".elf"))
         assert not decision.accepted
         assert "roadmap" in decision.reason.lower()
+
+    def test_documents_are_routed_to_their_pipelines(self):
+        assert analysis_router.route(identify(b"%PDF-1.7\n" + b"x" * 200, ".pdf")).pipeline.name \
+            == "pdf"
+        assert analysis_router.route(identify(b"{\\rtf1 " + b"x" * 200, ".rtf")).pipeline.name \
+            == "office"
 
     def test_driver_gets_its_own_variant(self):
         ident = identify(_fixture("benign_tool.exe"), ".exe")

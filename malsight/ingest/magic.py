@@ -209,13 +209,29 @@ def identify(data: bytes, declared_extension: str = "") -> FileIdentification:
 
 
 def _match_signature(data: bytes, ident: FileIdentification) -> None:
+    if data.startswith(b"{\\rt"):
+        ident.file_format, ident.label = "rtf", "Rich Text Format document"
+        ident.mime_type, ident.confidence = "application/rtf", 0.9
+        return
     for signature, fmt, label, mime in _SIGNATURES:
         if data.startswith(signature):
             ident.file_format = fmt
             ident.label = label
             ident.mime_type = mime
             ident.confidence = 0.9
+            if fmt == "zip":
+                _refine_zip(data, ident)
             return
+
+    # Acrobat accepts a PDF header anywhere in the first 1,024 bytes, and
+    # malicious PDFs use junk before it to slip past offset-0 magic checks.
+    offset = data.find(b"%PDF-", 0, 1024)
+    if offset > 0:
+        ident.file_format, ident.label = "pdf", "PDF document"
+        ident.mime_type, ident.confidence = "application/pdf", 0.8
+        ident.warnings.append("PDF header at offset {0}, not 0 - junk precedes it, a known "
+                              "evasion of magic-byte checks".format(offset))
+        return
 
     if _looks_like_text(data):
         ident.file_format = "text"
@@ -228,6 +244,37 @@ def _match_signature(data: bytes, ident: FileIdentification) -> None:
     ident.label = "Unrecognised binary data"
     ident.confidence = 0.1
     ident.warnings.append("No known file signature matched the first bytes")
+
+
+_OOXML_KINDS = (("word/", "Word document (OOXML)"),
+                ("xl/", "Excel workbook (OOXML)"),
+                ("ppt/", "PowerPoint presentation (OOXML)"))
+
+
+def _refine_zip(data: bytes, ident: FileIdentification) -> None:
+    """Tell an Office Open XML document from an ordinary zip, by its parts.
+
+    Only the central directory is read (no member is decompressed), and at
+    most 2,000 entries, so a hostile archive cannot make this expensive.
+    """
+    import io
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = [info.filename for info in zf.infolist()[:2000]]
+    except Exception:  # noqa: BLE001 - damaged central directory: stays "zip"
+        return
+    if "[Content_Types].xml" not in names:
+        return
+    ident.file_format = "ooxml"
+    ident.mime_type = "application/vnd.openxmlformats-officedocument"
+    ident.label = "Office Open XML document"
+    for prefix, label in _OOXML_KINDS:
+        if any(name.startswith(prefix) for name in names):
+            ident.label = label
+            break
+    ident.details["ooxml_macros"] = any(name.lower().endswith("vbaproject.bin") for name in names)
 
 
 def _looks_like_text(data: bytes, sample_size: int = 4096) -> bool:

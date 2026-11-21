@@ -533,12 +533,18 @@ class LocalInvestigator:
                 "Pivot on the import hash ({0}) to find structurally related samples "
                 "beyond this corpus.".format(_get(pe_evidence[0], "value", "")))
 
-        steps.append(
-            "If an analyst confirms this verdict, tag the sample "
-            "'confirmed-malicious' or 'confirmed-benign' in the dashboard. Those "
-            "tags are the training labels for model retraining, and are what moves "
-            "the classifier off its synthetic bootstrap."
-        )
+        if str(ctx.variant or "").startswith("pe"):
+            steps.append(
+                "If an analyst confirms this verdict, tag the sample "
+                "'confirmed-malicious' or 'confirmed-benign' in the dashboard. Those "
+                "tags are the training labels for model retraining, and are what moves "
+                "the classifier off its synthetic bootstrap."
+            )
+        else:
+            steps.append(
+                "If the document is to be opened, do it only in the isolated analysis VM "
+                "with macros and scripts disabled. Tag the analyst's conclusion "
+                "('confirmed-malicious' or 'confirmed-benign') so it is on record.")
 
         return [Insight(
             kind="next_step",
@@ -733,6 +739,10 @@ def _describe_variant(variant: str) -> str:
         "pe-exe": "Windows PE executable",
         "pe-dll": "Windows PE dynamic-link library",
         "pe-driver": "Windows kernel-mode driver",
+        "office-ole2": "Office document (OLE2: .doc/.xls/.ppt)",
+        "office-ooxml": "Office Open XML document",
+        "office-rtf": "Rich Text Format document",
+        "pdf": "PDF document",
     }.get(variant, "Windows PE image")
 
 

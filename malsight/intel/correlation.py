@@ -396,8 +396,64 @@ _HIGH_IMPACT_TECHNIQUES = frozenset({
     "T1486", "T1490", "T1485", "T1055", "T1056", "T1555", "T1003", "T1539",
 })
 # Findings that are observations in their own right, needing no second tool:
-# FLOSS recovering a URL or command that exists only in hidden form.
-_SELF_EVIDENT_KEYS = frozenset({"strings.concealed_indicator"})
+# FLOSS recovering a URL or command that exists only in hidden form, and the
+# document behaviours oletools reads straight from the file's structure.
+_SELF_EVIDENT_KEYS = frozenset({
+    "strings.concealed_indicator",
+    "office.autoexec_execute",       # MacroRaptor: auto-run AND write/execute
+    "office.remote_template",        # template fetched from a remote host
+    "office.vba_stomping",           # p-code and visible source disagree
+    "office.embedded_executable",    # an .exe/script packaged in the document
+    "office.dde_command",            # a DDE field that runs a command
+    "office.rtf_exploit",            # an OLE class with a known parser exploit
+    "pdf.launch",                    # a PDF action that starts a program
+    "pdf.embedded_executable",       # an .exe/script attached to the PDF
+    "pdf.name_obfuscation",          # hex-escaped PDF names (/J#61vaScript)
+})
+# Combinations decisive enough for a malicious verdict on their own. These
+# are the standard maldoc criteria: an auto-run macro that executes and also
+# reaches the network or hides its strings, or a DDE field that runs a command.
+_DECISIVE_COMBINATIONS = (
+    (frozenset({"office.autoexec_execute", "office.network"}),
+     "an auto-run macro that executes code and reaches the network"),
+    (frozenset({"office.autoexec_execute", "office.obfuscation"}),
+     "an auto-run macro that executes code and hides its strings"),
+    (frozenset({"office.dde_command"}),
+     "a DDE field that launches a command interpreter"),
+    (frozenset({"office.rtf_exploit"}),
+     "an embedded object that exploits a known Office parser vulnerability"),
+    (frozenset({"pdf.js_exploit"}),
+     "JavaScript that calls a PDF reader API with a public exploit"),
+    (frozenset({"pdf.heap_spray"}),
+     "JavaScript that heap-sprays memory, the set-up step of a reader exploit"),
+    (frozenset({"pdf.launch_command"}),
+     "a launch action that runs a command interpreter"),
+    (frozenset({"pdf.autoaction", "pdf.js_obfuscation"}),
+     "obfuscated JavaScript that runs automatically when the PDF opens"),
+)
+# Document findings that make a file suspicious - worth an analyst's look -
+# though not proof of malice: legitimate templates do carry AutoOpen macros.
+# These follow oleid's risk ratings and common maldoc triage practice.
+_SUSPICIOUS_COMBINATIONS = (
+    (frozenset({"office.autoexec", "office.vba_macros"}),
+     "a VBA macro that runs automatically (on open, close or a click)"),
+    (frozenset({"office.xlm_macros"}),
+     "Excel 4.0 (XLM) macros, which modern legitimate workbooks almost never use"),
+    (frozenset({"office.macro_execute"}),
+     "a macro that can launch programs or commands"),
+    (frozenset({"office.network"}),
+     "a macro that downloads or connects to the network"),
+    (frozenset({"office.external_object"}),
+     "an object whose content is fetched from an external location on open"),
+    (frozenset({"pdf.autoaction"}),
+     "an action that runs automatically when the PDF opens"),
+    (frozenset({"pdf.js_obfuscation"}),
+     "JavaScript that decodes or evaluates hidden code"),
+    (frozenset({"pdf.export_launch"}),
+     "JavaScript that extracts an attachment and opens it"),
+    (frozenset({"pdf.flash"}),
+     "embedded Flash, which inside a PDF is almost only an exploit vector"),
+)
 # Tools that read the same data count once: LIEF and pefile both parse the
 # PE headers and import table.
 _SOURCE_FAMILY = {"lief": "pe-structure", "pefile": "pe-structure"}
@@ -414,12 +470,14 @@ def corroborated_behaviour(evidence_items: list) -> dict:
     """
     techniques: dict[str, dict] = {}
     self_evident: list[str] = []
+    present: set[str] = set()
     for item in evidence_items:
         if _get(item, "direction") != "supporting" or \
                 float(_get(item, "weight", 0.0) or 0.0) <= 0.0:
             continue
         severity = _SEVERITY_RANK.get(_get(item, "severity", "informational"), 0)
         key = str(_get(item, "key", "")).removeprefix("payload.")
+        present.add(key)
         if key in _SELF_EVIDENT_KEYS and severity >= 3:
             self_evident.append(key)
         technique = str(_get(item, "attack_technique") or "").split(".")[0]
@@ -437,7 +495,26 @@ def corroborated_behaviour(evidence_items: list) -> dict:
         "techniques": confirmed,
         "high_impact": sorted(t for t in confirmed if t in _HIGH_IMPACT_TECHNIQUES),
         "self_evident": sorted(set(self_evident)),
+        "decisive": [label for keys, label in _DECISIVE_COMBINATIONS if keys <= present],
+        "suspicious": [label for keys, label in _SUSPICIOUS_COMBINATIONS if keys <= present],
+        # The document is encrypted with a password MalSight does not have, so
+        # its contents were never inspected.
+        "uninspected": _uninspected_reason(evidence_items),
     }
+
+
+def _uninspected_reason(evidence_items: list) -> str:
+    """Why a document's contents were never read, or "" when they were."""
+    for item in evidence_items:
+        key, value = _get(item, "key"), _get(item, "value")
+        if key in ("office.encrypted", "pdf.encrypted") and value == "unknown password":
+            return ("The document is encrypted with a password MalSight does not know, so "
+                    "its macros, scripts and objects could not be read. Supply the password "
+                    "(or open it in an isolated VM) to analyse it.")
+        if key == "pdf.malformed":
+            return ("The PDF is too damaged to parse; only a keyword scan of its bytes was "
+                    "possible, so its objects and scripts were never read.")
+    return ""
 
 
 def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
@@ -457,7 +534,12 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
     confirmed = behaviour["techniques"]
     described = ", ".join("{0} ({1})".format(t, " + ".join(s)) for t, s in confirmed.items())
 
-    if verdict != Verdict.MALICIOUS and len(confirmed) >= 2 and behaviour["high_impact"]:
+    if verdict != Verdict.MALICIOUS and behaviour.get("decisive"):
+        floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.8)
+        rationale += (" The file contains {0}. That combination is decisive on its own, "
+                      "so the verdict is malicious.").format(
+                          "; and ".join(behaviour["decisive"]))
+    elif verdict != Verdict.MALICIOUS and len(confirmed) >= 2 and behaviour["high_impact"]:
         floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.75)
         rationale += (" Independent tools agree on {0} malicious behaviours, including "
                       "{1}: {2}. Confirmed behaviour of this kind is decisive on its "
@@ -471,8 +553,19 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
                       "the code does, so it does not overrule behaviour that tools "
                       "observed.").format(
             "independent tools agree on " + described if confirmed else
-            "FLOSS recovered a network address or command line that exists only in "
-            "hidden form")
+            "the file shows behaviour that is evidence on its own ({0})".format(
+                ", ".join(behaviour["self_evident"])))
+    elif verdict in (Verdict.BENIGN, Verdict.UNKNOWN) and behaviour.get("suspicious"):
+        floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
+        rationale += (" Raised to suspicious: the document contains {0}. That is active "
+                      "content an analyst should review before the file is trusted, "
+                      "though legitimate documents occasionally carry it too.").format(
+                          "; and ".join(behaviour["suspicious"]))
+    elif verdict == Verdict.BENIGN and behaviour.get("uninspected"):
+        verdict, confidence = Verdict.UNKNOWN, 0.3
+        rationale += (" " + behaviour["uninspected"] + " The absence of findings is "
+                      "therefore not a clean result.")
+        return verdict, confidence, rationale
     else:
         return verdict, confidence, rationale
 

@@ -95,11 +95,77 @@ Open MalSight (Docker: http://localhost:8000, VS Code: http://127.0.0.1:8001).
 
 If any of these does not match, note the file and the tab and tell me.
 
-## 3. Real malware (needs your supervisor's approval)
+## 3. Office documents and PDFs
+
+Malicious documents are the commonest way malware reaches a workstation, so
+the static part also has an **Office pipeline** (oletools: VBA and Excel 4.0
+macros, auto-run triggers, VBA stomping, DDE, remote templates, embedded
+objects, RTF exploits, encryption) and a **PDF pipeline** (pypdf object walk
+plus a pdfid-style keyword scan: JavaScript and exploit APIs, heap sprays,
+auto-run and launch actions, attachments, hex-obfuscated names, object
+streams, encryption). Neither runs the PE-only tools, so a document takes
+about two seconds.
+
+### The document test sets
+
+| Set | Contents | Built by |
+|---|---|---|
+| `inbox/office-testset.zip` | 14 files from oletools' own test suite (pinned commit) + 3 crafted | `tests/doc_corpus/build.py` |
+| `inbox/pdf-testset.zip` | 6 real-world PDFs from Mozilla pdf.js' test suite (pinned commit) + 17 crafted | `tests/pdf_corpus/build.py` |
+
+Both are encrypted zips (password `infected`), built inside the MalSight
+container. **Everything in them is inert**: the oletools files are that
+project's harmless test documents; the crafted DDE field and PDF launch action
+only run `echo`; PDF scripts only show an alert; exploit API names sit in code
+that is never called; the "invoice.exe" attachment is a line of text.
+
+What MalSight should conclude:
+
+| Kind of file | Examples | Expected verdict |
+|---|---|---|
+| Clean documents, forms with calculation scripts, links, a .txt attachment | `c_clean.docx`, `o_clean.doc`, `p_js_form.pdf`, `w_paper.pdf`, `w_form.pdf` | **benign** |
+| Active content an analyst should review | auto-run VBA (`o_vba_macros.ppt`), Excel 4.0 macros (`o_xlm_macros.xls/.xlsm`), remote template (`c_remote_template.docx`), embedded calc.exe (`o_embedded_calc.doc`), OpenAction JavaScript (`p_js_openaction.pdf`), `invoice.exe` attachment | **suspicious** |
+| Decisive malicious techniques | DDE running cmd (`o_dde.docx`, `o_dde.xlsx`), reader-exploit APIs (`p_js_exploit.pdf`), heap spray (`p_heap_spray.pdf`), auto-run `eval(unescape(...))` (`p_js_obfuscated.pdf`), launch of `cmd.exe` (`p_launch_cmd.pdf`) | **malicious** |
+| Contents MalSight could not read | Office or PDF encrypted with an unknown password, a PDF too broken to parse | **unknown** - never "benign" |
+
+### Automated
+
+```bash
+docker compose run --rm app python tests/doc_corpus/evaluate.py /data/inbox/office-testset.zip
+docker compose run --rm app python tests/pdf_corpus/evaluate.py /data/inbox/pdf-testset.zip
+```
+
+or on Windows, `./.python312/python.exe tests/doc_corpus/evaluate.py inbox/office-testset.zip`
+(and the same for `pdf_corpus`). Expected: `134/134` and `175/175` checks.
+
+### By hand in the web interface
+
+1. **Submit** `inbox\pdf-testset.zip` (password `infected`). 23 PDFs are
+   accepted; `SHA256SUMS` is rejected by name.
+2. Within a minute every row has a verdict. Check the table above, e.g.
+   `p_js_exploit.pdf` is **malicious**, `p_js_form.pdf` is **benign**,
+   `p_encrypted_unknown.pdf` is **unknown**.
+3. **Open `p_js_exploit.pdf` -> Evidence.** It names *util.printf
+   (CVE-2008-2992)* and *Collab.getIcon (CVE-2009-0927)* and the
+   `/OpenAction -> JavaScript` trigger. **Narrative** says *"The sample is a
+   PDF document"*, and the **Tooling** tab shows no PE tools (no capa, FLOSS,
+   Ghidra).
+4. **Open `p_objstm_js.pdf`.** The script is hidden inside a compressed
+   object stream - a byte scan cannot see it - yet Evidence shows
+   *JavaScript* and the automatic trigger.
+5. **Open `p_submit_form.pdf` -> Indicators.** The form's target
+   `login[.]malsight-test[.]example` is listed.
+6. **Submit** `inbox\office-testset.zip` the same way. `o_dde.xlsx` is
+   **malicious** (Evidence: `cmd /c calc.exe`), `o_encrypted_autostart.xlsm`
+   shows it was opened with Excel's default password *VelvetSweatshop*, and
+   `c_clean.docx` is **benign** with "no active content".
+
+## 4. Real malware (needs your supervisor's approval)
 
 The test set proves the analysis on known behaviour. Real samples are the
 final check. With approval, download a handful of well-known samples from
 MalwareBazaar as their encrypted zips (do not unzip them), put them in
 `E:\Malsight\inbox`, and upload them the same way. Expect malicious or
 suspicious verdicts with families and techniques that match the sample's
-public description.
+public description. For documents, MalwareBazaar's `doc`, `xls`, `docm` and
+`pdf` file types work the same way: upload the zip, never open the document.

@@ -101,26 +101,42 @@ PE_PIPELINE = Pipeline(
     escalation_tools=PE_ESCALATION,
 )
 
+# Office documents: macros, DDE, remote templates and embedded objects
+# (oletools), plus signature matching and corpus similarity. The PE-only tools
+# (LIEF, pefile, FLOSS, capa, Ghidra, UPX) have nothing to read here.
+OFFICE_BASELINE = ("reputation", "die", "yara", "oletools")
+OFFICE_PIPELINE = Pipeline(
+    name="office",
+    label="Office document",
+    description=(
+        "OLE2, OOXML and RTF documents: VBA and Excel 4.0 macros, auto-run triggers, "
+        "VBA stomping, DDE fields, remote template injection, embedded objects and "
+        "encryption, via oletools."
+    ),
+    available=True,
+    baseline_tools=OFFICE_BASELINE,
+    escalation_tools=("similarity",),
+)
+OFFICE_FORMATS = {"ole2": "office-ole2", "ooxml": "office-ooxml", "rtf": "office-rtf"}
+
+# PDF documents: the object graph is walked for JavaScript, auto-run and
+# launch actions, embedded files and exploit-prone features (pdf tool).
+PDF_BASELINE = ("reputation", "die", "yara", "pdf")
+PDF_PIPELINE = Pipeline(
+    name="pdf",
+    label="PDF document",
+    description=(
+        "Object graph walk: JavaScript extraction and exploit-API scan, auto-run and "
+        "launch actions, embedded files, XFA/Flash/JBIG2, hex-obfuscated names and "
+        "encryption, via pypdf and a raw keyword scan."
+    ),
+    available=True,
+    baseline_tools=PDF_BASELINE,
+    escalation_tools=("similarity",),
+)
+
 # Declared, not implemented. The router names them so rejections are specific.
 PLANNED_PIPELINES = {
-    "ole2": Pipeline(
-        name="office",
-        label="Office / OLE2 document",
-        description="Macro extraction, VBA de-obfuscation and DDE abuse detection.",
-        available=False,
-    ),
-    "zip": Pipeline(
-        name="ooxml",
-        label="OOXML document",
-        description="Zip-container inspection, relationship graph and macro extraction.",
-        available=False,
-    ),
-    "pdf": Pipeline(
-        name="pdf",
-        label="PDF document",
-        description="Object graph walk, JavaScript extraction and embedded-file recovery.",
-        available=False,
-    ),
     "text": Pipeline(
         name="script",
         label="Script",
@@ -135,7 +151,8 @@ PLANNED_PIPELINES = {
     ),
 }
 
-PIPELINES = {PE_PIPELINE.name: PE_PIPELINE}
+PIPELINES = {PE_PIPELINE.name: PE_PIPELINE, OFFICE_PIPELINE.name: OFFICE_PIPELINE,
+             PDF_PIPELINE.name: PDF_PIPELINE}
 
 
 # --------------------------------------------------------------------------
@@ -145,6 +162,23 @@ def route(identification: FileIdentification) -> RoutingDecision:
     """Select a pipeline from a content-based identification."""
     if identification.is_pe:
         return _route_pe(identification)
+    if identification.file_format in OFFICE_FORMATS:
+        return RoutingDecision(
+            accepted=True, pipeline=OFFICE_PIPELINE,
+            variant=OFFICE_FORMATS[identification.file_format],
+            reason="{0} routed to the Office document pipeline.".format(identification.label),
+            confidence=identification.confidence,
+            tool_plan=list(OFFICE_PIPELINE.baseline_tools),
+            notes=["The classification model is trained on Windows executables only, so "
+                   "the verdict rests on the document's evidence."])
+    if identification.file_format == "pdf":
+        return RoutingDecision(
+            accepted=True, pipeline=PDF_PIPELINE, variant="pdf",
+            reason="PDF document routed to the PDF pipeline.",
+            confidence=identification.confidence,
+            tool_plan=list(PDF_PIPELINE.baseline_tools),
+            notes=["The classification model is trained on Windows executables only, so "
+                   "the verdict rests on the document's evidence."])
 
     planned = PLANNED_PIPELINES.get(identification.file_format)
     if planned is not None:
@@ -241,8 +275,8 @@ def _route_pe(identification: FileIdentification) -> RoutingDecision:
 
 def describe_pipelines() -> list:
     """Rendered on the dashboard so an analyst knows what v1 covers."""
-    rows = [PE_PIPELINE.to_dict()]
-    seen = {PE_PIPELINE.name}
+    rows = [pipeline.to_dict() for pipeline in PIPELINES.values()]
+    seen = set(PIPELINES)
     for pipeline in PLANNED_PIPELINES.values():
         if pipeline.name not in seen:
             seen.add(pipeline.name)

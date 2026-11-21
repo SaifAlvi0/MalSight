@@ -79,7 +79,7 @@ def validate_upload(filename: str, size: int) -> str:
 
     if size < settings.MIN_UPLOAD_BYTES:
         raise MalformedSampleError(
-            "File is {0} bytes - too small to be a valid Windows executable".format(size)
+            "File is {0} bytes - too small to be a file MalSight can analyse".format(size)
         )
 
     if size > settings.MAX_UPLOAD_BYTES:
@@ -116,23 +116,35 @@ def validate_upload(filename: str, size: int) -> str:
     return extension
 
 
+# Content formats a pipeline analyses, and the extensions that may carry them.
+# An Office extension on a PE, or a PE extension on a document, is refused:
+# the bytes decide, and a mismatch is a finding the analyst should see first.
+_FORMATS_BY_EXTENSION_GROUP = (
+    (lambda ext: ext in settings.OFFICE_EXTENSIONS, {"ole2", "ooxml", "rtf"},
+     "an Office document"),
+    (lambda ext: ext in settings.PDF_EXTENSIONS, {"pdf"}, "a PDF document"),
+)
+
+
 def validate_content(identification: FileIdentification, extension: str) -> None:
     """Content-based gate. The extension got the file in the door; the bytes
     decide whether it stays.
 
-    v1 ships only the PE pipeline, so a file whose content is not a Windows
-    PE is refused rather than quarantined - there is nothing MalSight could
-    tell an analyst about it, and the vault should not accumulate material no
-    pipeline will ever read.
+    A file whose content no pipeline analyses is refused rather than
+    quarantined - there is nothing MalSight could tell an analyst about it,
+    and the vault should not accumulate material no pipeline will ever read.
     """
     if identification.is_pe:
         return
+    for matches, formats, _ in _FORMATS_BY_EXTENSION_GROUP:
+        if matches(extension) and identification.file_format in formats:
+            return
 
+    expected = next((label for matches, _, label in _FORMATS_BY_EXTENSION_GROUP
+                     if matches(extension)), "a Windows PE")
     raise UnsupportedFileTypeError(
-        "The {0} extension was accepted, but the file's contents are "
-        "'{1}', not a Windows PE. MalSight v1 analyses PE binaries only.".format(
-            extension, identification.label
-        ),
+        "The {0} extension was accepted, but the file's contents are '{1}', not "
+        "{2}.".format(extension, identification.label, expected),
         detail={
             "declared_extension": extension,
             "detected_format": identification.file_format,

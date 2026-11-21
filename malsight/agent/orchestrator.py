@@ -150,7 +150,10 @@ class OrchestratorAgent:
                        "its PE structure: {1} section(s), {2} import(s), entry point "
                        "0x{3:08X} in '{4}'."
                    ).format(identification.label, len(pe.sections), pe.import_count,
-                            pe.entry_point, pe.entry_point_section or "<none>"),
+                            pe.entry_point, pe.entry_point_section or "<none>")
+                   if identification.is_pe else
+                   "Identified the sample from its content as {0}.".format(
+                       identification.label),
                    decision="parsed", duration_ms=_ms(step_start),
                    state_delta={"anomalies": len(pe.anomalies),
                                 "parse_errors": len(pe.parse_errors)})
@@ -206,7 +209,12 @@ class OrchestratorAgent:
                            decision="stop", iteration=state.iteration)
                 break
 
-            if recommendation == "request_dynamic":
+            # The sandbox detonates Windows executables. Opening documents in
+            # the analysis VM is not part of the dynamic pipeline yet, so a
+            # document's investigation stays static.
+            dynamic_applicable = (decision.pipeline is not None
+                                  and decision.pipeline.name == "pe")
+            if recommendation == "request_dynamic" and dynamic_applicable:
                 if self._maybe_dynamic(run, sample, ctx, state, pe):
                     state.iteration += 1
                     continue
@@ -218,7 +226,7 @@ class OrchestratorAgent:
             # is the architecture's "insufficient / ambiguous" branch: the
             # remaining uncertainty is about behaviour, and no further static
             # tool can resolve it. Try dynamic analysis before giving up.
-            if not next_tools and not state.dynamic_done:
+            if not next_tools and not state.dynamic_done and dynamic_applicable:
                 self._step(run, Phase.ASSESS, "escalate_to_dynamic",
                            rationale=("Every applicable static tool has run and "
                                       "sufficiency is still {0:.2f}, below the "
@@ -373,7 +381,11 @@ class OrchestratorAgent:
                     wanted.append(name)
 
         available = tool_base.all_tools()
-        wanted = [n for n in wanted if n in available]
+        # A gap can only be closed by a tool of the routed pipeline: capa or
+        # Ghidra have nothing to say about a Word document.
+        allowed = set(decision.pipeline.all_tools) if decision.pipeline is not None \
+            else set(available)
+        wanted = [n for n in wanted if n in available and n in allowed]
         # Cheapest first: a cheap tool that closes a gap beats an expensive one.
         wanted.sort(key=lambda n: available[n].cost)
         return wanted[:3]
@@ -520,6 +532,31 @@ class OrchestratorAgent:
         dynamic_report = ctx.cache.get("dynamic_report")
         dynamic_events = dynamic_report.events if dynamic_report else []
 
+        if not ctx.identification.is_pe:
+            # The feature schema and the EMBER model describe Windows
+            # executables; a document's structure means nothing to them, and a
+            # probability computed from it would be noise presented as signal.
+            prediction = None
+            used = list(state.tool_implementations.values())
+            native_ratio = (sum(1 for i in used if i in ("native", "library")) / len(used)
+                            if used else 0.0)
+            self._step(run, Phase.CLASSIFY, "classify",
+                       rationale=("Skipped: the classification model is trained on "
+                                  "Windows executables, and this is {0}. The verdict "
+                                  "rests on the evidence the tools found.").format(
+                           ctx.identification.label),
+                       decision="not applicable", iteration=state.iteration)
+        else:
+            prediction, native_ratio = self._classify(run, sample, ctx, state, pe,
+                                                      string_values)
+
+        # ---- correlation (Component 12) ------------------------------
+        self._correlate_and_conclude(run, sample, ctx, state, prediction, native_ratio,
+                                     string_values, dynamic_events, dynamic_report)
+
+    def _classify(self, run, sample, ctx, state: InvestigationState, pe: PEStructure,
+                  string_values: list) -> tuple:
+        """Components 7-9: feature vector, classification and attribution."""
         # ---- features (Component 7) ----------------------------------
         step_start = time.perf_counter()
         signature_valid = any(
@@ -601,7 +638,11 @@ class OrchestratorAgent:
                        explanation.entries[0]["label"] if explanation.entries else "none"),
                    decision=explanation.engine, iteration=state.iteration,
                    duration_ms=_ms(step_start))
+        return prediction, native_ratio
 
+    def _correlate_and_conclude(self, run, sample, ctx, state: InvestigationState,
+                                prediction, native_ratio: float, string_values: list,
+                                dynamic_events: list, dynamic_report) -> None:
         # ---- correlation (Component 12) ------------------------------
         step_start = time.perf_counter()
         correlated = correlation_module.correlate(

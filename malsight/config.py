@@ -97,11 +97,18 @@ class Settings:
     # ---------------- Ingestion limits ----------------
     MAX_UPLOAD_BYTES: int = _env_int("MALSIGHT_MAX_UPLOAD_BYTES", 128 * 1024 * 1024)
     MIN_UPLOAD_BYTES: int = 64
-    ALLOWED_EXTENSIONS: frozenset = frozenset({".exe", ".dll", ".sys", ".scr", ".cpl"})
+    PE_EXTENSIONS: frozenset = frozenset({".exe", ".dll", ".sys", ".scr", ".cpl"})
+    # Office documents: OLE2, OOXML (macro-enabled and not) and RTF.
+    OFFICE_EXTENSIONS: frozenset = frozenset({
+        ".doc", ".dot", ".docx", ".docm", ".dotm",
+        ".xls", ".xlt", ".xla", ".xlsx", ".xlsm", ".xlsb", ".xltm", ".xlam",
+        ".ppt", ".pps", ".pot", ".pptx", ".pptm", ".ppsx", ".ppsm", ".potm",
+        ".rtf",
+    })
+    PDF_EXTENSIONS: frozenset = frozenset({".pdf"})
+    ALLOWED_EXTENSIONS: frozenset = PE_EXTENSIONS | OFFICE_EXTENSIONS | PDF_EXTENSIONS
     # Declared but not yet routed - the router rejects these with a clear reason.
-    FUTURE_EXTENSIONS: frozenset = frozenset(
-        {".doc", ".docx", ".xls", ".xlsx", ".pdf", ".ps1", ".js", ".vbs"}
-    )
+    FUTURE_EXTENSIONS: frozenset = frozenset({".ps1", ".js", ".vbs"})
     UPLOAD_CHUNK_BYTES: int = 1024 * 1024
 
     # ---------------- Security controls ----------------
