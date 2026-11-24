@@ -84,6 +84,7 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1204", "User Execution", "TA0002"),
     _t("T1204.002", "Malicious File", "TA0002"),
     _t("T1053.005", "Scheduled Task", "TA0002"),
+    _t("T1047", "Windows Management Instrumentation", "TA0002"),
     _t("T1559", "Inter-Process Communication", "TA0002"),
     _t("T1559.002", "Dynamic Data Exchange", "TA0002"),
 
@@ -109,6 +110,7 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1027", "Obfuscated Files or Information", "TA0005"),
     _t("T1027.002", "Software Packing", "TA0005"),
     _t("T1027.009", "Embedded Payloads", "TA0005"),
+    _t("T1027.010", "Command Obfuscation", "TA0005"),
     _t("T1027.013", "Encrypted/Encoded File", "TA0005"),
     _t("T1055", "Process Injection", "TA0005"),
     _t("T1055.001", "Dynamic-link Library Injection", "TA0005"),
@@ -136,7 +138,9 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1562.004", "Disable or Modify System Firewall", "TA0005"),
     _t("T1564", "Hide Artifacts", "TA0005"),
     _t("T1564.001", "Hidden Files and Directories", "TA0005"),
+    _t("T1564.003", "Hidden Window", "TA0005"),
     _t("T1564.007", "VBA Stomping", "TA0005"),
+    _t("T1620", "Reflective Code Loading", "TA0005"),
     _t("T1622", "Debugger Evasion", "TA0005"),
 
     # --- Credential Access ---
@@ -185,6 +189,7 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
 
     # --- Exfiltration ---
     _t("T1041", "Exfiltration Over C2 Channel", "TA0010"),
+    _t("T1567", "Exfiltration Over Web Service", "TA0010"),
 
     # --- Impact ---
     _t("T1485", "Data Destruction", "TA0040"),

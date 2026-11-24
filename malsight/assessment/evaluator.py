@@ -57,11 +57,16 @@ VARIANT_CATEGORIES: dict[str, tuple] = {
 DOCUMENT_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("document", "Document structure and active content"),
 )
+SCRIPT_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("script", "Script content and behaviour"),
+)
 
 
 def expected_categories(variant: str) -> list:
     if variant.startswith(("office", "pdf")):
         return list(DOCUMENT_CATEGORIES)
+    if variant.startswith("script"):
+        return list(SCRIPT_CATEGORIES)
     return list(EXPECTED_CATEGORIES) + list(VARIANT_CATEGORIES.get(variant, ()))
 
 
@@ -215,7 +220,7 @@ def assess(
     # ---- missing evidence ---------------------------------------------
     result.missing = _identify_missing(
         evidence_items, categories_seen, expected, tools_run, dynamic_done, result,
-        document=variant.startswith(("office", "pdf")),
+        document=variant.startswith(("office", "pdf", "script")),
     )
 
     # ---- decision ------------------------------------------------------
@@ -296,12 +301,12 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
             why_it_matters=(
                 "This category is part of a complete {0} assessment; its absence "
                 "means the picture has a known hole rather than a clean result."
-                .format("document" if document else "PE")
+                .format("file" if document else "PE")
             ),
             suggested_action=("Run the {0} tool".format(tool) if tool
                               else "Collect {0}".format(label.lower())),
             tool=tool,
-            blocking=key in ("import", "pe_section", "capability", "document"),
+            blocking=key in ("import", "pe_section", "capability", "document", "script"),
         ))
 
     # 2. Packed sample with no view past the packer.
@@ -408,6 +413,7 @@ _TOOL_FOR_CATEGORY = {
     "signature": "lief",
     "code_structure": "ghidra",
     "document": "oletools",
+    "script": "script",
     "packer": "die",
     "similarity": "similarity",
 }

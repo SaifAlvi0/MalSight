@@ -1,51 +1,77 @@
 # MalSight
 
-**Agentic Malware Analysis Architecture**
+[![tests](https://github.com/SaifAlvi0/MalSight/actions/workflows/tests.yml/badge.svg)](https://github.com/SaifAlvi0/MalSight/actions/workflows/tests.yml)
 
-A Windows PE analysis platform built around an orchestrator agent that decides
-what to investigate next, records why it decided it, and says plainly what it
-could not see.
+**Agentic malware analysis, final year project.** Give MalSight a suspicious
+Windows program, Office document, PDF or script. Its agent runs real analysis
+tools, decides what to look at next, and gives a verdict that names the tool
+behind every finding. Nothing is executed.
 
----
+![An investigation: the verdict, the decisive finding under the highlighter, and a map of the file's own bytes](docs/images/case.png)
+
+| | |
+|---|---|
+| ![Overview](docs/images/overview.png) | ![Overview in the dark theme](docs/images/overview-dark.png) |
+| ![ATT&CK coverage](docs/images/attack.png) | **The specimen map** (top) draws the file's own bytes: orange is packed, encrypted or compressed, blue is readable text. **The decision path** shows every step the agent took, and the **highlighter** marks the finding that decided the case. Reports export to PDF, HTML and JSON. |
+
+## What it analyses
+
+| Pipeline | Files | How |
+|---|---|---|
+| Windows programs | .exe .dll .sys .scr .cpl | Reputation, Detect It Easy, LIEF, pefile, YARA (own rules + 5,134 community rules), FLOSS, capa, static UPX unpacking; Ghidra and similarity when the agent asks; an EMBER-trained model with SHAP explanations |
+| Office documents | .doc .docx .docm .xls .xlsx .xlsm .ppt .pptx .rtf ... | oletools: VBA and Excel 4.0 macros, auto-run, DDE, remote templates, embedded programs, RTF exploits, default-password decryption |
+| PDF | .pdf | Object walk and keyword scan: JavaScript, reader exploits, heap sprays, launch actions, attachments, hidden objects |
+| Scripts | .ps1 .js .vbs .bat .cmd .hta .wsf | Decodes base64, character codes, escapes, backticks, carets and split strings layer by layer, then reads behaviour from every layer |
+
+## How it is tested
+
+Every test set is inert and is rebuilt from source in this repository; no
+malware is stored here. Expected results are written from what each file
+contains, not from MalSight's output.
+
+| Suite | Result |
+|---|---|
+| Windows programs (inert C corpus, native tools, in Docker) | 124 / 124 checks |
+| Office documents | 134 / 134 checks |
+| PDF documents | 175 / 175 checks |
+| Scripts | 195 / 195 checks |
+| Unit and integration tests | 350 passed, 1 skipped |
+| False alarms on real files | 1 of 57 Windows programs, 0 of 30 documents and 0 of 933 scripts (reputation list off; triage rules alone for documents and scripts) |
+
+How to repeat them, and what to check by hand: [docs/TESTING_STATIC.md](docs/TESTING_STATIC.md).
 
 ## Quick start
 
+With Docker (all native tools included):
+
+```bash
+docker compose up --build        # http://localhost:8000
+```
+
+Or with Python 3.11+ only; tools that are not installed fall back to internal
+parsers, and every finding says which one produced it:
+
 ```bash
 pip install -r requirements.txt
-python tests/make_fixtures.py     # generate inert test samples
-python main.py                    # dashboard on http://127.0.0.1:8000
+python tests/make_fixtures.py    # inert test samples
+python main.py                   # http://127.0.0.1:8000
+python main.py analyze samples/*.exe --report html
+python -m pytest -q
 ```
 
-That is the whole setup. No database server, no native analysis tools, no API
-keys. Every component has a working implementation out of the box.
-
-```bash
-python main.py analyze samples/*.exe --report html   # command line
-python main.py status                                # what this host can see
-python main.py datasets                              # training corpora
-python -m pytest tests/ -q                           # 179 tests
-docker compose up --build                            # with PostgreSQL
-```
+**Safety.** Samples are sealed with AES-256-GCM on arrival and never stored in
+a runnable form. Real malware belongs in its password-protected zip; see
+[Analysing real malware safely](#analysing-real-malware-safely).
 
 ---
 
-## What it does
+## How it works
 
-Upload a Windows executable, an Office document or a PDF. MalSight seals it,
-identifies it by its contents, routes it to the matching static pipeline,
-decides whether it has enough evidence, escalates if not, classifies it
-(executables), explains the classification, maps it to ATT&CK, extracts
-indicators, writes a narrative, and produces a report.
-
-| Pipeline | Files | Tools |
-|---|---|---|
-| Portable Executable | .exe .dll .sys .scr .cpl | reputation, DIE, LIEF, pefile, YARA, FLOSS, capa, UPX unpacking; Ghidra and similarity on escalation; EMBER model |
-| Office document | .doc .docx .docm .xls .xlsx .xlsm .xlsb .ppt .pptx .pptm .rtf ... | reputation, DIE, YARA, oletools (olevba, mraptor, msodde, oleobj, rtfobj, oleid) |
-| PDF document | .pdf | reputation, DIE, YARA, PDF object walk (pypdf) + pdfid-style keyword scan |
-
-Documents are judged on their evidence with standard maldoc triage rules
-(`malsight/intel/correlation.py`); the EMBER model only scores executables.
-See [docs/TESTING_STATIC.md](docs/TESTING_STATIC.md) for the test sets.
+MalSight seals a file, identifies it by its contents, routes it to the
+matching pipeline, decides whether it has enough evidence, escalates if not,
+classifies it (programs), maps it to ATT&CK, extracts indicators, writes a
+narrative and produces a report. Documents and scripts are judged on their
+evidence (`malsight/intel/correlation.py`); the model only scores programs.
 
 ```
                         ┌──────────────────────────────────────┐
@@ -541,7 +567,7 @@ malsight/
   ingest/            magic-byte identification, validation, sealing
   router/            pipeline selection
   agent/             orchestrator loop + thread-pool runner
-  tools/             the ten static tools (incl. reputation, UPX unpacker), PE parser, API intel, YARA rules
+  tools/             the static tools (incl. reputation, UPX unpacker, oletools, PDF, scripts), PE parser, API intel, YARA rules
   features/          v1 schema + vectoriser
   ml/                synthetic corpus, classifier, explainer
   assessment/        sufficiency and gap analysis
@@ -550,8 +576,11 @@ malsight/
   ai/                narrative synthesis
   reporting/         payload builder + JSON/HTML/PDF renderers
   web/               FastAPI app + Jinja templates
+  specimen.py        the map of a sample's own bytes
+  presentation.py    decision path and narrative shaping for web and reports
 tests/               unit tests, fixture generators, clean-corpus sweep,
   static_corpus/     inert C test programs + the static acceptance test (docs/TESTING_STATIC.md)
+  doc_corpus/ pdf_corpus/ script_corpus/   document and script test sets + their acceptance tests
 ```
 
 ---
@@ -563,6 +592,15 @@ prebuilt wheels. `py-tlsh` needs a C++ compiler, so it is installed only in the
 Docker image; elsewhere MalSight's own TLSH port produces identical digests.
 capa, FLOSS, Detect It Easy, UPX and Ghidra are native programs - see
 *Installing the native tools* above.
+
+## Third-party work
+
+IBM Plex is used under the SIL Open Font License (`malsight/web/static/fonts`).
+Test documents come from [oletools](https://github.com/decalage2/oletools) and
+[pdf.js](https://github.com/mozilla/pdf.js), and community rules from
+[YARA-Forge](https://github.com/YARAHQ/yara-forge); they are fetched when needed,
+not stored here. The interface was reviewed with
+[unslop](https://x.com/heydamir) by Damir Sokolovsky (CC BY 4.0).
 
 ---
 

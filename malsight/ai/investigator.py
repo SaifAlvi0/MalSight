@@ -542,8 +542,8 @@ class LocalInvestigator:
             )
         else:
             steps.append(
-                "If the document is to be opened, do it only in the isolated analysis VM "
-                "with macros and scripts disabled. Tag the analyst's conclusion "
+                "Open or run the file only in the isolated analysis VM, with macros and "
+                "scripts disabled for documents. Tag the analyst's conclusion "
                 "('confirmed-malicious' or 'confirmed-benign') so it is on record.")
 
         return [Insight(
@@ -743,6 +743,12 @@ def _describe_variant(variant: str) -> str:
         "office-ooxml": "Office Open XML document",
         "office-rtf": "Rich Text Format document",
         "pdf": "PDF document",
+        "script-powershell": "PowerShell script",
+        "script-javascript": "JScript file",
+        "script-vbscript": "VBScript file",
+        "script-batch": "Windows batch file",
+        "script-hta": "HTML application (HTA)",
+        "script-wsf": "Windows Script File",
     }.get(variant, "Windows PE image")
 
 

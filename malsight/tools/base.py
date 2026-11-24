@@ -303,6 +303,7 @@ def _ensure_loaded() -> None:
         pdf_tool,
         pefile_tool,
         reputation_tool,
+        script_tool,
         similarity_tool,
         unpack_tool,
         yara_tool,

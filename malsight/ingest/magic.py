@@ -198,6 +198,14 @@ def identify(data: bytes, declared_extension: str = "") -> FileIdentification:
                     ext, expected, ident.shape
                 )
             )
+    elif ext in SCRIPT_LANGUAGES and ident.file_format in ("text", "script", "xml", "unknown"):
+        # A script has no magic bytes: the extension names the interpreter
+        # Windows will use, and the bytes only have to be readable text.
+        if _is_script_text(data):
+            language = SCRIPT_LANGUAGES[ext]
+            ident.file_format, ident.label = "script", SCRIPT_LABELS[language]
+            ident.mime_type, ident.confidence = "text/plain", 0.8
+            ident.warnings.clear()
     elif ext in _EXPECTED_SHAPE and not ident.is_pe:
         ident.warnings.append(
             "Extension {0} implies a Windows PE but the content is {1}".format(
@@ -275,6 +283,29 @@ def _refine_zip(data: bytes, ident: FileIdentification) -> None:
             ident.label = label
             break
     ident.details["ooxml_macros"] = any(name.lower().endswith("vbaproject.bin") for name in names)
+
+
+SCRIPT_LANGUAGES = {
+    ".ps1": "powershell", ".psm1": "powershell", ".js": "javascript", ".jse": "javascript",
+    ".vbs": "vbscript", ".vbe": "vbscript", ".bat": "batch", ".cmd": "batch",
+    ".hta": "hta", ".wsf": "wsf",
+}
+SCRIPT_LABELS = {
+    "powershell": "PowerShell script", "javascript": "JScript / JavaScript file",
+    "vbscript": "VBScript file", "batch": "Windows batch file",
+    "hta": "HTML application (HTA)", "wsf": "Windows Script File",
+}
+
+
+def _is_script_text(data: bytes) -> bool:
+    """Readable text in UTF-8, UTF-16 or a single-byte code page."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    if len(data) >= 8 and data[1:200:2].count(0) >= len(data[1:200:2]) * 0.8:
+        return True
+    window = data[:65536]
+    control = sum(1 for b in window if b < 0x20 and b not in (0x09, 0x0A, 0x0C, 0x0D, 0x1A))
+    return bool(window) and control / len(window) < 0.02
 
 
 def _looks_like_text(data: bytes, sample_size: int = 4096) -> bool:

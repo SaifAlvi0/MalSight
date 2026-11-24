@@ -7,7 +7,7 @@
       </svg>
     </span>
     <span class="dropzone-title" id="dropLabel">Choose a file or drop it here</span>
-    <span class="dropzone-hint" title="{{ allowed|join(' ') }}">Executable, Office, PDF or encrypted .zip</span>
+    <span class="dropzone-hint" title="{{ allowed|join(' ') }}">Executable, Office, PDF, script or .zip</span>
     <input type="file" name="file" id="fileInput" class="vh" required
            accept="{{ allowed|join(',') }},.zip">
   </label>

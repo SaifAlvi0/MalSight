@@ -106,9 +106,13 @@ class Settings:
         ".rtf",
     })
     PDF_EXTENSIONS: frozenset = frozenset({".pdf"})
-    ALLOWED_EXTENSIONS: frozenset = PE_EXTENSIONS | OFFICE_EXTENSIONS | PDF_EXTENSIONS
+    SCRIPT_EXTENSIONS: frozenset = frozenset({
+        ".ps1", ".psm1", ".js", ".jse", ".vbs", ".vbe", ".bat", ".cmd", ".hta", ".wsf",
+    })
+    ALLOWED_EXTENSIONS: frozenset = (PE_EXTENSIONS | OFFICE_EXTENSIONS | PDF_EXTENSIONS
+                                     | SCRIPT_EXTENSIONS)
     # Declared but not yet routed - the router rejects these with a clear reason.
-    FUTURE_EXTENSIONS: frozenset = frozenset({".ps1", ".js", ".vbs"})
+    FUTURE_EXTENSIONS: frozenset = frozenset({".elf", ".so", ".apk"})
     UPLOAD_CHUNK_BYTES: int = 1024 * 1024
 
     # ---------------- Security controls ----------------

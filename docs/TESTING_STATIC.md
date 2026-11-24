@@ -160,7 +160,29 @@ or on Windows, `./.python312/python.exe tests/doc_corpus/evaluate.py inbox/offic
    shows it was opened with Excel's default password *VelvetSweatshop*, and
    `c_clean.docx` is **benign** with "no active content".
 
-## 4. Real malware (needs your supervisor's approval)
+## 4. Scripts
+
+`inbox/script-testset.zip` (password `infected`, built by
+`tests/script_corpus/build.py`) holds 24 inert scripts: each exits before its
+interesting lines, hosts use `.example`, and the "embedded program" is a header
+with no code.
+
+```bash
+docker compose run --rm app python tests/script_corpus/evaluate.py /data/inbox/script-testset.zip
+```
+
+Expected: `195/195`. By hand, **Submit** the zip and check:
+
+1. `s_nested.ps1` is **malicious**: base64 inside base64 hid a downloader, and
+   its address appears under **Indicators**.
+2. `s_ticks.ps1`, `s_format.ps1`, `s_carets.bat`, `s_encoded.ps1`: the same
+   downloader behind four other disguises, all **malicious**.
+3. `c_comment_only.ps1` is **benign**: it names those commands only in comments.
+4. `c_installer.ps1` is **suspicious**, not malicious: it downloads and runs
+   something openly, as real installers do.
+5. `s_embedded.ps1`: Evidence gives the SHA-256 of the program hidden inside.
+
+## 5. Real malware (needs your supervisor's approval)
 
 The test set proves the analysis on known behaviour. Real samples are the
 final check. With approval, download a handful of well-known samples from

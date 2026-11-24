@@ -79,7 +79,7 @@ class TestValidation:
 
     def test_rejects_planned_but_unimplemented_types(self):
         with pytest.raises(UnsupportedFileTypeError) as info:
-            validate_upload("dropper.ps1", 4096)
+            validate_upload("dropper.elf", 4096)
         assert "roadmap" in str(info.value).lower()
 
     def test_rejects_oversize_and_tiny(self):

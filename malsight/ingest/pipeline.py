@@ -123,6 +123,7 @@ _FORMATS_BY_EXTENSION_GROUP = (
     (lambda ext: ext in settings.OFFICE_EXTENSIONS, {"ole2", "ooxml", "rtf"},
      "an Office document"),
     (lambda ext: ext in settings.PDF_EXTENSIONS, {"pdf"}, "a PDF document"),
+    (lambda ext: ext in settings.SCRIPT_EXTENSIONS, {"script"}, "a script"),
 )
 
 

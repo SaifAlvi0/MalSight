@@ -409,6 +409,14 @@ _SELF_EVIDENT_KEYS = frozenset({
     "pdf.launch",                    # a PDF action that starts a program
     "pdf.embedded_executable",       # an .exe/script attached to the PDF
     "pdf.name_obfuscation",          # hex-escaped PDF names (/J#61vaScript)
+    "script.defence_tamper",         # turns off or weakens security software
+    "script.reflective_load",        # loads code straight into memory
+    "script.credential_access",      # reads stored credentials
+    "script.embedded_program",       # a Windows program inside the encoded text
+    "script.mass_encryption",        # encrypts files in bulk
+    "script.keylog",
+    "script.exfiltration",
+    "script.encoded_source",         # Microsoft Script Encoder: unreadable on purpose
 })
 # Combinations decisive enough for a malicious verdict on their own. These
 # are the standard maldoc criteria: an auto-run macro that executes and also
@@ -430,8 +438,28 @@ _DECISIVE_COMBINATIONS = (
      "a launch action that runs a command interpreter"),
     (frozenset({"pdf.autoaction", "pdf.js_obfuscation"}),
      "obfuscated JavaScript that runs automatically when the PDF opens"),
+    (frozenset({"script.scan_bypass"}),
+     "code that switches off Windows' antimalware scanning of scripts"),
+    (frozenset({"script.recovery_tamper"}),
+     "commands that destroy backups or recovery options"),
+    (frozenset({"script.remote_shell"}),
+     "a command shell connected to a remote host"),
+    (frozenset({"script.download_execute", "script.obfuscation"}),
+     "a concealed downloader that runs what it fetches"),
+    (frozenset({"script.download_execute", "script.hidden_window"}),
+     "a downloader that runs what it fetches in a hidden window"),
+    (frozenset({"script.download_execute", "script.defence_tamper"}),
+     "a downloader that weakens security software first"),
+    (frozenset({"script.reflective_load", "script.obfuscation"}),
+     "concealed code loaded straight into memory"),
+    (frozenset({"script.embedded_program", "script.reflective_load"}),
+     "a hidden Windows program loaded straight into memory"),
+    (frozenset({"script.embedded_program", "script.obfuscation"}),
+     "a hidden Windows program carried inside the script"),
+    (frozenset({"script.mass_encryption", "script.exfiltration"}),
+     "bulk file encryption together with data exfiltration"),
 )
-# Document findings that make a file suspicious - worth an analyst's look -
+# Document and script findings that make a file suspicious - worth an analyst's look -
 # though not proof of malice: legitimate templates do carry AutoOpen macros.
 # These follow oleid's risk ratings and common maldoc triage practice.
 _SUSPICIOUS_COMBINATIONS = (
@@ -451,6 +479,18 @@ _SUSPICIOUS_COMBINATIONS = (
      "JavaScript that decodes or evaluates hidden code"),
     (frozenset({"pdf.export_launch"}),
      "JavaScript that extracts an attachment and opens it"),
+    (frozenset({"script.download_execute"}),
+     "a script that runs what it downloads"),
+    (frozenset({"script.encoded_command"}),
+     "an encoded PowerShell command"),
+    (frozenset({"script.obfuscation", "script.execute"}),
+     "a script that hides its text and runs it"),
+    (frozenset({"script.persistence", "script.hidden_window"}),
+     "a hidden program that starts again after a restart"),
+    (frozenset({"script.persistence", "script.download"}),
+     "a downloader that starts again after a restart"),
+    (frozenset({"script.scheduled_task", "script.hidden_window"}),
+     "a hidden scheduled task"),
     (frozenset({"pdf.flash"}),
      "embedded Flash, which inside a PDF is almost only an exploit vector"),
 )

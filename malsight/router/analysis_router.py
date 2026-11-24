@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from malsight.core.logging_conf import get_logger
-from malsight.ingest.magic import FileIdentification
+from malsight.ingest.magic import SCRIPT_LABELS, FileIdentification
 
 log = get_logger("malsight.router")
 
@@ -135,14 +135,24 @@ PDF_PIPELINE = Pipeline(
     escalation_tools=("similarity",),
 )
 
+# Scripts: hidden layers are decoded as text, then every layer is read for
+# behaviour (script tool). YARA runs on the file as submitted.
+SCRIPT_BASELINE = ("reputation", "yara", "script")
+SCRIPT_PIPELINE = Pipeline(
+    name="script",
+    label="Script",
+    description=(
+        "PowerShell, JScript, VBScript, batch, HTA and WSF: layer-by-layer decoding of "
+        "base64, character codes, escapes and split strings, then behaviour rules over "
+        "every layer. Nothing is executed."
+    ),
+    available=True,
+    baseline_tools=SCRIPT_BASELINE,
+    escalation_tools=("similarity",),
+)
+
 # Declared, not implemented. The router names them so rejections are specific.
 PLANNED_PIPELINES = {
-    "text": Pipeline(
-        name="script",
-        label="Script",
-        description="PowerShell/JS/VBS de-obfuscation and behavioural intent scoring.",
-        available=False,
-    ),
     "elf": Pipeline(
         name="elf",
         label="Linux ELF",
@@ -152,7 +162,7 @@ PLANNED_PIPELINES = {
 }
 
 PIPELINES = {PE_PIPELINE.name: PE_PIPELINE, OFFICE_PIPELINE.name: OFFICE_PIPELINE,
-             PDF_PIPELINE.name: PDF_PIPELINE}
+             PDF_PIPELINE.name: PDF_PIPELINE, SCRIPT_PIPELINE.name: SCRIPT_PIPELINE}
 
 
 # --------------------------------------------------------------------------
@@ -179,6 +189,17 @@ def route(identification: FileIdentification) -> RoutingDecision:
             tool_plan=list(PDF_PIPELINE.baseline_tools),
             notes=["The classification model is trained on Windows executables only, so "
                    "the verdict rests on the document's evidence."])
+
+    if identification.file_format == "script":
+        language = next(key for key, label in SCRIPT_LABELS.items()
+                        if label == identification.label)
+        return RoutingDecision(
+            accepted=True, pipeline=SCRIPT_PIPELINE, variant="script-" + language,
+            reason="{0} routed to the script pipeline.".format(identification.label),
+            confidence=identification.confidence,
+            tool_plan=list(SCRIPT_PIPELINE.baseline_tools),
+            notes=["The classification model is trained on Windows executables only, so "
+                   "the verdict rests on what the script does."])
 
     planned = PLANNED_PIPELINES.get(identification.file_format)
     if planned is not None:
