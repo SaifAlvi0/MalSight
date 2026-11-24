@@ -4,16 +4,16 @@
 
 {% macro sample_cell(s) -%}
   {%- set run = s.latest_run -%}
-  <a href="/sample/{{ s.sample_id }}" class="strong truncate" style="display:block;max-width:260px;text-decoration:none">{{ s.safe_filename }}</a>
+  <a href="/sample/{{ s.sample_id }}" class="name truncate">{{ s.safe_filename }}</a>
   <span class="mono xsmall muted">{{ s.sample_id }}</span>
-  {% if run and run.status == 'completed' %}&nbsp;{{ verdict_badge(run.verdict) }}{% endif %}
+  {% if run and run.status == 'completed' %}{{ verdict_badge(run.verdict) }}{% endif %}
 {%- endmacro %}
 
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Intelligence</h1>
-    <p class="sub">What all the analyses add up to: shared indicators, ATT&amp;CK coverage, related samples and families.</p>
+    <p class="sub">What all the analyses add up to: shared indicators, techniques, related samples and families</p>
   </div>
 </div>
 
@@ -25,10 +25,10 @@
 
 {% if view == 'indicators' %}
 <!-- ======================= indicators ======================= -->
-<form method="get" class="toolbar" style="margin-bottom:16px">
+<form method="get" class="toolbar mb-16">
   <input type="hidden" name="view" value="indicators">
-  <input type="search" name="q" value="{{ q }}" placeholder="Domain, IP, URL, mutex, registry key…"
-         class="input" style="flex:1;min-width:220px" aria-label="Search indicators">
+  <input type="search" name="q" value="{{ q }}" placeholder="Domain, IP, URL, mutex, registry key"
+         class="input grow" aria-label="Search indicators">
   <select name="type" class="select" aria-label="Indicator type">
     <option value="">All types</option>
     {% for kind, count in type_counts.items() %}
@@ -43,7 +43,7 @@
 <section class="panel">
   <div class="panel-head">
     <h2>Indicators across all samples</h2>
-    <span class="meta">{{ '{:,}'.format(total) }} distinct &middot; most widely seen first</span>
+    <span class="meta">{{ '{:,}'.format(total) }} distinct, most widely seen first</span>
   </div>
   {% if indicators %}
   <div class="table-scroll">
@@ -57,13 +57,13 @@
         <tr>
           <td><span class="tag">{{ i.type }}</span></td>
           <td class="mono small break">
-            <a href="/search?q={{ i.value|urlencode }}" style="text-decoration:none" title="Samples with this indicator">{{ i.value }}</a>
+            <a href="/search?q={{ i.value|urlencode }}" class="quiet" title="Samples with this indicator">{{ i.value }}</a>
             {% if i.known_benign %}<span class="tag is-off">known benign</span>{% endif %}
           </td>
           <td class="r">
-            <span class="mono small {% if i.samples > 1 %}strong text-red{% endif %}">{{ i.samples }}</span>
+            <span class="num {% if i.samples > 1 %}strong text-red{% endif %}">{{ i.samples }}</span>
           </td>
-          <td class="r mono small">{{ '%.2f'|format(i.confidence or 0) }}</td>
+          <td class="r num">{{ '%.2f'|format(i.confidence or 0) }}</td>
           <td class="small muted nowrap">{{ i.first_seen.strftime('%Y-%m-%d') if i.first_seen else '—' }}</td>
           <td class="small muted nowrap">{{ i.last_seen.strftime('%Y-%m-%d') if i.last_seen else '—' }}</td>
         </tr>
@@ -75,7 +75,7 @@
   <div class="empty"><strong>No indicators match</strong>{% if q or type %}<a href="/intel" class="link">Clear the filters</a>{% endif %}</div>
   {% endif %}
 </section>
-<p class="small muted" style="margin-top:10px">
+<p class="small muted mt-12">
   An indicator seen in more than one sample (red count) links those samples together and is a
   stronger hunting lead than one seen once.
 </p>
@@ -95,7 +95,7 @@
 <section class="panel">
   <div class="panel-head">
     <h2>ATT&amp;CK coverage</h2>
-    <span class="heat-scale">fewer samples <i></i> more samples</span>
+    <span class="heat-scale">Fewer samples {% for h in (12, 30, 50, 70, 90) %}<i style="--heat: {{ h }}"></i>{% endfor %} more</span>
   </div>
   <p class="panel-note">
     {{ c.technique_count }} technique{{ '' if c.technique_count == 1 else 's' }} observed across
@@ -107,17 +107,16 @@
     <div class="matrix">
       {% for tactic in c.tactics %}
       <div class="matrix-col">
-        <h3>{{ tactic.tactic }}</h3>
-        <div class="tid">{{ tactic.tactic_id }}</div>
+        <h3 title="{{ tactic.tactic_id }}">{{ tactic.tactic }}</h3>
         <div class="count">{{ tactic.techniques|length }} technique{{ '' if tactic.techniques|length == 1 else 's' }}</div>
         {% for t in tactic.techniques %}
         {% set heat = (t.samples / c.peak) if c.peak else 0 %}
-        <a class="cell{% if heat > 0.55 %} hot{% endif %}" style="--heat: {{ '%.3f'|format(heat) }}"
+        <a class="cell{% if heat > 0.85 %} hot{% endif %}" style="--heat: {{ '%.3f'|format(heat) }}"
            href="https://attack.mitre.org/techniques/{{ t.technique_id.replace('.', '/') }}/" target="_blank" rel="noopener"
            title="{{ t.technique_id }} {{ t.technique }}: {{ t.samples }} sample(s)">
           <span class="n">{{ t.samples }}</span>
           <span class="cid">{{ t.technique_id }}</span>
-          {{ t.technique }}
+          {{ t.technique|replace('/', '/​') }}
         </a>
         {% endfor %}
       </div>
@@ -125,7 +124,7 @@
     </div>
   </div>
   {% else %}
-  <div class="empty">No techniques have been mapped yet.</div>
+  <div class="empty">No techniques have been mapped yet</div>
   {% endif %}
 </section>
 
@@ -147,8 +146,7 @@
           <td>{{ sample_cell(p.matched_sample) }}</td>
           <td><span class="tag mono">{{ p.method }}</span></td>
           <td class="r">
-            <span class="mono small strong">{{ '%.0f'|format(p.score) }}</span>
-            <div class="mini-meter" style="color:var(--ink)"><span style="width: {{ [p.score, 100]|min|round(0) }}%"></span></div>
+            <span class="num strong">{{ '%.0f'|format(p.score) }}</span>
           </td>
           <td class="small muted">{{ p.note }}</td>
         </tr>
@@ -172,15 +170,15 @@
   {% set top = families|map(attribute='samples')|max %}
   <div class="table-scroll">
     <table class="table">
-      <thead><tr><th>Family</th><th class="r">Samples</th><th style="width:30%"></th><th class="r">Average score</th><th class="r">Highest score</th></tr></thead>
+      <thead><tr><th>Family</th><th class="r">Samples</th><th class="w-bar"></th><th class="r">Average score</th><th class="r">Highest score</th></tr></thead>
       <tbody>
         {% for f in families %}
         <tr>
           <td class="strong">{{ f.family }}</td>
-          <td class="r mono small">{{ f.samples }}</td>
-          <td><div class="meter is-red"><span style="width: {{ (100 * f.samples / top)|round(1) }}%"></span></div></td>
-          <td class="r mono small">{{ '%.0f'|format(f.avg_score) }}</td>
-          <td class="r mono small">{{ '%.0f'|format(f.max_score) }}</td>
+          <td class="r num">{{ f.samples }}</td>
+          <td><div class="meter"><span style="width: {{ (100 * f.samples / top)|round(1) }}%"></span></div></td>
+          <td class="r num">{{ '%.0f'|format(f.avg_score) }}</td>
+          <td class="r num">{{ '%.0f'|format(f.max_score) }}</td>
         </tr>
         {% endfor %}
       </tbody>

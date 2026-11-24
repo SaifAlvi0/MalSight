@@ -4,16 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/malsight.css?v={{ version }}">
+  <link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/ibm-plex-sans-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/malsight.css?v={{ static_version }}">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   {% block head %}{% endblock %}
 </head>
 <body>
 
-<header class="topbar">
+<header class="topbar" id="topbar">
   <div class="topbar-inner">
     <a href="/" class="brand">
       <span class="brand-mark" aria-hidden="true">
@@ -22,9 +21,13 @@
         </svg>
       </span>
       <span class="brand-name">{{ app_name }}</span>
-      <span class="brand-version">v{{ version }}</span>
+      <span class="brand-version">{{ version }}</span>
     </a>
-    <nav class="nav" aria-label="Main">
+    <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mainNav">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      Menu
+    </button>
+    <nav class="nav" id="mainNav" aria-label="Main">
       {% for key, href, label in [
         ('dashboard', '/', 'Overview'),
         ('submit', '/submit', 'Submit'),
@@ -37,10 +40,10 @@
       {% endfor %}
     </nav>
     <form class="topsearch" action="/search" method="get" role="search">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-        <circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
       </svg>
-      <input type="search" name="q" value="{{ q if nav == '' and q else '' }}" placeholder="Hash, sample id or indicator"
+      <input type="search" name="q" value="{{ q if nav == '' and q else '' }}" placeholder="Hash, sample id, indicator"
              aria-label="Search samples and indicators" autocomplete="off" spellcheck="false">
       <kbd>/</kbd>
     </form>
@@ -57,21 +60,32 @@
     <p>{{ app_name }} assists analysis; it does not replace analyst judgement.</p>
   </div>
   <nav class="footer-links" aria-label="Developer">
-    <span>{{ app_tagline }} &middot; v{{ version }}</span>
+    <span>{{ app_tagline }}</span>
     <a href="/api/docs" class="link">API documentation</a>
     <a href="/api/health" class="link">Health</a>
   </nav>
 </footer>
 
 <script>
-// "/" focuses the search box, as on most analysis platforms.
-document.addEventListener('keydown', function (ev) {
-  var t = ev.target;
-  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-  var box = document.querySelector('.topsearch input');
-  if (box) { ev.preventDefault(); box.focus(); box.select(); }
-});
+(function () {
+  var bar = document.getElementById('topbar');
+  var toggle = document.getElementById('navToggle');
+  toggle.addEventListener('click', function () {
+    toggle.setAttribute('aria-expanded', bar.classList.toggle('is-open') ? 'true' : 'false');
+  });
+  // "/" focuses the search box, as on most analysis platforms.
+  document.addEventListener('keydown', function (ev) {
+    var t = ev.target;
+    if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var box = document.querySelector('.topsearch input');
+    if (!box) return;
+    ev.preventDefault();
+    bar.classList.add('is-open');
+    toggle.setAttribute('aria-expanded', 'true');
+    box.focus(); box.select();
+  });
+})();
 </script>
 
 {% macro verdict_badge(verdict, size='sm') -%}
@@ -93,8 +107,39 @@ document.addEventListener('keydown', function (ev) {
   {%- endif -%}
 {%- endmacro %}
 
-{% macro score_class(score) -%}
-  {{- 'high' if score >= 70 else ('medium' if score >= 45 else 'low') -}}
+{% macro technique_link(technique) -%}
+  <a href="https://attack.mitre.org/techniques/{{ technique.replace('.', '/') }}/" target="_blank" rel="noopener" class="link mono">{{ technique }}</a>
+{%- endmacro %}
+
+{# The finding that decided a case, under the highlighter. #}
+{% macro decided_by(finding) -%}
+  <p class="decided"><span class="hl">{{ finding.lead }}</span>{% if finding.rest %} {{ finding.rest }}{% endif %}
+    <span class="by">Decisive finding, from {{ finding.source }}{% if finding.technique %}, {{ technique_link(finding.technique) }}{% endif %}</span></p>
+{%- endmacro %}
+
+{# The agent's recorded steps, one block each, grouped into stages. #}
+{% macro decision_path(run, stages) -%}
+  <ol class="stages v-{{ run.verdict }}">
+    {% for stage in stages %}
+    <li class="stage k-{{ stage.kind }}">
+      <div class="stage-track" aria-hidden="true">{% for step in stage.steps %}<i{% if step.failed %} class="is-failed"{% endif %} title="{{ step.index }}. {{ step.name }}, {{ step.ms|duration }}"></i>{% endfor %}</div>
+      <div class="stage-title">{{ run.verdict|capitalize if stage.kind == 'verdict' else stage.title }}</div>
+      <div class="stage-note">
+        {%- if stage.kind == 'verdict' %}{{ '%.0f'|format(run.threat_score) }} of 100
+        {%- elif stage.kind == 'assessed' %}{% if stage.sufficiency is not none %}<span class="mono">{{ '%.2f'|format(stage.sufficiency) }}</span> {% endif %}{{ stage.note }}
+        {%- elif stage.kind == 'sealed' %}{{ stage.note }}
+        {%- else %}{{ stage.ms|duration }}{% endif -%}
+      </div>
+      {% if stage.kind in ('baseline', 'escalated') %}
+      <ul>
+        {% for step in stage.steps %}
+        <li{% if step.failed %} class="is-failed"{% endif %}><span>{{ step.name }}{% if step.failed %}, failed{% endif %}</span><span class="mono">{{ step.ms|duration }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
 {%- endmacro %}
 
 {% block scripts %}{% endblock %}

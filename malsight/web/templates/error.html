@@ -2,23 +2,23 @@
 {% block title %}Error {{ status }} &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
-<div style="max-width:720px">
+<div class="page-error">
   <div class="page-head">
     <div>
       <div class="error-code">HTTP {{ status }}</div>
-      <h1 style="margin-top:4px">{{ error.error.replace('_', ' ')|capitalize }}</h1>
-      <p class="sub" style="font-size:15px;color:var(--ink-soft)">{{ error.message }}</p>
+      <h1>{{ error.error.replace('_', ' ')|capitalize }}</h1>
+      <p class="sub">{{ error.message }}</p>
     </div>
   </div>
 
   {% if error.detail %}
   <details class="panel">
-    <summary class="panel-head small" style="display:list-item">Technical detail</summary>
-    <pre class="panel-body small" style="white-space:pre-wrap;overflow-x:auto">{{ error.detail }}</pre>
+    <summary>Technical detail</summary>
+    <pre class="panel-body small wrap-pre">{{ error.detail }}</pre>
   </details>
   {% endif %}
 
-  <div class="toolbar" style="margin-top:20px">
+  <div class="toolbar mt-24">
     <a href="/" class="btn btn-primary">Back to the overview</a>
     <a href="/samples" class="btn">Investigations</a>
   </div>

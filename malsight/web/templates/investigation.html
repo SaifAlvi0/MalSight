@@ -1,57 +1,56 @@
 {% extends "base.html" %}
-{% from "base.html" import verdict_badge, severity_badge, impl_badge, score_class %}
+{% from "base.html" import verdict_badge, severity_badge, impl_badge, technique_link, decided_by, decision_path %}
 {% block title %}{{ sample.sample_id }} &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 {% set running = run.status in ('queued','running') %}
 
 <!-- ============ case header ============ -->
-<div class="page-head" style="align-items:flex-start">
-  <div class="case-head" style="flex:1">
-    <div style="min-width:0;flex:1">
-      <div class="case-id"><a href="/samples" class="link">Investigations</a> / {{ sample.sample_id }}</div>
+<div class="page-head">
+  <div class="case-head">
+    <div>
+      <div class="case-id"><a href="/samples" class="link">Investigations</a> / <span class="mono">{{ sample.sample_id }}</span></div>
       <h1 class="case-title">{{ sample.safe_filename }}</h1>
       <div class="case-hash">SHA-256 {{ sample.sha256 }}</div>
       <div class="case-badges">
         {% if running %}
-          <span class="tag is-info"><span class="status-dot"></span>&nbsp;{{ run.status }}</span>
+          <span class="tag is-info"><span class="status-dot"></span>{{ run.status|capitalize }}</span>
         {% elif run.status == 'failed' %}
           <span class="tag is-danger">Failed</span>
         {% else %}
           {{ verdict_badge(run.verdict, 'lg') }}
           {{ severity_badge(run.severity) }}
         {% endif %}
-        {% if run.malware_family %}<span class="tag">Family: {{ run.malware_family }}</span>{% endif %}
+        {% if run.malware_family %}<span>{{ run.malware_family }}</span>{% endif %}
         {% for tag in (sample.tags or [])[:6] %}<span class="tag">{{ tag }}</span>{% endfor %}
       </div>
     </div>
 
     {% if not running and run.status != 'failed' %}
-    {% set band = score_class(run.threat_score) %}
     <div class="case-score">
       <div class="label">Threat score</div>
-      <div class="value score {{ band }}">{{ '%.0f'|format(run.threat_score) }}<small> / 100</small></div>
-      <div class="meter {{ {'high':'is-red','medium':'is-amber','low':'is-green'}[band] }}">
-        <span style="width: {{ run.threat_score|round(0) }}%"></span>
-      </div>
+      <div class="value score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}<small> / 100</small></div>
+      <div class="meter v-{{ run.verdict }}"><span style="width: {{ run.threat_score|round(0) }}%"></span></div>
       <div class="small muted">{{ '%.0f'|format(run.confidence * 100) }}% confidence</div>
     </div>
     {% endif %}
   </div>
 </div>
 
+{% if finding and not running %}<div class="case-decided">{{ decided_by(finding) }}</div>{% endif %}
+
 {% if run.error %}
-<div class="notice notice-red" style="margin-bottom:20px">
+<div class="notice notice-red mb-24">
   <strong>The analysis failed.</strong>
-  <pre class="small" style="margin-top:6px;white-space:pre-wrap">{{ run.error }}</pre>
+  <pre class="small mt-8 wrap-pre">{{ run.error }}</pre>
 </div>
 {% endif %}
 
 <!-- ============ actions ============ -->
-<div class="toolbar" style="margin-bottom:20px">
-  <form action="/run/{{ run.run_id }}/report" method="post" class="toolbar" style="gap:6px">
-    <select name="fmt" class="select" aria-label="Report format" style="padding:6px 8px">
-      {% for f in formats %}<option value="{{ f }}">{{ f|upper }}</option>{% endfor %}
+<div class="toolbar mb-24">
+  <form action="/run/{{ run.run_id }}/report" method="post" class="toolbar">
+    <select name="fmt" class="select" aria-label="Report format">
+      {% for f in formats %}<option value="{{ f }}" {% if f == 'pdf' %}selected{% endif %}>{{ f|upper }}</option>{% endfor %}
     </select>
     <button class="btn btn-primary">Export report</button>
   </form>
@@ -69,8 +68,8 @@
         isolated analysis VM, only if the VM passes the isolation check and only with
         the approval note below, which is written to the audit log.
       </p>
-      <input name="approve" placeholder="Approval note, e.g. ticket reference" class="input" style="width:100%">
-      <button class="btn btn-amber btn-block">Request dynamic analysis</button>
+      <input name="approve" placeholder="Approval note, e.g. ticket reference" class="input w-full">
+      <button class="btn btn-primary btn-block">Request dynamic analysis</button>
     </form>
   </details>
   {% endif %}
@@ -79,20 +78,22 @@
 
   <span class="small muted">Analyst label</span>
   {% set tags = sample.tags or [] %}
-  {% for value, label, cls in [
-    ('confirmed-malicious', 'Malicious', 'btn-red'),
-    ('confirmed-benign', 'Benign', 'btn-green'),
-    ('clear', 'Clear', '')] %}
+  <div class="segmented">
+  {% for value, label in [
+    ('confirmed-malicious', 'Malicious'),
+    ('confirmed-benign', 'Benign'),
+    ('clear', 'Clear')] %}
   <form action="/sample/{{ sample.sample_id }}/label" method="post">
     <input type="hidden" name="label" value="{{ value }}">
-    <button class="btn btn-sm {{ cls }}{% if value in tags %} is-selected{% endif %}"
+    <button class="btn{% if value in tags %} is-selected{% endif %}"
             {% if value in tags %}aria-pressed="true"{% endif %}>{{ label }}</button>
   </form>
   {% endfor %}
+  </div>
 </div>
 
 {% if running %}
-<div class="notice notice-blue" id="progress" style="margin-bottom:20px">
+<div class="notice notice-blue mb-24" id="progress">
   <strong>The orchestrator agent is working on this sample.</strong>
   <span id="progressPhase" class="muted">{{ job.phase if job else 'queued' }}</span>.
   This page refreshes itself when the run finishes.
@@ -118,23 +119,56 @@
 </div>
 
 <!-- ---------- narrative ---------- -->
-<section data-panel="narrative" class="stack-sm">
-  {% for insight in run.insights %}
-  <article class="panel{% if insight.kind == 'verification' %} accent-amber{% elif insight.kind == 'recommendation' %} accent-ink{% endif %}">
+{% macro insight_card(insight) %}
+  <article class="panel insight">
     <div class="panel-head">
       <h3>{{ insight.title }}</h3>
-      <span class="tags"><span class="tag">{{ insight.kind }}</span><span class="tag is-off">{{ insight.backend }}</span></span>
+      <span class="meta">
+        {%- if insight.grounded_in %}Based on {{ insight.grounded_in|length }} evidence record{{ '' if insight.grounded_in|length == 1 else 's' }}{% endif -%}
+        {%- if insight.backend != 'local' %}{% if insight.grounded_in %}, {% endif %}written by {{ insight.backend }}{% endif -%}
+      </span>
     </div>
     <div class="panel-body">
-      <div class="prose">{{ insight.body }}</div>
-      {% if insight.grounded_in %}
-      <p class="xsmall faint" style="margin-top:10px">Based on {{ insight.grounded_in|length }} evidence record{{ '' if insight.grounded_in|length == 1 else 's' }}</p>
+      {% for block in insight.body|insight_blocks %}
+      {% if block['type'] == 'text' %}<p>{{ block.text }}</p>
+      {% else %}
+      {% set graded = block['items']|selectattr('severity')|list|length > 0 %}
+      <ul class="findings{% if not graded %}{{ ' numbered' if block.ordered and block['items']|length > 1 else ' plain' }}{% endif %}">
+        {% for item in block['items'] %}
+        <li>
+          {% if graded %}<div>{% if item.severity == 'blocking' %}<span class="tag is-warn">Blocking</span>{% elif item.severity %}{{ severity_badge(item.severity) }}{% endif %}</div>{% endif %}
+          <div>
+            <div class="text">{{ item.text }}</div>
+            {% for label, note in item.notes %}<div class="from">{{ label }}: {{ note }}</div>{% endfor %}
+            {% if item.source or item.technique %}
+            <div class="from">
+              {%- if item.source %}{{ item.source }}, weight {{ item.weight }}{% endif -%}
+              {%- if item.technique %}{% if item.source %}, {% endif %}{{ technique_link(item.technique) }}{% endif -%}
+            </div>
+            {% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
       {% endif %}
+      {% endfor %}
     </div>
   </article>
+{% endmacro %}
+{% set side_kinds = ['verification', 'gap', 'recommendation', 'next_step'] %}
+<section data-panel="narrative">
+  {% if run.insights %}
+  <div class="grid-main-aside narrative">
+    <div class="stack">
+      {% for insight in run.insights if insight.kind not in side_kinds %}{{ insight_card(insight) }}{% endfor %}
+    </div>
+    <div class="stack">
+      {% for insight in run.insights if insight.kind in side_kinds %}{{ insight_card(insight) }}{% endfor %}
+    </div>
+  </div>
   {% else %}
-  <div class="panel empty">No narrative has been written for this run.</div>
-  {% endfor %}
+  <div class="panel empty">No narrative has been written for this run</div>
+  {% endif %}
 </section>
 
 <!-- ---------- evidence ---------- -->
@@ -162,10 +196,10 @@
         </div>
         {% endfor %}
       </div>
-      <p class="small" style="color:var(--ink-soft)">{{ assessment.rationale }}</p>
+      <p class="soft">{{ assessment.rationale|tidy }}</p>
 
       {% if assessment.missing_evidence %}
-      <h4 class="small strong" style="margin-top:16px">Missing evidence</h4>
+      <h4 class="strong mt-12">Missing evidence</h4>
       {% for gap in assessment.missing_evidence %}
       <div class="notice notice-amber">
         <strong>{{ gap.description }}</strong>{% if gap.blocking %} <span class="tag is-warn">blocking</span>{% endif %}
@@ -196,7 +230,7 @@
             <td class="nowrap">{{ severity_badge(e.severity) }}</td>
             <td>
               <div class="mono small">{{ e.key }}</div>
-              <div class="small" style="margin-top:2px;color:var(--ink-soft)">{{ e.description }}</div>
+              <div class="soft mt-4">{{ e.description|tidy }}</div>
               {% if e.attack_technique %}
               <a href="https://attack.mitre.org/techniques/{{ e.attack_technique.replace('.', '/') }}/"
                  target="_blank" rel="noopener" class="link mono xsmall">{{ e.attack_technique }}</a>
@@ -204,7 +238,7 @@
             </td>
             <td class="nowrap small">
               {{ e.source_tool }}
-              <div style="margin-top:3px">{{ impl_badge(e.implementation) }}</div>
+              <div class="mt-4">{{ impl_badge(e.implementation) }}</div>
             </td>
             <td class="r mono small nowrap">
               {{ '%.2f'|format(e.weight) }}
@@ -234,12 +268,12 @@
       <ul class="rows">
         {% for t in tactic.techniques %}
         <li>
-          <div style="display:flex;justify-content:space-between;gap:8px">
+          <div class="between">
             <a href="{{ t.to_dict().url }}" target="_blank" rel="noopener" class="link mono small">{{ t.full_id }}</a>
             <span class="mono xsmall muted">{{ '%.0f'|format(t.confidence * 100) }}%</span>
           </div>
-          <div class="small strong" style="margin-top:2px">{{ t.subtechnique_name or t.technique_name }}</div>
-          <div class="xsmall muted" style="margin-top:2px">{{ t.rationale }}</div>
+          <div class="strong">{{ t.subtechnique_name or t.technique_name }}</div>
+          <div class="small muted">{{ t.rationale|tidy }}</div>
         </li>
         {% endfor %}
       </ul>
@@ -247,7 +281,7 @@
     {% endfor %}
   </div>
   {% else %}
-  <div class="panel empty">No ATT&amp;CK techniques were mapped from weighted evidence.</div>
+  <div class="panel empty">No ATT&amp;CK techniques were mapped from weighted evidence</div>
   {% endif %}
 </section>
 
@@ -262,7 +296,7 @@
     <div class="panel-head"><h3>Actionable indicators</h3><span class="meta">{{ actionable_iocs|length }}</span></div>
     <div class="table-scroll">
       <table class="table">
-        <thead><tr><th>Type</th><th>Indicator</th><th>Context</th><th>Source</th><th class="r">Conf.</th></tr></thead>
+        <thead><tr><th>Type</th><th>Indicator</th><th>Context</th><th>Source</th><th class="r">Confidence</th></tr></thead>
         <tbody>
           {% for i in actionable_iocs %}
           <tr>
@@ -278,12 +312,12 @@
     </div>
   </div>
   {% else %}
-  <div class="panel empty">No actionable indicators were recovered.</div>
+  <div class="panel empty">No actionable indicators were recovered</div>
   {% endif %}
 
   {% if benign_iocs %}
   <details class="panel">
-    <summary class="panel-head small" style="display:list-item">
+    <summary>
       {{ benign_iocs|length }} known-benign indicator{{ '' if benign_iocs|length == 1 else 's' }} hidden
     </summary>
     <div class="panel-body tags">
@@ -303,8 +337,8 @@
       <span class="meta">{{ classification.model_name }} ({{ classification.model_source }}), {{ classification.calibration_method }} calibration</span>
     </div>
     <div class="panel-body stack-sm">
-      <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px">
-        <span class="score {{ 'high' if malicious else 'low' }}" style="font-size:30px;{% if not malicious %}color:var(--green){% endif %}">
+      <div class="toolbar">
+        <span class="score prob-figure v-{{ 'malicious' if malicious else 'benign' }}">
           {{ '%.1f'|format(classification.calibrated_probability * 100) }}%
         </span>
         <span class="muted">probability malicious &middot; {{ classification.confidence_band.replace('_',' ') }} confidence</span>
@@ -347,8 +381,8 @@
     <ul class="rows">
       {% for s in shap %}
       <li>
-        <div style="display:flex;justify-content:space-between;gap:12px">
-          <span class="small strong">{{ s.feature_label }}</span>
+        <div class="between">
+          <span class="strong">{{ s.feature_label }}</span>
           <span class="mono small {{ 'text-red' if s.shap_value > 0 else 'text-green' }}">{{ '%+.4f'|format(s.shap_value) }}</span>
         </div>
         <div class="diverging">
@@ -356,14 +390,14 @@
           <div class="axis"></div>
           <div class="pos">{% if s.shap_value > 0 %}<span style="width: {{ (100 * s.shap_value / peak)|round(1) }}%"></span>{% endif %}</div>
         </div>
-        <div class="xsmall muted" style="margin-top:4px">{{ s.explanation }}</div>
+        <div class="small muted mt-4">{{ s.explanation }}</div>
       </li>
       {% endfor %}
     </ul>
   </div>
   {% endif %}
   {% else %}
-  <div class="panel empty">No classification was produced.</div>
+  <div class="panel empty">No classification for this run. Documents are judged on their evidence; the model scores executables only</div>
   {% endif %}
 </section>
 
@@ -372,7 +406,7 @@
   {% if dynamic %}
   <div class="panel">
     <div class="panel-head">
-      <h3>{{ 'Behavioural projection' if dynamic.simulated else 'Behavioural analysis' }} <span class="muted" style="font-weight:400">&middot; {{ dynamic.backend }}</span></h3>
+      <h3>{{ 'Behavioural projection' if dynamic.simulated else 'Behavioural analysis' }} <span class="muted">{{ dynamic.backend }}</span></h3>
       {% if dynamic.simulated %}
         <span class="tag is-warn">projected, not executed</span>
       {% else %}
@@ -392,7 +426,7 @@
       {% endif %}
       {% if dynamic.approved_by %}<p class="small muted">Approved by {{ dynamic.approved_by }}</p>{% endif %}
     </div>
-    <div class="table-scroll" style="border-top:1px solid var(--rule)">
+    <div class="table-scroll">
       <table class="table">
         <thead><tr>
           <th class="r">+ms</th><th>Source</th><th>Operation</th><th>Target</th>
@@ -424,26 +458,35 @@
 </section>
 
 <!-- ---------- agent timeline ---------- -->
-<section data-panel="timeline" hidden>
+<section data-panel="timeline" class="stack" hidden>
+  {% if run.steps %}
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Decision path</h3>
+      <span class="meta">{{ run.steps|length }} steps in {{ run.duration_ms|duration }}</span>
+    </div>
+    {{ decision_path(run, decision_stages(run)) }}
+  </div>
+  {% endif %}
   <div class="panel">
     <div class="panel-head">
       <h3>Orchestrator decisions</h3>
-      <span class="meta">{{ run.iterations }} iteration{{ '' if run.iterations == 1 else 's' }} &middot; stopped: {{ run.stop_reason }}</span>
+      <span class="meta">{{ run.iterations }} round{{ '' if run.iterations == 1 else 's' }}</span>
     </div>
     <p class="panel-note">Every action the agent took, with the reasoning it recorded at the time.</p>
     <ol class="timeline">
       {% for step in run.steps %}
       <li class="{% if step.status == 'failed' %}is-failed{% elif step.phase in ('conclude','correlate') %}is-key{% endif %}">
         <span class="idx">{{ step.step_index }}</span>
-        <div style="min-width:0">
+        <div class="grow">
           <div class="line">
-            <span class="action">{{ step.action }}</span>
+            <span class="action">{{ step.action|replace('_', ' ') }}</span>
             <span class="tag">{{ step.phase }}</span>
             {% if step.target %}<span class="mono xsmall">{{ step.target }}</span>{% endif %}
             {% if step.decision %}<span class="xsmall muted">&rarr; {{ step.decision }}</span>{% endif %}
-            <span class="when">iter {{ step.iteration }} &middot; {{ step.duration_ms }} ms</span>
+            <span class="when">round {{ step.iteration + 1 }}, {{ step.duration_ms|duration }}</span>
           </div>
-          <p class="small" style="margin-top:3px;color:var(--ink-soft)">{{ step.rationale }}</p>
+          <p class="soft mt-4">{{ step.rationale|tidy }}</p>
         </div>
       </li>
       {% endfor %}
@@ -476,7 +519,7 @@
               {% if t.error %}<div class="xsmall text-red">{{ t.error|truncate(90) }}</div>{% endif %}
             </td>
             <td class="r mono small">{{ t.evidence_count }}</td>
-            <td class="r mono small muted nowrap">{{ '{:,}'.format(t.duration_ms or 0) }} ms</td>
+            <td class="r num muted nowrap">{{ t.duration_ms|duration }}</td>
           </tr>
           {% endfor %}
         </tbody>

@@ -6,10 +6,7 @@
 <div class="page-head">
   <div>
     <h1>System</h1>
-    <p class="sub">
-      What this installation can actually run. Each analysis records which implementation
-      produced every finding, so this page matches what the reports say.
-    </p>
+    <p class="sub">What this installation can run. Every finding records which of these produced it</p>
   </div>
 </div>
 
@@ -55,7 +52,7 @@
             <td class="mono small">{{ n.name }}</td>
             <td>
               {% if n.available and n.source == 'library' %}
-                <span class="tag is-native" title="Used in-process as a Python library">library</span>
+                <span class="tag is-ok" title="Used in-process as a Python library">library</span>
               {% elif n.available and n.source == 'container' %}
                 <span class="tag is-info" title="The pinned Linux build from the MalSight image, run in an isolated container (no network, read-only)">container</span>
               {% elif n.available %}
@@ -77,15 +74,15 @@
     <ul class="rows">
       {% for p in pipelines %}
       <li>
-        <div style="display:flex;align-items:center;gap:8px">
+        <div class="toolbar">
           <span class="strong">{{ p.label }}</span>
           {% if p.available %}<span class="tag is-ok">active</span>{% else %}<span class="tag is-off">planned</span>{% endif %}
         </div>
-        <p class="small muted" style="margin-top:3px">{{ p.description }}</p>
+        <p class="small muted mt-4">{{ p.description }}</p>
         {% if p.baseline_tools or p.escalation_tools %}
-        <div class="tags" style="margin-top:8px">
-          {% for t in p.baseline_tools %}<span class="tag mono">{{ t }}</span>{% endfor %}
-          {% for t in p.escalation_tools %}<span class="tag mono is-warn" title="Escalation tool">{{ t }}</span>{% endfor %}
+        <div class="tags mt-8">
+          {% for t in p.baseline_tools %}<span class="tag">{{ t }}</span>{% endfor %}
+          {% for t in p.escalation_tools %}<span class="tag is-off" title="Escalation tool, added when the agent needs more evidence">{{ t }}</span>{% endfor %}
         </div>
         {% endif %}
       </li>
@@ -148,7 +145,7 @@
         {% for key in shown %}
         <div>
           <div class="label">{{ {'roc_auc':'ROC AUC','f1':'F1','brier':'Brier score'}.get(key, key|capitalize) }}</div>
-          <div class="value mono">{{ '%.4f'|format(model_card.metrics[key]) }}</div>
+          <div class="value">{{ '%.4f'|format(model_card.metrics[key]) }}</div>
         </div>
         {% endfor %}
       </div>
@@ -170,12 +167,12 @@
       {% if model_card.get('archetypes') %}
       <details>
         <summary class="small link">Training archetypes ({{ model_card.archetypes|length }}): what the model actually learned</summary>
-        <ul class="rows" style="margin-top:8px;border-top:1px solid var(--rule)">
+        <ul class="rows flush mt-8">
           {% for a in model_card.archetypes %}
-          <li style="padding-left:0;padding-right:0">
+          <li>
             <span class="mono small">{{ a.name }}</span>
             <span class="tag {{ 'is-danger' if a.label == 'malicious' else 'is-ok' }}">{{ a.label }}</span>
-            <p class="xsmall muted" style="margin-top:2px">{{ a.description }}</p>
+            <p class="small muted mt-4">{{ a.description }}</p>
           </li>
           {% endfor %}
         </ul>
@@ -194,17 +191,17 @@
     {% set peak = importances[0].importance %}
     <ul class="rows">
       {% for f in importances %}
-      <li style="padding-top:8px;padding-bottom:8px">
-        <div style="display:flex;justify-content:space-between;gap:8px">
+      <li>
+        <div class="between">
           <span class="small truncate">{{ f.label }}</span>
-          <span class="mono xsmall muted">{{ '%.4f'|format(f.importance) }}</span>
+          <span class="num small muted">{{ '%.4f'|format(f.importance) }}</span>
         </div>
-        <div class="meter" style="margin-top:4px"><span style="width: {{ (100 * f.importance / peak)|round(1) }}%"></span></div>
+        <div class="meter mt-8"><span style="width: {{ (100 * f.importance / peak)|round(1) }}%"></span></div>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <div class="empty">Available once a model is trained.</div>
+    <div class="empty">Available once a model is trained</div>
     {% endif %}
   </section>
 </div>

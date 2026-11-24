@@ -1,33 +1,29 @@
 {% extends "base.html" %}
-{% from "base.html" import verdict_badge, severity_badge, score_class %}
+{% from "base.html" import verdict_badge, severity_badge %}
 {% block title %}Investigations &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Investigations</h1>
-    <p class="sub">
-      {{ '{:,}'.format(total) }} sample{{ '' if total == 1 else 's' }} indexed.
-      Search by sample id, filename, MD5, SHA-1 or SHA-256.
-    </p>
+    <p class="sub">{{ '{:,}'.format(total) }} sample{{ '' if total == 1 else 's' }}</p>
   </div>
   <a href="/submit" class="btn btn-primary">Submit a sample</a>
 </div>
 
 {% if upload_accepted or upload_rejected %}
-<div class="notice {{ 'notice-amber' if upload_rejected else 'notice-blue' }}" style="margin-bottom:16px">
+<div class="notice {{ 'notice-amber' if upload_rejected else 'notice-blue' }} mb-16">
   <strong>Archive uploaded.</strong>
   {{ upload_accepted }} file{{ '' if upload_accepted == 1 else 's' }} accepted and queued for analysis.
   {% if upload_rejected %}
-  {{ upload_rejected|length }} rejected because they are not analysable Windows programs
-  (empty, not a PE file, or otherwise unsupported): <span class="mono small">{{ upload_rejected|join(', ') }}</span>.
+  {{ upload_rejected|length }} rejected because MalSight has no pipeline for their contents: <span class="mono small">{{ upload_rejected|join(', ') }}</span>.
   {% endif %}
 </div>
 {% endif %}
 
-<form method="get" class="toolbar" style="margin-bottom:16px">
-  <input type="search" name="q" value="{{ q }}" placeholder="Id, filename or hash"
-         class="input" style="flex:1;min-width:220px" aria-label="Search">
+<form method="get" class="toolbar mb-16">
+  <input type="search" name="q" value="{{ q }}" placeholder="Sample id, filename or hash"
+         class="input grow" aria-label="Search">
   <select name="verdict" class="select" aria-label="Verdict">
     <option value="">Any verdict</option>
     {% for v in ['malicious','suspicious','benign','unknown'] %}
@@ -50,53 +46,50 @@
     <table class="table">
       <thead><tr>
         <th>Sample</th>
-        <th>Type</th>
-        <th class="r">Size</th>
-        <th class="r">Entropy</th>
+        <th class="hide-sm">Type</th>
+        <th class="r hide-sm">Size</th>
+        <th class="r hide-sm">Entropy</th>
         <th>Verdict</th>
         <th class="r">Score</th>
-        <th>Severity</th>
-        <th>Tags</th>
-        <th>Submitted</th>
+        <th class="hide-sm">Severity</th>
+        <th class="hide-sm">Tags</th>
+        <th class="hide-sm">Submitted</th>
       </tr></thead>
       <tbody>
         {% for s in samples %}
         {% set run = s.latest_run %}
-        <tr class="link{% if run and run.status == 'completed' %} stripe-{{ run.verdict }}{% endif %}" onclick="location.href='/sample/{{ s.sample_id }}'">
+        <tr class="link" onclick="location.href='/sample/{{ s.sample_id }}'">
           <td>
-            <a href="/sample/{{ s.sample_id }}" class="strong truncate" style="display:block;max-width:280px;text-decoration:none">{{ s.safe_filename }}</a>
+            <a href="/sample/{{ s.sample_id }}" class="name truncate">{{ s.safe_filename }}</a>
             <div class="mono xsmall muted">{{ s.sample_id }}</div>
-            <div class="mono xsmall faint truncate" style="max-width:280px">{{ s.sha256 }}</div>
+            <div class="mono xsmall muted" title="{{ s.sha256 }}">{{ s.sha256[:24] }}</div>
           </td>
-          <td class="small">
+          <td class="hide-sm">
             {{ s.file_format }}{% if s.architecture %} / {{ s.architecture }}{% endif %}
             {% if not s.extension_matches_content %}
               <div><span class="tag is-warn" title="The extension does not match the file contents">extension mismatch</span></div>
             {% endif %}
           </td>
-          <td class="r mono small nowrap">{{ s.size|human_bytes }}</td>
-          <td class="r mono small {% if s.entropy >= 7.2 %}text-amber strong{% else %}muted{% endif %}">{{ '%.2f'|format(s.entropy) }}</td>
+          <td class="r num nowrap hide-sm">{{ s.size|human_bytes }}</td>
+          <td class="r num hide-sm {% if s.entropy >= 7.2 %}text-amber strong{% else %}muted{% endif %}">{{ '%.2f'|format(s.entropy) }}</td>
           <td class="nowrap">
             {% if run and run.status in ('running','queued') %}
-              <span class="muted small">{{ run.status }}&hellip;</span>
+              <span class="muted">{{ run.status|capitalize }}</span>
             {% elif run and run.status == 'failed' %}
-              <span class="text-red small strong">Failed</span>
+              <span class="text-red strong">Failed</span>
             {% elif run %}{{ verdict_badge(run.verdict) }}
             {% else %}<span class="faint small">Not analysed</span>{% endif %}
           </td>
           {% if run %}
-          <td class="r score {{ score_class(run.threat_score) }}">
-            {{ '%.0f'|format(run.threat_score) }}
-            <div class="mini-meter"><span style="width: {{ run.threat_score|round(0) }}%"></span></div>
-          </td>
+          <td class="r score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}</td>
           {% else %}<td class="r faint">—</td>{% endif %}
-          <td>{% if run %}{{ severity_badge(run.severity) }}{% endif %}</td>
-          <td>
-            <div class="tags" style="max-width:200px">
+          <td class="hide-sm">{% if run %}{{ severity_badge(run.severity) }}{% endif %}</td>
+          <td class="hide-sm">
+            <div class="tags">
               {% for tag in (s.tags or [])[:4] %}<span class="tag">{{ tag }}</span>{% endfor %}
             </div>
           </td>
-          <td class="small nowrap">
+          <td class="nowrap hide-sm num">
             {{ s.created_at.strftime('%Y-%m-%d %H:%M') if s.created_at else '—' }}
             <div class="xsmall faint">{{ s.submitted_by }}</div>
           </td>
@@ -115,7 +108,7 @@
 
 {% if pages > 1 %}
 {% set qs = '&q=' ~ q|urlencode ~ '&status=' ~ status|urlencode ~ '&verdict=' ~ verdict|urlencode %}
-<nav class="toolbar" style="justify-content:center;margin-top:16px" aria-label="Pages">
+<nav class="pager" aria-label="Pages">
   {% if page > 1 %}<a href="?page={{ page - 1 }}{{ qs }}" class="btn btn-sm">Previous</a>{% endif %}
   <span class="small muted">Page {{ page }} of {{ pages }}</span>
   {% if page < pages %}<a href="?page={{ page + 1 }}{{ qs }}" class="btn btn-sm">Next</a>{% endif %}

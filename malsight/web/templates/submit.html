@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>Submit a sample</h1>
-    <p class="sub">Upload a Windows executable, an Office document or a PDF - or an encrypted .zip of samples - for the agent to investigate.</p>
+    <p class="sub">A Windows executable, an Office document, a PDF, or an encrypted .zip of samples</p>
   </div>
 </div>
 
@@ -20,19 +20,19 @@
     <section class="panel">
       <div class="panel-head"><h2>What happens next</h2></div>
       <ol class="rows">
-        {% for phase, title, text in [
-          ('prepare', 'Sealed into quarantine', 'The file is hashed, identified by its contents and stored encrypted. It is never kept in a runnable form.'),
-          ('route', 'Pipeline chosen', 'The router picks the analysis pipeline for the file type and architecture.'),
-          ('collect', 'Baseline tools', 'Executables: reputation, DIE, LIEF, pefile, YARA, FLOSS, capa and static unpacking. Office files: oletools. PDFs: the PDF object walk. Each records which implementation produced its findings.'),
-          ('assess', 'Evidence assessed', 'The agent scores how complete the evidence is. If it is not enough, it chooses further tools.'),
-          ('escalate', 'Escalation if needed', 'Ghidra (executables) and similarity search are added when the first pass leaves gaps.'),
-          ('classify', 'Classified and explained', 'For executables, the trained model scores the sample and SHAP shows which features drove the score. Documents are judged on their evidence.'),
-          ('conclude', 'Verdict and report', 'Evidence, model output and ATT&CK mappings are combined into a verdict with a written narrative.')] %}
-        <li style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px">
-          <span class="legend"><i class="ph-{{ phase }}" style="height:18px;margin-top:1px"></i></span>
+        {% for kind, title, text in [
+          ('sealed', 'Sealed into quarantine', 'The file is hashed, identified by its contents and stored encrypted. It is never kept in a runnable form.'),
+          ('sealed', 'Pipeline chosen', 'The router picks the analysis pipeline for the file type and architecture.'),
+          ('baseline', 'Baseline tools', 'Executables get reputation, DIE, LIEF, pefile, YARA, FLOSS, capa and static unpacking. Office files get oletools. PDFs get the object walk. Each records which implementation produced its findings.'),
+          ('assessed', 'Evidence assessed', 'The agent scores how complete the evidence is. If it is not enough, it chooses further tools.'),
+          ('escalated', 'More tools, if needed', 'Ghidra (executables) and similarity search are added when the first pass leaves gaps.'),
+          ('weighed', 'Classified and explained', 'For executables, the trained model scores the sample and SHAP shows which features drove the score. Documents are judged on their evidence.'),
+          ('verdict', 'Verdict and report', 'Evidence, model output and ATT&CK mappings are combined into a verdict with a written narrative.')] %}
+        <li class="step-row">
+          <i class="step-key k-{{ kind }}" aria-hidden="true"></i>
           <div>
             <div class="strong">{{ title }}</div>
-            <p class="small muted" style="margin-top:1px">{{ text }}</p>
+            <p class="small muted">{{ text }}</p>
           </div>
         </li>
         {% endfor %}
@@ -50,8 +50,8 @@
 
     <section class="panel">
       <div class="panel-head"><h2>Dynamic analysis</h2></div>
-      <div class="panel-body small">
-        Active backend: <strong>{{ dynamic_backend }}</strong>.
+      <div class="panel-body">
+        Active backend: <span class="strong">{{ dynamic_backend }}</span>.
         {% if dynamic_backend == 'projection' %}
         Samples are never executed; behaviour is forecast from static findings.
         {% else %}
@@ -69,20 +69,20 @@
         {% set run = s.latest_run %}
         <li class="link-row">
           <a href="/sample/{{ s.sample_id }}">
-            <span style="min-width:0">
+            <span class="grow">
               <span class="strong truncate" style="display:block">{{ s.safe_filename }}</span>
               <span class="mono xsmall muted">{{ s.sample_id }}</span>
             </span>
             <span>
               {% if run and run.status == 'completed' %}{{ verdict_badge(run.verdict) }}
-              {% elif run %}<span class="small muted">{{ run.status }}</span>{% endif %}
+              {% elif run %}<span class="small muted">{{ run.status|capitalize }}</span>{% endif %}
             </span>
           </a>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <div class="empty">Nothing submitted yet.</div>
+      <div class="empty">Nothing submitted yet</div>
       {% endif %}
     </section>
   </div>

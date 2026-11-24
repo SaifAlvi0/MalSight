@@ -20,6 +20,7 @@ Security posture of this layer
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 from pathlib import Path
 from urllib.parse import urlencode
@@ -51,6 +52,7 @@ from malsight.reporting import service as report_service
 from malsight.reporting.renderers import available_formats
 from malsight.router.analysis_router import describe_pipelines
 from malsight.tools.base import tool_catalog
+from malsight.web import presentation
 
 log = get_logger("malsight.web")
 
@@ -76,9 +78,14 @@ def create_app() -> FastAPI:
     templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
     templates.env.filters["human_bytes"] = _human_bytes
     templates.env.filters["short"] = _short
+    templates.env.filters["duration"] = presentation.duration
+    templates.env.filters["tidy"] = presentation.tidy
+    templates.env.filters["insight_blocks"] = presentation.insight_blocks
     templates.env.globals.update(
         app_name=settings.APP_NAME, app_tagline=settings.APP_TAGLINE,
-        version=settings.VERSION,
+        version=settings.VERSION, decision_stages=presentation.decision_stages,
+        stage_of=presentation.stage_of,
+        static_version=_static_version(),
     )
 
     @app.on_event("startup")
@@ -128,10 +135,16 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard(request: Request, session: Session = Depends(get_session)):
+        runs = repo.list_runs(session, limit=12)
+        latest = next((r for r in runs if r.status == "completed"), None)
+        latest = repo.get_run_full(session, latest.run_id) if latest else None
         return templates.TemplateResponse("dashboard.html", {
             "request": request,
             "stats": repo.dashboard_stats(session),
-            "runs": repo.list_runs(session, limit=12),
+            "runs": runs,
+            "latest": latest,
+            "latest_finding": presentation.decisive_finding(latest.evidence, latest.verdict)
+            if latest else None,
             "allowed": sorted(settings.ALLOWED_EXTENSIONS),
             "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
             "active_jobs": get_runner().active(),
@@ -272,6 +285,7 @@ def create_app() -> FastAPI:
             "classification": classification,
             "shap": classification.shap_values if classification else [],
             "assessment": assessment,
+            "finding": presentation.decisive_finding(evidence, run.verdict),
             "supporting": [e for e in evidence if e.direction == "supporting"],
             "contradictory": [e for e in evidence if e.direction == "contradictory"],
             "context_evidence": [e for e in evidence if e.direction == "neutral"],
@@ -644,6 +658,14 @@ def _attack_by_tactic(mappings) -> list:
         })
         bucket["techniques"].append(mapping)
     return sorted(buckets.values(), key=lambda b: b["tactic_id"])
+
+
+def _static_version() -> str:
+    """Changes whenever the stylesheet does, so browsers never use a stale copy."""
+    try:
+        return hashlib.sha256((STATIC_DIR / "malsight.css").read_bytes()).hexdigest()[:10]
+    except OSError:
+        return settings.VERSION
 
 
 def _human_bytes(value) -> str:

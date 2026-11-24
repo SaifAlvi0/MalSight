@@ -1,22 +1,18 @@
 {% extends "base.html" %}
-{% from "base.html" import verdict_badge, severity_badge, score_class %}
+{% from "base.html" import verdict_badge, severity_badge, decided_by, decision_path %}
 {% block title %}Overview &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
-  <div>
-    <h1>Overview</h1>
-    <p class="sub">Submitted samples, recent verdicts and what the analyses found.</p>
-  </div>
-  <span class="muted small" id="today"></span>
+  <h1>Overview</h1>
+  <span class="muted" id="today"></span>
 </div>
 
 <div class="stack">
 
   {% set analysed = stats.malicious + stats.suspicious + stats.benign + stats.unknown %}
-  {% set per_run = (stats.total_evidence / stats.total_runs)|round(0)|int if stats.total_runs else 0 %}
   <div class="figures">
-    <a class="figure" href="/samples">
+    <a class="figure lead" href="/samples">
       <div class="figure-label">Samples</div>
       <div class="figure-value">{{ '{:,}'.format(stats.total_samples) }}</div>
       <div class="figure-foot">{{ '{:,}'.format(stats.total_runs) }} analyses run</div>
@@ -24,32 +20,108 @@
     {% for label, value, tone, filter in [
       ('Malicious', stats.malicious, 'red', 'malicious'),
       ('Suspicious', stats.suspicious, 'amber', 'suspicious'),
-      ('Benign', stats.benign, 'green', 'benign')] %}
-    {% set share = (100 * value / analysed)|round(0)|int if analysed else 0 %}
+      ('Benign', stats.benign, 'green', 'benign'),
+      ('Unknown', stats.unknown, 'none', 'unknown')] %}
     <a class="figure tone-{{ tone }}" href="/samples?verdict={{ filter }}">
-      <div class="figure-label">{{ label }}</div>
-      <div class="figure-value is-{{ tone }}">{{ '{:,}'.format(value) }}</div>
-      <div class="figure-foot">
-        <div class="meter is-{{ tone }}"><span style="width: {{ share }}%"></span></div>
-        {{ share }}% of samples
-      </div>
+      <div class="figure-label"><i aria-hidden="true"></i>{{ label }}</div>
+      <div class="figure-value">{{ '{:,}'.format(value) }}</div>
+      <div class="figure-foot">{{ (100 * value / analysed)|round(0)|int if analysed else 0 }}% of samples</div>
     </a>
     {% endfor %}
-    <a class="figure" href="/samples">
-      <div class="figure-label">Evidence records</div>
-      <div class="figure-value">{{ '{:,}'.format(stats.total_evidence) }}</div>
-      <div class="figure-foot">about {{ per_run }} per analysis</div>
-    </a>
-    <a class="figure" href="/intel">
-      <div class="figure-label">Indicators</div>
-      <div class="figure-value">{{ '{:,}'.format(stats.total_iocs) }}</div>
-      <div class="figure-foot">defanged IOCs extracted</div>
-    </a>
   </div>
 
-  <div class="layout-side">
+  {% if latest %}
+  <section class="panel" aria-label="Latest case">
+    <div class="case-lead">
+      <div>
+        <div class="small muted">Latest case, {{ latest.sample.sample_id }}</div>
+        <a class="name" href="/run/{{ latest.run_id }}">{{ latest.sample.safe_filename }}</a>
+        <div class="badges">
+          {{ verdict_badge(latest.verdict) }}
+          {% if latest.malware_family %}<span class="small">{{ latest.malware_family }}</span>{% endif %}
+          <span class="small muted">{{ latest.steps|length }} steps in {{ latest.duration_ms|duration }}</span>
+        </div>
+      </div>
+      <div class="num score v-{{ latest.verdict }}">{{ '%.0f'|format(latest.threat_score) }}<small> / 100</small></div>
+    </div>
+    {% if latest_finding %}{{ decided_by(latest_finding) }}{% endif %}
+    {{ decision_path(latest, decision_stages(latest)) }}
+  </section>
+  {% endif %}
 
-    <!-- side column -->
+  <div class="grid-main-aside">
+    <div class="stack">
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Recent investigations</h2>
+          <a href="/samples" class="link small">All investigations</a>
+        </div>
+        {% if runs %}
+        <div class="table-scroll">
+          <table class="table">
+            <thead><tr>
+              <th>Sample</th><th>Verdict</th><th class="r">Score</th>
+              <th class="hide-sm">Family</th><th class="hide-sm">Severity</th>
+              <th class="r hide-sm">Rounds</th><th class="r hide-sm">Time</th>
+            </tr></thead>
+            <tbody>
+            {% for run in runs %}
+              <tr class="link" onclick="location.href='/run/{{ run.run_id }}'">
+                <td>
+                  <a href="/run/{{ run.run_id }}" class="name truncate">{{ run.sample.safe_filename }}</a>
+                  <div class="mono xsmall muted">{{ run.sample.sample_id }}</div>
+                </td>
+                <td class="nowrap">
+                  {% if run.status in ('running', 'queued') %}
+                    <span class="muted">{{ run.status|capitalize }}</span>
+                  {% elif run.status == 'failed' %}
+                    <span class="text-red strong">Failed</span>
+                  {% else %}{{ verdict_badge(run.verdict) }}{% endif %}
+                </td>
+                <td class="r score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}</td>
+                <td class="muted hide-sm">{{ run.malware_family or '—' }}</td>
+                <td class="hide-sm">{{ severity_badge(run.severity) }}</td>
+                <td class="r num hide-sm">{{ run.iterations }}</td>
+                <td class="r num muted nowrap hide-sm">{{ run.duration_ms|duration }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty">
+          <strong>No analyses yet</strong>
+          Submit a file, or create the inert test samples with
+          <code>python tests/make_fixtures.py</code>.
+        </div>
+        {% endif %}
+      </section>
+
+      {% if stats.top_techniques %}
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Most observed ATT&amp;CK techniques</h2>
+          <a href="/intel?view=attack" class="link small">Coverage matrix</a>
+        </div>
+        {% set peak = stats.top_techniques[0].hits %}
+        <ul class="rows">
+          {% for t in stats.top_techniques %}
+          <li class="technique-row">
+            <a href="https://attack.mitre.org/techniques/{{ t.technique_id }}/" target="_blank" rel="noopener"
+               class="link mono small">{{ t.technique_id }}</a>
+            <div class="grow">
+              <div class="truncate">{{ t.technique }}</div>
+              <div class="meter"><span style="width: {{ (100 * t.hits / peak)|round(1) }}%"></span></div>
+            </div>
+            <span class="num">{{ t.hits }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+    </div>
+
     <div class="stack">
 
       <section class="panel">
@@ -60,7 +132,7 @@
       {% if active_jobs %}
       <section class="panel">
         <div class="panel-head">
-          <h2><span class="status-dot"></span>&nbsp; In progress</h2>
+          <h2><span class="status-dot"></span>In progress</h2>
           <a href="/agent" class="link small">Agent activity</a>
         </div>
         <ul class="rows">
@@ -79,24 +151,24 @@
       {% if stats.severity %}
       <section class="panel">
         {% set order = ['critical','high','medium','low','informational'] %}
-        {% set fills = {'critical':'var(--critical)','high':'var(--orange)','medium':'var(--amber)','low':'var(--blue)','informational':'var(--rule-strong)'} %}
+        {% set fills = {'critical':'var(--critical)','high':'var(--orange)','medium':'var(--amber)','low':'var(--blue)','informational':'var(--fill)'} %}
         {% set total = stats.severity.values()|sum %}
         <div class="panel-head">
           <h2>Severity</h2>
           <span class="meta">{{ total }} sample{{ '' if total == 1 else 's' }}</span>
         </div>
         <div class="panel-body">
-          <div class="split-bar" role="img" aria-label="Share of runs by severity">
+          <div class="split-bar" role="img" aria-label="Share of samples by severity">
             {% for key in order %}{% if stats.severity.get(key) %}
             <span style="background: {{ fills[key] }}; width: {{ (100 * stats.severity[key] / total)|round(1) }}%"
                   title="{{ key }}: {{ stats.severity[key] }}"></span>
             {% endif %}{% endfor %}
           </div>
-          <dl class="kv" style="margin-top:10px">
+          <dl class="kv mt-8">
             {% for key in order %}{% if stats.severity.get(key) %}
             <div>
               <dt>{{ severity_badge(key) }}</dt>
-              <dd>{{ stats.severity[key] }} <span class="faint">&nbsp;{{ (100 * stats.severity[key] / total)|round(0)|int }}%</span></dd>
+              <dd>{{ stats.severity[key] }}</dd>
             </div>
             {% endif %}{% endfor %}
           </dl>
@@ -109,92 +181,16 @@
         <div class="panel-body">
           <dl class="kv">
             {% for label, value in [
-              ('Analysis runs', '{:,}'.format(stats.total_runs)),
-              ('Mean duration', '{:,} ms'.format(stats.avg_duration_ms)),
+              ('Mean analysis time', stats.avg_duration_ms|duration),
               ('Evidence records', '{:,}'.format(stats.total_evidence)),
-              ('Indicators', '{:,}'.format(stats.total_iocs))] %}
+              ('Evidence per analysis', '{:,.0f}'.format(stats.total_evidence / stats.total_runs if stats.total_runs else 0)),
+              ('Indicators extracted', '{:,}'.format(stats.total_iocs))] %}
             <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
             {% endfor %}
           </dl>
         </div>
         <div class="panel-foot"><a href="/system" class="link small">Tools, model and configuration</a></div>
       </section>
-    </div>
-
-    <!-- main column -->
-    <div class="stack">
-
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Recent investigations</h2>
-          <a href="/samples" class="link small">All investigations</a>
-        </div>
-        {% if runs %}
-        <div class="table-scroll">
-          <table class="table">
-            <thead><tr>
-              <th>Sample</th><th>Verdict</th><th class="r">Score</th>
-              <th>Family</th><th>Severity</th>
-              <th class="r">Steps</th><th class="r">Time</th>
-            </tr></thead>
-            <tbody>
-            {% for run in runs %}
-              <tr class="link{% if run.status == 'completed' %} stripe-{{ run.verdict }}{% endif %}" onclick="location.href='/run/{{ run.run_id }}'">
-                <td>
-                  <a href="/run/{{ run.run_id }}" class="strong truncate" style="display:block;max-width:260px;text-decoration:none">{{ run.sample.safe_filename }}</a>
-                  <div class="mono xsmall muted">{{ run.sample.sample_id }}</div>
-                </td>
-                <td class="nowrap">
-                  {% if run.status in ('running', 'queued') %}
-                    <span class="muted small">{{ run.status }}&hellip;</span>
-                  {% elif run.status == 'failed' %}
-                    <span class="text-red small strong">Failed</span>
-                  {% else %}{{ verdict_badge(run.verdict) }}{% endif %}
-                </td>
-                <td class="r score {{ score_class(run.threat_score) }}">
-                  {{ '%.0f'|format(run.threat_score) }}
-                  <div class="mini-meter"><span style="width: {{ run.threat_score|round(0) }}%"></span></div>
-                </td>
-                <td class="muted">{{ run.malware_family or '—' }}</td>
-                <td>{{ severity_badge(run.severity) }}</td>
-                <td class="r mono small">{{ run.iterations }}</td>
-                <td class="r mono small muted nowrap">{{ '{:,}'.format(run.duration_ms or 0) }} ms</td>
-              </tr>
-            {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        {% else %}
-        <div class="empty">
-          <strong>No analyses yet</strong>
-          Submit a PE file, or create the inert test samples with
-          <code>python tests/make_fixtures.py</code>.
-        </div>
-        {% endif %}
-      </section>
-
-      {% if stats.top_techniques %}
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Most observed ATT&amp;CK techniques</h2>
-          <a href="/intel?view=attack" class="link small">Coverage matrix</a>
-        </div>
-        {% set peak = stats.top_techniques[0].hits %}
-        <ul class="rows">
-          {% for t in stats.top_techniques %}
-          <li class="technique-row">
-            <a href="https://attack.mitre.org/techniques/{{ t.technique_id }}/" target="_blank" rel="noopener"
-               class="link mono small">{{ t.technique_id }}</a>
-            <div style="min-width:0">
-              <div class="truncate">{{ t.technique }}</div>
-              <div class="meter" style="margin-top:5px"><span style="width: {{ (100 * t.hits / peak)|round(1) }}%"></span></div>
-            </div>
-            <span class="mono small" style="text-align:right">{{ t.hits }}</span>
-          </li>
-          {% endfor %}
-        </ul>
-      </section>
-      {% endif %}
     </div>
   </div>
 </div>

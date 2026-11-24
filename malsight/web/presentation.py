@@ -1,0 +1,164 @@
+"""
+MalSight :: presentation helpers for the web interface.
+
+Pure functions that shape stored results for display: durations a person can
+read, the agent's steps grouped into the stages of its decision path, the
+narrative split into findings, and the one finding that decided a case.
+Nothing here changes or scores data.
+"""
+from __future__ import annotations
+
+import re
+
+_SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "informational": 0}
+
+
+# --------------------------------------------------------------------------
+def duration(ms) -> str:
+    """820 -> '820 ms', 31981 -> '32.0 s', 1024000 -> '17 min 4 s'."""
+    try:
+        value = float(ms or 0)
+    except (TypeError, ValueError):
+        return "-"
+    if value < 1000:
+        return "{0:.0f} ms".format(value)
+    if value < 60000:
+        return "{0:.1f} s".format(value / 1000)
+    minutes, seconds = divmod(int(round(value / 1000)), 60)
+    return "{0} min {1} s".format(minutes, seconds)
+
+
+_COUNTED = re.compile(r"\b(\d[\d,]*)((?: [\w&-]+){0,3}? )([A-Za-z]+)\(s\)")
+_SHOUTED = re.compile(r"\b(MALICIOUS|SUSPICIOUS|PROJECTION|CONTAIN FIRST|BEFORE|NOT)\b")
+
+
+def tidy(text: str) -> str:
+    """'3 ATT&CK technique(s)' -> '3 ATT&CK techniques', and no shouting."""
+    def counted(match):
+        number, middle, noun = match.groups()
+        return number + middle + noun + ("" if number == "1" else "s")
+
+    def quiet(match):
+        word = match.group(1).lower()
+        at_start = match.start() == 0 or match.string[:match.start()].rstrip()[-1:] in (".", "-")
+        return word.capitalize() if at_start else word
+
+    return _SHOUTED.sub(quiet, _COUNTED.sub(counted, str(text or "")))
+
+
+# --------------------------------------------------------------------------
+_ITEM = re.compile(r"^(?:(\d+)\.|-)\s+(?:\[(CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL|BLOCKING)\]\s*)?(.*)$")
+_ORIGIN = re.compile(r"\s*\(weight ([\d.]+), from ([\w.-]+)\)\s*$")
+_TECHNIQUE = re.compile(r"\s*\[(T\d{4}(?:\.\d{3})?)\]\s*$")
+_SUB = re.compile(r"^\s{2,}(Why it matters|Suggested):\s*(.*)$")
+
+
+def insight_blocks(body: str) -> list:
+    """A narrative body as paragraphs and lists of findings.
+
+    Text that follows no recognised form (an AI-written body) comes back as
+    plain paragraphs, unchanged.
+    """
+    blocks: list = []
+    for line in str(body or "").splitlines():
+        if not line.strip():
+            continue
+        sub = _SUB.match(line)
+        if sub and blocks and blocks[-1]["type"] == "list":
+            blocks[-1]["items"][-1]["notes"].append((sub.group(1), tidy(sub.group(2))))
+            continue
+        item = _ITEM.match(line.strip())
+        if not item:
+            blocks.append({"type": "text", "text": tidy(line.strip())})
+            continue
+        text, weight, source, technique = item.group(3), None, None, None
+        origin = _ORIGIN.search(text)
+        if origin:
+            weight, source = origin.group(1), origin.group(2)
+            text = text[: origin.start()]
+        mapped = _TECHNIQUE.search(text)
+        if mapped:
+            technique = mapped.group(1)
+            text = text[: mapped.start()]
+        if not blocks or blocks[-1]["type"] != "list":
+            blocks.append({"type": "list", "ordered": bool(item.group(1)), "items": []})
+        blocks[-1]["items"].append({
+            "severity": (item.group(2) or "").lower(), "text": tidy(text.strip()),
+            "technique": technique, "weight": weight, "source": source, "notes": []})
+    return blocks
+
+
+# --------------------------------------------------------------------------
+def decisive_finding(evidence: list, verdict: str) -> dict | None:
+    """The single finding that weighed most toward a flagged verdict."""
+    if verdict not in ("malicious", "suspicious"):
+        return None
+    supporting = [e for e in evidence if e.direction == "supporting" and (e.weight or 0) > 0]
+    if not supporting:
+        return None
+    top = max(supporting, key=lambda e: (_SEVERITY_RANK.get(e.severity, 0),
+                                         (e.weight or 0) * (e.confidence or 0)))
+    text = tidy((top.description or str(top.value or "")).strip())
+    lead = re.match(r"^(.{20,}?[.])(?=\s+[A-Z])", text, re.DOTALL)
+    head = lead.group(1) if lead else text
+    return {"lead": head.rstrip("."), "rest": text[len(head):].strip(),
+            "source": top.source_tool, "technique": top.attack_technique,
+            "severity": top.severity}
+
+
+# --------------------------------------------------------------------------
+_STAGE_OF_PHASE = {
+    "prepare": "sealed", "route": "sealed", "collect": "baseline", "assess": "assessed",
+    "escalate": "escalated", "dynamic": "behaviour", "classify": "weighed",
+    "explain": "weighed", "correlate": "weighed", "investigate": "weighed",
+    "conclude": "verdict",
+}
+_STAGE_TITLE = {
+    "sealed": "Sealed and routed", "baseline": "Baseline tools",
+    "assessed": "Evidence assessed", "escalated": "More tools chosen",
+    "behaviour": "Behaviour", "weighed": "Weighed", "verdict": "Verdict",
+}
+_STEP_NAME = {
+    "prepare": "Identified", "route": "Routed", "assess": "Assessed", "classify": "Classified",
+    "explain": "Explained", "correlate": "Correlated", "investigate": "Narrative written",
+    "conclude": "Verdict reached",
+}
+_ASSESS_OUTCOME = {
+    "conclude": "enough to decide", "run_tools": "more evidence needed",
+    "request_dynamic": "behaviour needed", "stop": "no tools left to try",
+    "conclude_on_budget": "step limit reached",
+}
+
+
+def decision_stages(run) -> list:
+    """The run's recorded steps, grouped into consecutive stages."""
+    stages: list = []
+    for step in sorted(run.steps, key=lambda s: s.step_index):
+        kind = _STAGE_OF_PHASE.get(step.phase, "weighed")
+        if not stages or stages[-1]["kind"] != kind:
+            stages.append({"kind": kind, "title": _STAGE_TITLE[kind], "steps": [],
+                           "ms": 0, "note": "", "sufficiency": None})
+        stage = stages[-1]
+        delta = step.state_delta if isinstance(step.state_delta, dict) else {}
+        is_tool = step.phase in ("collect", "escalate")
+        stage["steps"].append({
+            "name": (step.target or step.action) if is_tool or step.phase == "dynamic"
+            else _STEP_NAME.get(step.phase, step.action),
+            "ms": step.duration_ms or 0, "failed": step.status == "failed",
+            "tool": is_tool, "findings": delta.get("evidence_added"),
+            "index": step.step_index, "phase": step.phase})
+        stage["ms"] += step.duration_ms or 0
+        if step.phase == "assess":
+            if delta.get("sufficiency") is not None:
+                stage["sufficiency"] = float(delta["sufficiency"])
+            stage["note"] = _ASSESS_OUTCOME.get(step.decision or "", step.decision or "")
+        elif step.phase == "route":
+            stage["note"] = step.target or ""
+        elif step.phase == "dynamic":
+            stage["title"] = "Behaviour projected" if delta.get("simulated", True) \
+                else "Behaviour observed"
+    return stages
+
+
+def stage_of(phase: str) -> str:
+    return _STAGE_OF_PHASE.get(phase, "weighed")
