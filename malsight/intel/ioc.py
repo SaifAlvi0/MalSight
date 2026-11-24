@@ -33,15 +33,15 @@ _DOMAIN_RE = re.compile(
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,24}\b")
 _REGISTRY_RE = re.compile(
-    r"\b(?:HKEY_[A-Z_]+|HKLM|HKCU|HKCR|HKU)\\[\w\\\s.$-]{3,200}"
-    r"|\bSOFTWARE\\(?:Microsoft\\)?[\w\\\s.$-]{3,200}"
-    r"|\bSYSTEM\\CurrentControlSet\\[\w\\\s.$-]{3,200}",
+    r"\b(?:HKEY_[A-Z_]+|HKLM|HKCU|HKCR|HKU)\\[\w\\ .$-]{3,200}"
+    r"|\bSOFTWARE\\(?:Microsoft\\)?[\w\\ .$-]{3,200}"
+    r"|\bSYSTEM\\CurrentControlSet\\[\w\\ .$-]{3,200}",
     re.IGNORECASE,
 )
 _FILEPATH_RE = re.compile(
-    r"\b[A-Za-z]:\\(?:[\w\s.$()-]+\\){0,8}[\w\s.$()-]+\.[A-Za-z0-9]{1,6}\b"
+    r"\b[A-Za-z]:\\(?:[\w .$()-]+\\){0,8}[\w .$()-]+\.[A-Za-z0-9]{1,6}\b"
     r"|%(?:APPDATA|LOCALAPPDATA|TEMP|PROGRAMDATA|USERPROFILE|SYSTEMROOT|WINDIR)%"
-    r"\\[\w\\\s.$-]{2,180}",
+    r"\\[\w\\ .$-]{2,180}",
     re.IGNORECASE,
 )
 _MUTEX_RE = re.compile(r"\b(?:Global|Local)\\[\w.{}-]{3,120}")

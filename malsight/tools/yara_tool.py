@@ -492,7 +492,8 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
         weight, severity = _community_weight(meta)
         family = family or _community_family(rule_name, meta)
 
-    detail = "{0} Matched {1} string pattern(s).".format(description, len(hits))
+    sentence = description if description.rstrip()[-1:] in ".!?" else description.rstrip() + "."
+    detail = "{0} Matched {1} string pattern(s).".format(sentence, len(hits))
     if family:
         detail += " Associated family: {0}.".format(family)
     if namespace.startswith("user_"):

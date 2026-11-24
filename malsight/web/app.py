@@ -52,7 +52,7 @@ from malsight.reporting import service as report_service
 from malsight.reporting.renderers import available_formats
 from malsight.router.analysis_router import describe_pipelines
 from malsight.tools.base import tool_catalog
-from malsight.web import presentation
+from malsight import presentation, specimen
 
 log = get_logger("malsight.web")
 
@@ -84,7 +84,8 @@ def create_app() -> FastAPI:
     templates.env.globals.update(
         app_name=settings.APP_NAME, app_tagline=settings.APP_TAGLINE,
         version=settings.VERSION, decision_stages=presentation.decision_stages,
-        stage_of=presentation.stage_of,
+        stage_of=presentation.stage_of, specimen_paths=specimen.svg_paths,
+        specimen_labels=specimen.LABELS,
         static_version=_static_version(),
     )
 
@@ -135,16 +136,17 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard(request: Request, session: Session = Depends(get_session)):
-        runs = repo.list_runs(session, limit=12)
-        latest = next((r for r in runs if r.status == "completed"), None)
-        latest = repo.get_run_full(session, latest.run_id) if latest else None
+        runs = repo.list_runs(session, limit=60)
+        featured = presentation.featured_run(runs)
+        featured = repo.get_run_full(session, featured.run_id) if featured else None
         return templates.TemplateResponse("dashboard.html", {
             "request": request,
             "stats": repo.dashboard_stats(session),
-            "runs": runs,
-            "latest": latest,
-            "latest_finding": presentation.decisive_finding(latest.evidence, latest.verdict)
-            if latest else None,
+            "runs": runs[:12],
+            "featured": featured,
+            "featured_finding": presentation.decisive_finding(featured.evidence, featured.verdict)
+            if featured else None,
+            "specimen": specimen.for_sample(featured.sample) if featured else None,
             "allowed": sorted(settings.ALLOWED_EXTENSIONS),
             "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
             "active_jobs": get_runner().active(),
@@ -286,6 +288,7 @@ def create_app() -> FastAPI:
             "shap": classification.shap_values if classification else [],
             "assessment": assessment,
             "finding": presentation.decisive_finding(evidence, run.verdict),
+            "specimen": specimen.for_sample(run.sample),
             "supporting": [e for e in evidence if e.direction == "supporting"],
             "contradictory": [e for e in evidence if e.direction == "contradictory"],
             "context_evidence": [e for e in evidence if e.direction == "neutral"],

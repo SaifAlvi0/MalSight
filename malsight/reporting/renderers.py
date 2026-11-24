@@ -16,25 +16,31 @@ one infection too many.
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import hashlib
 import html
 import json
+from pathlib import Path
 
 from malsight.config import settings
 from malsight.core.logging_conf import get_logger
+from malsight.presentation import duration, insight_blocks, tidy
+from malsight.specimen import LABELS as SPECIMEN_LABELS
+from malsight.specimen import svg_paths
 
 log = get_logger("malsight.reporting")
 
 try:  # pragma: no cover - optional dependency
+    from reportlab.graphics.shapes import Drawing, Rect
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_LEFT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import (
+        CondPageBreak,
         KeepTogether,
-        PageBreak,
         Paragraph,
         SimpleDocTemplate,
         Spacer,
@@ -46,23 +52,20 @@ try:  # pragma: no cover - optional dependency
 except Exception:  # noqa: BLE001
     _REPORTLAB = False
 
-# Muted to match the dashboard's "quiet forensics" palette. These sit on a
-# light ground (a report gets printed and emailed), so the tones are darker
-# than their on-screen counterparts while keeping the same hue family -
-# rose, clay, wheat, sage - and the same instant severity ordering.
-SEVERITY_COLOURS = {
-    "critical": "#9c4a56",
-    "high": "#a06a42",
-    "medium": "#8a7038",
-    "low": "#4f7589",
-    "informational": "#6b6477",
-}
-VERDICT_COLOURS = {
-    "malicious": "#9c4a56",
-    "suspicious": "#9c7a3e",
-    "benign": "#4f7a5e",
-    "unknown": "#6b6477",
-}
+# The same palette as the web interface's light theme, so a printed report and
+# the screen it came from agree: red, amber and green mean a verdict, and the
+# highlighter marks the finding that decided the case.
+INK, SOFT, MUTED, RULE, FILL = "#171716", "#42423f", "#656561", "#dededb", "#efefed"
+MARK = "#ffe14d"
+VERDICT_COLOURS = {"malicious": "#c62020", "suspicious": "#e0a400", "benign": "#11764f",
+                   "unknown": "#656561"}
+VERDICT_TEXT = {"suspicious": INK}
+SEVERITY_COLOURS = {"critical": "#7a1414", "high": "#c9501a", "medium": "#e0a400",
+                    "low": "#1d6fa5", "informational": "#c6c6c1"}
+STAGE_COLOURS = {"sealed": "#c6c6c1", "baseline": "#1d6fa5", "assessed": INK,
+                 "escalated": "#c9501a", "behaviour": "#aeaea8", "weighed": "#96968f"}
+SPECIMEN_COLOURS = {"c": "#c9501a", "d": SOFT, "t": "#1d6fa5", "e": RULE}
+SPECIMEN_OPACITY = {"0": .34, "1": .5, "2": .72, "3": 1.0}
 
 
 # ==========================================================================
@@ -75,268 +78,330 @@ def render_json(payload: dict) -> bytes:
 # ==========================================================================
 # HTML
 # ==========================================================================
-def render_html(payload: dict) -> bytes:
-    verdict = payload["verdict"]
-    sample = payload["sample"]
-    run = payload["run"]
-    e = html.escape
+def _font_face() -> str:
+    """The interface fonts, inlined: the report makes no external request."""
+    faces = []
+    for name, family, weight in (("ibm-plex-sans-400", "Plex Sans", 400),
+                                 ("ibm-plex-sans-600", "Plex Sans", 600),
+                                 ("ibm-plex-mono-400", "Plex Mono", 400)):
+        path = Path(__file__).resolve().parents[1] / "web" / "static" / "fonts" / (name + ".woff2")
+        try:
+            blob = base64.b64encode(path.read_bytes()).decode("ascii")
+        except OSError:
+            continue
+        faces.append('@font-face{{font-family:"{0}";font-weight:{1};src:url(data:font/woff2;'
+                     'base64,{2}) format("woff2")}}'.format(family, weight, blob))
+    return "".join(faces)
 
-    accent = VERDICT_COLOURS.get(verdict["verdict"], "#6b6477")
+
+_HTML_CSS = """
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#171716;font:14px/20px "Plex Sans","Segoe UI",Arial,sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:40px 32px 64px}
+.mast{display:flex;justify-content:space-between;gap:16px;padding-bottom:12px;border-bottom:1px solid #171716;font-size:13px;color:#656561}
+.mast b{color:#171716;font-weight:600}
+h1{margin:32px 0 4px;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+h2{margin:40px 0 12px;font-size:20px;line-height:28px;font-weight:600}
+h3{margin:24px 0 8px;font-size:16px;line-height:20px;font-weight:600}
+p{margin:0 0 8px}
+.sub{color:#656561;font-size:13px}
+.mono,code{font-family:"Plex Mono",Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
+.answer{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin:16px 0}
+.verdict{padding:4px 12px;border-radius:4px;font-weight:600}
+.score{font-size:28px;line-height:32px;font-weight:600}
+.score small{font-size:14px;font-weight:400;color:#656561}
+.facts{display:flex;flex-wrap:wrap;margin:16px 0 24px;border-block:1px solid #dededb}
+.facts div{flex:1 1 120px;padding:12px 16px 12px 0}
+.facts span{display:block;font-size:13px;color:#656561}
+.decided{max-width:72ch;margin:0 0 24px;font-size:16px;line-height:28px;color:#42423f}
+.decided mark{padding:2px 4px;margin:0 4px 0 -4px;border-radius:6px 3px 5px 2px;background:#ffe14d;color:#171716;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+table{width:100%;border-collapse:collapse;margin:8px 0 16px}
+th{padding:8px 12px 8px 0;text-align:left;font-size:13px;font-weight:400;color:#656561;border-bottom:1px solid #a8a8a3;white-space:nowrap}
+td{padding:8px 12px 8px 0;border-bottom:1px solid #dededb;vertical-align:top}
+td.k{width:160px;color:#656561}
+.r{text-align:right}
+td:last-child,th:last-child{padding-right:0}
+.sev{white-space:nowrap;text-transform:capitalize}
+.sev i{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:2px}
+.note{padding:12px 16px;border-radius:8px;background:#efefed;color:#42423f}
+.note ul{margin:8px 0 0;padding-left:20px}
+.find{margin:0 0 12px;padding:0;list-style:none}
+.find li{padding:8px 0;border-top:1px solid #dededb}
+.find li:first-child{border-top:0}
+.find .from{font-size:13px;color:#656561}
+.plate svg{display:block;width:100%;max-width:640px;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px;font-size:13px;color:#656561}
+.legend i{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:2px}
+.path{display:flex;margin:8px 0 4px}
+.path>div{flex:1 1 0;min-width:0;padding-right:12px}
+.path .bar{display:flex;gap:2px;height:20px;margin:0 -10px 8px 0}
+.path>div:last-child,.path>div:last-child .bar{padding-right:0;margin-right:0}
+.path .bar i{flex:1}
+.path b{display:block;font-weight:600;font-size:13px}
+.path span{display:block;font-size:12px;line-height:16px;color:#656561}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid #dededb;color:#656561;font-size:12px;line-height:16px}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{.wrap{max-width:none;padding:0}h2,h3{break-after:avoid}tr,.find li{break-inside:avoid}}
+@media(max-width:640px){.path{display:block}.path>div{margin-bottom:12px}.wrap{padding:24px 16px}table{display:block;overflow-x:auto}}
+"""
+
+
+def render_html(payload: dict) -> bytes:
+    verdict, sample, run = payload["verdict"], payload["sample"], payload["run"]
+    e = html.escape
     parts: list[str] = []
     add = parts.append
+    colour = VERDICT_COLOURS.get(verdict["verdict"], MUTED)
+    text_on = VERDICT_TEXT.get(verdict["verdict"], "#fff")
 
-    add("""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MalSight Report {sid}</title><style>
-:root{{--accent:{accent};--ink:#2b2533;--muted:#6f677d;--line:#e8e4ec;--bg:#faf8fb}}
-*{{box-sizing:border-box}}
-body{{margin:0;background:var(--bg);color:var(--ink);
- font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}}
-.wrap{{max-width:1040px;margin:0 auto;padding:32px 24px 72px}}
-header{{border-left:6px solid var(--accent);padding:4px 0 4px 20px;margin-bottom:28px}}
-h1{{margin:0 0 6px;font-size:26px;letter-spacing:-.02em}}
-h2{{margin:36px 0 12px;font-size:17px;letter-spacing:-.01em;
- padding-bottom:7px;border-bottom:2px solid var(--line)}}
-h3{{margin:20px 0 8px;font-size:14px;color:var(--muted);
- text-transform:uppercase;letter-spacing:.07em}}
-.sub{{color:var(--muted);font-size:13px}}
-.verdict{{display:inline-block;background:var(--accent);color:#fff;font-weight:700;
- padding:5px 14px;border-radius:5px;text-transform:uppercase;letter-spacing:.06em;
- font-size:13px}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;
- margin:18px 0}}
-.card{{background:#fff;border:1px solid var(--line);border-radius:9px;padding:13px 15px}}
-.card .k{{font-size:11px;color:var(--muted);text-transform:uppercase;
- letter-spacing:.07em;margin-bottom:4px}}
-.card .v{{font-size:19px;font-weight:650;letter-spacing:-.01em}}
-table{{width:100%;border-collapse:collapse;background:#fff;font-size:13px;
- border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:10px 0}}
-th{{text-align:left;background:#f3f0f6;padding:9px 11px;font-size:11px;
- text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
- border-bottom:1px solid var(--line)}}
-td{{padding:9px 11px;border-bottom:1px solid #f2eff5;vertical-align:top}}
-tr:last-child td{{border-bottom:none}}
-code,.mono{{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}}
-.pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;
- font-weight:650;color:#fff;letter-spacing:.03em}}
-.narr{{background:#fff;border:1px solid var(--line);border-left:4px solid var(--accent);
- border-radius:9px;padding:15px 18px;margin:12px 0;white-space:pre-wrap}}
-.narr h4{{margin:0 0 7px;font-size:14px}}
-.warn{{background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;
- border-radius:9px;padding:14px 18px;margin:12px 0}}
-.warn ul{{margin:7px 0 0;padding-left:20px}}
-.warn li{{margin:5px 0}}
-footer{{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);
- color:var(--muted);font-size:12px}}
-@media print{{body{{background:#fff}}.wrap{{max-width:none;padding:0}}}}
-</style></head><body><div class="wrap">""".format(
-        sid=e(sample["sample_id"]), accent=accent))
+    add('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>{0} - MalSight report</title><style>{1}{2}</style></head><body><div class="wrap">'
+        .format(e(sample["sample_id"]), _font_face(), _HTML_CSS))
+    add('<div class="mast"><span><b>{g}</b> malware analysis report</span>'
+        '<span>{id}, generated {ts} UTC</span></div>'.format(
+            g=e(payload["meta"]["generator"]), id=e(sample["sample_id"]),
+            ts=e(payload["meta"]["generated_at"][:19].replace("T", " "))))
 
-    # ---- header -------------------------------------------------------
-    add('<header><h1>Malware Analysis Report</h1>'
-        '<div class="sub"><span class="mono">{sid}</span> &middot; {fn} &middot; '
-        'generated {ts}</div></header>'.format(
-            sid=e(sample["sample_id"]), fn=e(sample["filename"]),
-            ts=e(payload["meta"]["generated_at"][:19].replace("T", " ") + " UTC")))
-
-    # ---- verdict ------------------------------------------------------
-    add('<p><span class="verdict">{v}</span></p>'.format(v=e(verdict["verdict"])))
-    add('<div class="grid">')
+    # ---- the answer ------------------------------------------------------
+    add("<h1>{0}</h1>".format(e(sample["filename"])))
+    add('<div class="mono sub">SHA-256 {0}</div>'.format(
+        e(str(sample.get("hashes", {}).get("sha256") or ""))))
+    add('<div class="answer"><span class="verdict" style="background:{c};color:{t}">{v}</span>'
+        '<span class="score">{s:.0f}<small> / 100</small></span></div>'.format(
+            c=colour, t=text_on, v=e(verdict["verdict"].capitalize()), s=verdict["threat_score"]))
+    decisive = payload.get("decisive_finding")
+    if decisive:
+        add('<p class="decided"><mark>{0}</mark> {1}<br><span class="sub">Decisive finding, from '
+            '{2}{3}</span></p>'.format(e(decisive["lead"]), e(decisive["rest"]), e(decisive["source"]),
+                                       ", " + e(decisive["technique"]) if decisive["technique"] else ""))
+    add('<div class="facts">')
     for label, value in (
-        ("Threat score", "{0:.0f} / 100".format(verdict["threat_score"])),
-        ("Severity", verdict["severity"]),
-        ("Confidence", "{0:.0%}".format(verdict["confidence"])),
-        ("Family class", verdict["malware_family"] or "not attributed"),
-        ("ATT&CK techniques", payload["attack"]["technique_count"]),
-        ("Actionable IOCs", payload["iocs"]["actionable_count"]),
-    ):
-        add('<div class="card"><div class="k">{k}</div><div class="v">{v}</div></div>'
-            .format(k=e(str(label)), v=e(str(value))))
-    add('</div>')
-
+            ("Severity", verdict["severity"].capitalize()),
+            ("Confidence", "{0:.0%}".format(verdict["confidence"])),
+            ("Family", verdict["malware_family"] or "Not attributed"),
+            ("ATT&CK techniques", payload["attack"]["technique_count"]),
+            ("Actionable indicators", payload["iocs"]["actionable_count"])):
+        add("<div><span>{0}</span>{1}</div>".format(e(str(label)), e(str(value))))
+    add("</div>")
     if verdict["summary"]:
-        add('<div class="narr"><h4>Executive summary</h4>{0}</div>'.format(
-            e(verdict["summary"])))
+        add("<p>{0}</p>".format(e(tidy(verdict["summary"]))))
 
-    # ---- limitations (deliberately high in the document) --------------
-    add('<div class="warn"><strong>Scope and limitations</strong><ul>')
+    add('<h3>Scope and limitations</h3><div class="note"><ul style="margin:0">')
     for item in payload["limitations"]:
-        add("<li>{0}</li>".format(e(item)))
-    add('</ul></div>')
+        add("<li>{0}</li>".format(e(tidy(item))))
+    add("</ul></div>")
 
-    # ---- sample ---------------------------------------------------------
-    add("<h2>Sample</h2><table><tbody>")
-    hashes = sample.get("hashes", {})
-    for label, value in (
-        ("Filename", sample["filename"]),
-        ("Size", "{0:,} bytes".format(sample["size"])),
-        ("Format", "{0} / {1} / {2}".format(
-            sample["file_format"], sample.get("architecture") or "?",
-            sample.get("pe_subsystem") or "?")),
-        ("SHA-256", hashes.get("sha256")),
-        ("SHA-1", hashes.get("sha1")),
-        ("MD5", hashes.get("md5")),
-        ("TLSH", "{0} ({1})".format(hashes.get("tlsh") or "-", hashes.get("tlsh_impl"))),
-        ("ssdeep", "{0} ({1})".format(hashes.get("ssdeep") or "-", hashes.get("ssdeep_impl"))),
-        ("Entropy", "{0:.4f}".format(sample["entropy"])),
-        ("Submitted", "{0} by {1}".format(sample.get("created_at", "")[:19],
-                                          sample.get("submitted_by"))),
-        ("Quarantine", "sealed with {0}".format(sample.get("defang_method"))),
-    ):
-        add('<tr><th style="width:170px">{k}</th><td class="mono">{v}</td></tr>'.format(
-            k=e(label), v=e(str(value or "-"))))
+    # ---- decision path ----------------------------------------------------
+    if payload.get("decision_path"):
+        add("<h2>How the agent decided</h2>")
+        add(_html_path(payload, colour))
+
+    # ---- specimen ----------------------------------------------------------
+    add("<h2>Specimen</h2>")
+    if payload.get("specimen"):
+        add(_html_specimen(payload["specimen"]))
+    add("<table><tbody>")
+    for label, value in _identity_rows(sample):
+        add('<tr><td class="k">{0}</td><td class="mono">{1}</td></tr>'.format(e(label), e(str(value or "-"))))
     add("</tbody></table>")
 
-    # ---- evidence -------------------------------------------------------
+    # ---- evidence ------------------------------------------------------------
     ev = payload["evidence"]
-    add("<h2>Evidence</h2>")
-    add('<p class="sub">{0} item(s): <strong>{1}</strong> supporting, '
-        '<strong>{2}</strong> contradictory, {3} contextual.</p>'.format(
-            ev["total"], ev["supporting_count"], ev["contradictory_count"],
-            ev["neutral_count"]))
-
-    add("<h3>Supporting</h3>")
-    add(_evidence_table(ev["supporting"], e))
+    add('<h2>Evidence</h2><p class="sub">{0} supporting, {1} contradictory and {2} contextual '
+        "records</p>".format(ev["supporting_count"], ev["contradictory_count"], ev["neutral_count"]))
+    add("<h3>Supporting</h3>" + _html_evidence(ev["supporting"]))
     if ev["contradictory"]:
-        add("<h3>Contradictory</h3>")
-        add(_evidence_table(ev["contradictory"], e))
+        add("<h3>Contradictory</h3>" + _html_evidence(ev["contradictory"]))
 
-    # ---- ATT&CK ----------------------------------------------------------
+    # ---- ATT&CK ----------------------------------------------------------------
     if payload["attack"]["techniques"]:
-        add("<h2>MITRE ATT&amp;CK</h2><table><thead><tr>"
-            "<th>Tactic</th><th>Technique</th><th>ID</th><th>Conf.</th>"
-            "<th>Basis</th></tr></thead><tbody>")
+        add("<h2>MITRE ATT&amp;CK</h2><table><thead><tr><th>Tactic</th><th>Technique</th>"
+            '<th>Basis</th><th class="r">Confidence</th></tr></thead><tbody>')
         for m in payload["attack"]["techniques"]:
-            add("<tr><td>{t}</td><td>{n}</td><td class='mono'>{i}</td>"
-                "<td>{c:.0%}</td><td class='sub'>{r}</td></tr>".format(
-                    t=e(m["tactic"]),
-                    n=e(m["subtechnique"] or m["technique"]),
-                    i=e(m["display_id"]), c=m["confidence"],
-                    r=e(m["rationale"][:200])))
+            add('<tr><td>{t}</td><td>{n}<div class="mono sub">{i}</div></td><td class="sub">{r}</td>'
+                '<td class="r">{c:.0%}</td></tr>'.format(
+                    t=e(m["tactic"]), n=e(m["subtechnique"] or m["technique"]), i=e(m["display_id"]),
+                    c=m["confidence"], r=e(tidy(m["rationale"])[:260])))
         add("</tbody></table>")
 
-    # ---- IOCs -------------------------------------------------------------
+    # ---- indicators --------------------------------------------------------------
     add("<h2>Indicators of compromise</h2>")
     if payload["iocs"]["actionable"]:
-        add('<p class="sub">Rendered defanged. '
-            'Known-benign values are excluded from this table.</p>')
-        add("<table><thead><tr><th>Type</th><th>Indicator</th><th>Source</th>"
-            "<th>Conf.</th></tr></thead><tbody>")
+        add('<p class="sub">Shown defanged. Known-benign values are left out</p><table><thead><tr>'
+            '<th>Type</th><th>Indicator</th><th>Source</th><th class="r">Confidence</th></tr></thead><tbody>')
         for i in payload["iocs"]["actionable"]:
-            add("<tr><td>{t}</td><td class='mono'>{v}</td><td class='sub'>{s}</td>"
-                "<td>{c:.0%}</td></tr>".format(
-                    t=e(i["type"]), v=e(i["value"]),
-                    s=e("{0} / {1}".format(i["source_tool"], i["source_component"])),
-                    c=i["confidence"]))
+            add('<tr><td>{t}</td><td class="mono">{v}</td><td class="sub">{s}</td><td class="r">{c:.0%}</td></tr>'
+                .format(t=e(i["type"]), v=e(i["value"]), s=e(str(i["source_tool"])), c=i["confidence"]))
         add("</tbody></table>")
     else:
-        add('<p class="sub">No actionable indicators were recovered.</p>')
+        add('<p class="sub">No actionable indicators were recovered</p>')
 
-    # ---- classification + SHAP --------------------------------------------
+    # ---- classification -------------------------------------------------------------
     if payload["classification"]:
         c = payload["classification"]
-        add("<h2>Classification and explainability</h2>")
-        add('<p class="sub">Model <strong>{m}</strong> ({src}, {cal} calibration) '
-            'returned <strong>{p:.1%}</strong> probability of malice at a {b} '
-            'confidence band.</p>'.format(
-                m=e(c["model"]), src=e(c["model_source"]),
-                cal=e(c["calibration_method"]), p=c["calibrated_probability"],
-                b=e(c["confidence_band"].replace("_", " "))))
+        add('<h2>Classification</h2><p>Model {m} ({src}, {cal} calibration) returned a {p:.1%} '
+            "probability of malice, {b} confidence.</p>".format(
+                m=e(c["model"]), src=e(c["model_source"]), cal=e(c["calibration_method"]),
+                p=c["calibrated_probability"], b=e(c["confidence_band"].replace("_", " "))))
         if payload["explainability"]["top_features"]:
             engine = payload["explainability"].get("engine")
             note = payload["explainability"].get("unit_note")
             if engine or note:
-                add('<p class="sub">Attribution engine: <strong>{0}</strong>. {1}</p>'.format(
+                add('<p class="sub">Attribution engine: {0}. {1}</p>'.format(
                     e(str(engine or "unknown")), e(str(note or ""))))
-            add("<table><thead><tr><th>#</th><th>Feature</th><th>Value</th>"
-                "<th>Contribution</th><th>Interpretation</th></tr></thead><tbody>")
+            add('<table><thead><tr><th>Feature</th><th>Interpretation</th><th class="r">Value</th>'
+                '<th class="r">Contribution</th></tr></thead><tbody>')
             for s in payload["explainability"]["top_features"]:
-                colour = "#b91c1c" if s["shap_value"] > 0 else "#15803d"
-                add("<tr><td>{r}</td><td>{l}</td><td class='mono'>{v}</td>"
-                    "<td class='mono' style='color:{col};font-weight:650'>{sv:+.4f}</td>"
-                    "<td class='sub'>{x}</td></tr>".format(
-                        r=s["rank"], l=e(s["label"]), v=e(str(s["value"])),
-                        col=colour, sv=s["shap_value"], x=e(s["explanation"])))
+                add('<tr><td>{l}</td><td class="sub">{x}</td><td class="r mono">{v}</td>'
+                    '<td class="r mono">{sv:+.4f}</td></tr>'.format(
+                        l=e(s["label"]), v=e(str(s["value"])), sv=s["shap_value"], x=e(s["explanation"])))
             add("</tbody></table>")
 
-    # ---- dynamic ------------------------------------------------------------
+    # ---- behaviour ------------------------------------------------------------------------
     if payload["dynamic"]:
         d = payload["dynamic"]
-        add("<h2>Behavioural analysis</h2>")
-        add('<div class="warn">{0}</div>'.format(e(d["caveat"])))
-        add('<p class="sub">Backend <strong>{b}</strong>, {n} event(s).</p>'.format(
-            b=e(d["backend"]), n=d.get("event_count", 0)))
+        add('<h2>Behaviour</h2><div class="note">{0}</div><p class="sub" style="margin-top:8px">Backend {1}, '
+            "{2} events</p>".format(e(tidy(d["caveat"])), e(d["backend"]), d.get("event_count", 0)))
         if d.get("events"):
-            add("<table><thead><tr><th>+ms</th><th>Source</th><th>Operation</th>"
-                "<th>Target</th><th>Sev</th></tr></thead><tbody>")
-            for ev_row in d["events"][:80]:
-                add("<tr><td class='mono'>{o}</td><td>{s}</td><td>{op}</td>"
-                    "<td class='mono'>{t}</td><td>{sv}</td></tr>".format(
-                        o=ev_row["offset_ms"], s=e(ev_row["source"]),
-                        op=e(ev_row["operation"]), t=e(str(ev_row["target"])[:90]),
-                        sv=e(ev_row["severity"])))
+            add('<table><thead><tr><th class="r">+ms</th><th>Source</th><th>Operation</th><th>Target</th>'
+                "<th>Severity</th></tr></thead><tbody>")
+            for row in d["events"][:80]:
+                add('<tr><td class="r mono">{o}</td><td>{s}</td><td>{op}</td><td class="mono">{t}</td><td>{sv}</td></tr>'
+                    .format(o=row["offset_ms"], s=e(row["source"]), op=e(row["operation"]),
+                            t=e(str(row["target"])[:90]), sv=_html_severity(row["severity"])))
             add("</tbody></table>")
 
-    # ---- narrative -----------------------------------------------------------
+    # ---- narrative -----------------------------------------------------------------------------
     add("<h2>Analyst narrative</h2>")
     for insight in payload["insights"]:
-        add('<div class="narr"><h4>{t}</h4>{b}</div>'.format(
-            t=e(insight["title"]), b=e(insight["body"])))
+        if insight["kind"] == "summary":
+            continue                        # already printed at the top
+        add("<h3>{0}</h3>".format(e(insight["title"])))
+        add(_html_blocks(insight["body"]))
 
-    # ---- tooling -------------------------------------------------------------
-    add("<h2>Tool provenance</h2>")
-    add('<p class="sub">Every finding above traces to one of these executions. '
-        '&quot;fallback&quot; means MalSight\'s internal parser produced the result '
-        'because the native tool was not installed.</p>')
-    add("<table><thead><tr><th>Tool</th><th>Implementation</th><th>Status</th>"
-        "<th>Evidence</th><th>Duration</th></tr></thead><tbody>")
+    # ---- provenance ---------------------------------------------------------------------------------
+    add('<h2>Tool provenance</h2><p class="sub">Every finding traces to one of these executions. '
+        '"fallback" means MalSight\'s internal parser produced the result because the native tool '
+        'was not installed.</p><table><thead><tr><th>Tool</th><th>Implementation</th><th>Status</th>'
+        '<th class="r">Evidence</th><th class="r">Time</th></tr></thead><tbody>')
     for t in payload["tooling"]["executions"]:
-        add("<tr><td>{n}</td><td>{i}</td><td>{s}</td><td>{e_}</td>"
-            "<td class='mono'>{d} ms</td></tr>".format(
-                n=e(t["tool"]), i=e(t["implementation"]), s=e(t["status"]),
-                e_=t["evidence_count"], d=t["duration_ms"]))
+        add('<tr><td>{n}</td><td>{i}</td><td>{s}</td><td class="r">{v}</td><td class="r">{d}</td></tr>'.format(
+            n=e(t["tool"]), i=e(t["implementation"]), s=e(t["status"]), v=t["evidence_count"],
+            d=duration(t["duration_ms"])))
     add("</tbody></table>")
 
-    # ---- agent timeline -------------------------------------------------------
     if payload["timeline"]:
-        add("<h2>Investigation timeline</h2>")
-        add('<p class="sub">The orchestrator agent\'s decisions, in order, with the '
-            'reasoning recorded at each step.</p>')
-        add("<table><thead><tr><th>#</th><th>Phase</th><th>Action</th>"
+        add('<h2>Investigation timeline</h2><table><thead><tr><th>Step</th><th>Phase</th><th>Action</th>'
             "<th>Reasoning</th></tr></thead><tbody>")
         for s in payload["timeline"]:
-            add("<tr><td class='mono'>{i}</td><td>{p}</td><td>{a}</td>"
-                "<td class='sub'>{r}</td></tr>".format(
-                    i=s["step_index"], p=e(s["phase"]), a=e(s["action"]),
-                    r=e(s["rationale"][:400])))
+            add('<tr><td class="mono">{i}</td><td>{p}</td><td>{a}</td><td class="sub">{r}</td></tr>'.format(
+                i=s["step_index"], p=e(s["phase"]), a=e(s["action"].replace("_", " ")),
+                r=e(tidy(s["rationale"])[:400])))
         add("</tbody></table>")
 
-    add('<footer>Generated by {g} &middot; run {r} &middot; feature schema {f}. '
-        'Indicators are defanged for safe display. This report is analysis '
-        'assistance and does not replace analyst judgement.</footer>'.format(
-            g=e(payload["meta"]["generator"]), r=e(run["run_id"]),
-            f=e(payload["meta"]["feature_schema"])))
+    add("<footer>Generated by {g}, run {r}, feature schema {f}. Indicators are defanged for safe display. "
+        "This report is analysis assistance and does not replace analyst judgement.</footer>".format(
+            g=e(payload["meta"]["generator"]), r=e(run["run_id"]), f=e(payload["meta"]["feature_schema"])))
     add("</div></body></html>")
     return "".join(parts).encode("utf-8")
 
 
-def _evidence_table(rows: list, e) -> str:
+def _identity_rows(sample: dict) -> list:
+    hashes = sample.get("hashes", {})
+    return [
+        ("Filename", sample["filename"]),
+        ("Size", "{0:,} bytes".format(sample["size"])),
+        ("Format", " / ".join(str(v) for v in (sample["file_format"], sample.get("architecture"),
+                                               sample.get("pe_subsystem")) if v)),
+        ("SHA-256", hashes.get("sha256")), ("SHA-1", hashes.get("sha1")), ("MD5", hashes.get("md5")),
+        ("TLSH", hashes.get("tlsh")), ("ssdeep", hashes.get("ssdeep")),
+        ("Entropy", "{0:.4f}".format(sample["entropy"])),
+        ("Submitted", "{0} by {1}".format((sample.get("created_at") or "")[:19].replace("T", " "),
+                                          sample.get("submitted_by"))),
+        ("Quarantine", "Sealed with {0}".format(sample.get("defang_method"))),
+    ]
+
+
+def _html_severity(severity: str) -> str:
+    return '<span class="sev"><i style="background:{0}"></i>{1}</span>'.format(
+        SEVERITY_COLOURS.get(severity, FILL), html.escape(severity))
+
+
+def _html_evidence(rows: list) -> str:
     if not rows:
-        return '<p class="sub">None recorded.</p>'
-    out = ["<table><thead><tr><th>Severity</th><th>Finding</th><th>Source</th>"
-           "<th>Weight</th></tr></thead><tbody>"]
+        return '<p class="sub">None recorded</p>'
+    out = ['<table><thead><tr><th>Severity</th><th>Finding</th><th>Source</th><th class="r">Weight</th>'
+           "</tr></thead><tbody>"]
     for row in rows:
-        colour = SEVERITY_COLOURS.get(row["severity"], "#6b6477")
-        out.append(
-            "<tr><td><span class='pill' style='background:{c}'>{s}</span></td>"
-            "<td><strong>{k}</strong><br><span class='sub'>{d}</span></td>"
-            "<td class='sub'>{t}<br><span class='mono'>{i}</span></td>"
-            "<td class='mono'>{w:.2f}</td></tr>".format(
-                c=colour, s=e(row["severity"]), k=e(row["key"]),
-                d=e(row["description"][:320]), t=e(row["source_tool"]),
-                i=e(row["implementation"]), w=row["weight"]))
+        out.append('<tr><td>{s}</td><td>{d}<div class="mono sub">{k}</div></td><td class="sub">{t}, {i}</td>'
+                   '<td class="r mono">{w:.2f}</td></tr>'.format(
+                       s=_html_severity(row["severity"]), k=html.escape(row["key"]),
+                       d=html.escape(tidy(row["description"])[:320]), t=html.escape(row["source_tool"]),
+                       i=html.escape(row["implementation"]), w=row["weight"]))
     out.append("</tbody></table>")
     return "".join(out)
+
+
+def _html_blocks(body: str) -> str:
+    e, out = html.escape, []
+    for block in insight_blocks(body):
+        if block["type"] == "text":
+            out.append("<p>{0}</p>".format(e(block["text"])))
+            continue
+        out.append('<ul class="find">')
+        for item in block["items"]:
+            origin = ", ".join(filter(None, (
+                "{0}, weight {1}".format(item["source"], item["weight"]) if item["source"] else "",
+                item["technique"] or "")))
+            severity = item["severity"]
+            out.append("<li>{0}{1}{2}{3}</li>".format(
+                _html_severity(severity) + "<br>" if severity else "", e(item["text"]),
+                "".join('<div class="from">{0}: {1}</div>'.format(e(a), e(b)) for a, b in item["notes"]),
+                '<div class="from">{0}</div>'.format(e(origin)) if origin else ""))
+        out.append("</ul>")
+    return "".join(out)
+
+
+def _stage_note(stage: dict, payload: dict) -> str:
+    if stage["kind"] == "verdict":
+        return "{0:.0f} of 100".format(payload["verdict"]["threat_score"])
+    if stage["kind"] == "assessed":
+        number = "{0:.2f} ".format(stage["sufficiency"]) if stage["sufficiency"] is not None else ""
+        return number + stage["note"]
+    if stage["kind"] == "sealed":
+        return stage["note"]
+    if stage["kind"] in ("baseline", "escalated"):
+        return "{0} in {1}".format(", ".join(s["name"] for s in stage["steps"]), duration(stage["ms"]))
+    return duration(stage["ms"])
+
+
+def _stage_title(stage: dict, payload: dict) -> str:
+    return payload["verdict"]["verdict"].capitalize() if stage["kind"] == "verdict" else stage["title"]
+
+
+def _html_path(payload: dict, colour: str) -> str:
+    out = ['<div class="path">']
+    for stage in payload["decision_path"]:
+        fill = colour if stage["kind"] == "verdict" else STAGE_COLOURS.get(stage["kind"], FILL)
+        bar = "".join('<i style="background:{0}"></i>'.format(fill) for _ in stage["steps"])
+        out.append('<div style="flex-grow:{g}"><div class="bar">{b}</div><b>{t}</b><span>{n}</span></div>'.format(
+            g=2 if stage["kind"] == "baseline" else 1, b=bar, t=html.escape(_stage_title(stage, payload)),
+            n=html.escape(_stage_note(stage, payload))))
+    out.append("</div>")
+    return "".join(out)
+
+
+def _html_specimen(spec: dict) -> str:
+    paths = "".join('<path fill="{0}" fill-opacity="{1}" d="{2}"/>'.format(
+        SPECIMEN_COLOURS[p["kind"]], SPECIMEN_OPACITY[p["level"]] if p["kind"] in "dt" else 1, p["d"])
+        for p in svg_paths(spec))
+    legend = "".join('<span><i style="background:{0}"></i>{1} {2:.0f}%</span>'.format(
+        SPECIMEN_COLOURS[k], html.escape(label), spec["shares"][k])
+        for k, label in SPECIMEN_LABELS.items() if spec["shares"][k])
+    return ('<div class="plate"><svg viewBox="0 0 {0} {1}">{2}</svg><div class="legend">{3}'
+            "<span>The file's own bytes, in order. One square is about {4:,} bytes</span></div></div>"
+            .format(spec["columns"], spec["rows"], paths, legend, spec["bytes_per_cell"]))
 
 
 # ==========================================================================
@@ -351,188 +416,261 @@ def render_pdf(payload: dict) -> bytes:
 
     import io
 
-    verdict = payload["verdict"]
-    sample = payload["sample"]
+    verdict, sample = payload["verdict"], payload["sample"]
+    e = html.escape
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
-        buffer, pagesize=A4,
-        leftMargin=18 * mm, rightMargin=18 * mm,
-        topMargin=16 * mm, bottomMargin=16 * mm,
-        title="MalSight Report {0}".format(sample["sample_id"]),
-        author="MalSight",
-    )
+        buffer, pagesize=A4, leftMargin=18 * mm - 6, rightMargin=18 * mm - 6,   # frames pad by 6pt
+        topMargin=22 * mm, bottomMargin=18 * mm,
+        title="MalSight report {0}".format(sample["sample_id"]), author="MalSight")
+    width = doc.width - 12
 
     styles = getSampleStyleSheet()
-    body = ParagraphStyle("body", parent=styles["BodyText"], fontSize=8.5,
-                          leading=12, alignment=TA_LEFT)
-    small = ParagraphStyle("small", parent=body, fontSize=7.5, leading=10,
-                           textColor=colors.HexColor("#6f677d"))
-    h1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=17, spaceAfter=4,
-                        textColor=colors.HexColor("#2b2533"))
-    h2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=11.5,
-                        spaceBefore=13, spaceAfter=5,
-                        textColor=colors.HexColor("#2b2533"))
 
-    accent = colors.HexColor(VERDICT_COLOURS.get(verdict["verdict"], "#6b6477"))
-    flow = []
+    def style(name, **kw):
+        kw.setdefault("textColor", colors.HexColor(SOFT))
+        kw.setdefault("alignment", TA_LEFT)
+        return ParagraphStyle(name, parent=styles["BodyText"], **kw)
 
-    flow.append(Paragraph("Malware Analysis Report", h1))
-    flow.append(Paragraph(
-        "{0} &middot; {1} &middot; generated {2} UTC".format(
-            sample["sample_id"], html.escape(sample["filename"]),
-            payload["meta"]["generated_at"][:19].replace("T", " ")), small))
-    flow.append(Spacer(1, 7 * mm))
+    body = style("body", fontSize=9, leading=13, spaceAfter=4)
+    small = style("small", fontSize=8, leading=11, spaceBefore=0, spaceAfter=0)
+    muted = style("muted", fontSize=8, leading=11, spaceBefore=0, spaceAfter=0, textColor=colors.HexColor(MUTED))
+    mono = style("mono", fontName="Courier", fontSize=7.5, leading=10, spaceBefore=0, spaceAfter=0, splitLongWords=1)
+    h1 = style("h1", fontName="Helvetica-Bold", fontSize=20, leading=25, spaceAfter=2, textColor=colors.HexColor(INK))
+    h2 = style("h2", fontName="Helvetica-Bold", fontSize=13, leading=17, spaceBefore=18, spaceAfter=6,
+               textColor=colors.HexColor(INK))
+    h3 = style("h3", fontName="Helvetica-Bold", fontSize=10, leading=14, spaceBefore=10, spaceAfter=3,
+               textColor=colors.HexColor(INK))
 
-    # Verdict band
-    summary_table = Table([[
-        Paragraph("<b>{0}</b>".format(verdict["verdict"].upper()),
-                  ParagraphStyle("v", parent=body, fontSize=14,
-                                 textColor=colors.white)),
-        Paragraph(
-            "Threat score <b>{0:.0f}/100</b><br/>Severity <b>{1}</b><br/>"
-            "Confidence <b>{2:.0%}</b><br/>Family <b>{3}</b>".format(
-                verdict["threat_score"], verdict["severity"],
-                verdict["confidence"], verdict["malware_family"] or "not attributed"),
-            ParagraphStyle("vd", parent=body, textColor=colors.white, fontSize=8.5)),
-    ]], colWidths=[46 * mm, None])
-    summary_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), accent),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 9),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
-    ]))
-    flow.append(summary_table)
-    flow.append(Spacer(1, 5 * mm))
+    def heading(text, kind=None):
+        # A heading never sits alone at the foot of a page.
+        return [CondPageBreak(34 * mm), Paragraph(text, kind or h2)]
+    decided = style("decided", fontSize=11, leading=17, spaceBefore=6, spaceAfter=6)
+
+    flow = [Paragraph(e(sample["filename"]), h1),
+            Paragraph("SHA-256 " + e(str(sample.get("hashes", {}).get("sha256") or "")), mono),
+            Spacer(1, 5 * mm)]
+
+    # ---- the answer --------------------------------------------------------
+    accent = colors.HexColor(VERDICT_COLOURS.get(verdict["verdict"], MUTED))
+    on_accent = colors.HexColor(VERDICT_TEXT.get(verdict["verdict"], "#ffffff"))
+    chip = Table([[Paragraph("<b>{0}</b>".format(e(verdict["verdict"].capitalize())),
+                             style("chip", fontSize=12, leading=15, textColor=on_accent, alignment=1))]],
+                 colWidths=[34 * mm])
+    chip.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), accent), ("ROUNDEDCORNERS", [4] * 4),
+                              ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    score = Paragraph('<font size="18"><b>{0:.0f}</b></font> <font color="{1}">of 100 threat score</font>'.format(
+        verdict["threat_score"], MUTED), style("score", fontSize=9, leading=20, textColor=colors.HexColor(INK)))
+    answer = Table([[chip, score]], colWidths=[40 * mm, None], hAlign="LEFT")
+    answer.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    flow.append(answer)
+    decisive = payload.get("decisive_finding")
+    if decisive:
+        flow.append(Paragraph('<font backColor="{0}" color="{1}">{2}</font> {3}'.format(
+            MARK, INK, e(decisive["lead"]), e(decisive["rest"])), decided))
+        flow.append(Paragraph("Decisive finding, from {0}{1}".format(
+            e(decisive["source"]), ", " + e(decisive["technique"]) if decisive["technique"] else ""), muted))
+    flow.append(Spacer(1, 4 * mm))
+    facts = [("Severity", verdict["severity"].capitalize()), ("Confidence", "{0:.0%}".format(verdict["confidence"])),
+             ("Family", verdict["malware_family"] or "Not attributed"),
+             ("ATT&amp;CK techniques", payload["attack"]["technique_count"]),
+             ("Indicators", payload["iocs"]["actionable_count"])]
+    table = Table([[Paragraph('<font color="{0}" size="8">{1}</font><br/>{2}'.format(MUTED, k, e(str(v))),
+                              style("fact", fontSize=10, leading=14, textColor=colors.HexColor(INK)))
+                    for k, v in facts]], colWidths=[width / len(facts)] * len(facts), hAlign="LEFT")
+    table.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), .6, colors.HexColor(RULE)),
+                               ("LINEBELOW", (0, 0), (-1, 0), .6, colors.HexColor(RULE)),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 0), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
+    flow.append(table)
 
     if verdict["summary"]:
-        flow.append(Paragraph("Executive summary", h2))
-        flow.append(Paragraph(html.escape(verdict["summary"]), body))
+        flow += heading("Executive summary") + [Paragraph(e(tidy(verdict["summary"])), body)]
 
-    flow.append(Paragraph("Scope and limitations", h2))
+    if payload.get("decision_path"):
+        flow.append(KeepTogether([Paragraph("How the agent decided", h2),
+                                  _pdf_path(payload, width, muted, small, accent)]))
+
+    flow += heading("Scope and limitations")
     for item in payload["limitations"]:
-        flow.append(Paragraph("&bull; " + html.escape(item), small))
+        flow.append(Paragraph("&bull; " + e(tidy(item)), body))
 
-    # Sample identity
-    flow.append(Paragraph("Sample", h2))
-    hashes = sample.get("hashes", {})
-    flow.append(_pdf_table([
-        ["Filename", sample["filename"]],
-        ["Size", "{0:,} bytes".format(sample["size"])],
-        ["Format", "{0} / {1}".format(sample["file_format"],
-                                      sample.get("architecture") or "?")],
-        ["SHA-256", hashes.get("sha256", "")],
-        ["MD5", hashes.get("md5", "")],
-        ["Entropy", "{0:.4f}".format(sample["entropy"])],
-    ], [34 * mm, None], body))
-
-    # Evidence
-    ev = payload["evidence"]
-    flow.append(Paragraph("Supporting evidence ({0})".format(ev["supporting_count"]), h2))
-    rows = [["Sev", "Finding", "Source", "Wt"]]
-    for row in ev["supporting"][:26]:
-        rows.append([
-            row["severity"][:4],
-            Paragraph("<b>{0}</b><br/>{1}".format(
-                html.escape(row["key"]), html.escape(row["description"][:210])), small),
-            row["source_tool"],
-            "{0:.2f}".format(row["weight"]),
-        ])
-    flow.append(_pdf_table(rows, [13 * mm, None, 20 * mm, 12 * mm], small, header=True))
-
-    if ev["contradictory"]:
-        flow.append(Paragraph("Contradictory evidence ({0})".format(
-            ev["contradictory_count"]), h2))
-        rows = [["Finding", "Source", "Wt"]]
-        for row in ev["contradictory"][:14]:
-            rows.append([
-                Paragraph("<b>{0}</b><br/>{1}".format(
-                    html.escape(row["key"]),
-                    html.escape(row["description"][:210])), small),
-                row["source_tool"], "{0:.2f}".format(row["weight"]),
-            ])
-        flow.append(_pdf_table(rows, [None, 22 * mm, 12 * mm], small, header=True))
-
-    # ATT&CK
-    if payload["attack"]["techniques"]:
-        flow.append(PageBreak())
-        flow.append(Paragraph("MITRE ATT&amp;CK", h2))
-        rows = [["Tactic", "Technique", "ID", "Conf"]]
-        for m in payload["attack"]["techniques"][:30]:
-            rows.append([m["tactic"], m["subtechnique"] or m["technique"],
-                         m["display_id"], "{0:.0%}".format(m["confidence"])])
-        flow.append(_pdf_table(rows, [34 * mm, None, 20 * mm, 13 * mm],
-                               small, header=True))
-
-    # IOCs
-    flow.append(Paragraph("Indicators of compromise (defanged)", h2))
-    if payload["iocs"]["actionable"]:
-        rows = [["Type", "Indicator", "Conf"]]
-        for i in payload["iocs"]["actionable"][:40]:
-            rows.append([i["type"], Paragraph(html.escape(i["value"][:110]), small),
-                         "{0:.0%}".format(i["confidence"])])
-        flow.append(_pdf_table(rows, [22 * mm, None, 13 * mm], small, header=True))
+    # ---- specimen ------------------------------------------------------------
+    if not payload.get("specimen"):
+        flow += heading("Specimen")
     else:
-        flow.append(Paragraph("No actionable indicators were recovered.", small))
+        spec = payload["specimen"]
+        legend = "&nbsp;&nbsp;&nbsp;".join('<font color="{0}">&#9632;</font> {1} {2:.0f}%'.format(
+            SPECIMEN_COLOURS[k], e(label), spec["shares"][k])
+            for k, label in SPECIMEN_LABELS.items() if spec["shares"][k])
+        flow.append(KeepTogether([
+            Paragraph("Specimen", h2), _pdf_specimen(spec, width), Spacer(1, 2 * mm), Paragraph(legend, muted),
+            Paragraph("The file's own bytes, in order. One square is about {0:,} bytes".format(
+                spec["bytes_per_cell"]), muted), Spacer(1, 3 * mm)]))
+    flow.append(_pdf_table([[Paragraph(e(k), muted), Paragraph(e(str(v or "-")), mono)]
+                            for k, v in _identity_rows(sample)], [30 * mm, width - 30 * mm], small))
 
-    # Explainability
+    # ---- evidence ---------------------------------------------------------------
+    ev = payload["evidence"]
+    flow += heading("Evidence")
+    flow.append(Paragraph("{0} supporting, {1} contradictory and {2} contextual records".format(
+        ev["supporting_count"], ev["contradictory_count"], ev["neutral_count"]), muted))
+    for title, rows, limit in (("Supporting", ev["supporting"], 26), ("Contradictory", ev["contradictory"], 14)):
+        if not rows:
+            continue
+        shown = [["Severity", "Finding", "Source", "Weight"]]
+        for row in rows[:limit]:
+            shown.append([
+                Paragraph('<font color="{0}">&#9632;</font> {1}'.format(
+                    SEVERITY_COLOURS.get(row["severity"], MUTED), e(row["severity"].capitalize())), small),
+                Paragraph('{0}<br/><font name="Courier" size="7" color="{1}">{2}</font>'.format(
+                    e(tidy(row["description"])[:260]), MUTED, e(row["key"])), small),
+                row["source_tool"], "{0:.2f}".format(row["weight"])])
+        flow += heading(title, h3)
+        flow.append(_pdf_table(shown, [26 * mm, width - 66 * mm, 24 * mm, 16 * mm], small, header=muted))
+        if len(rows) > limit:
+            flow.append(Paragraph("{0} further records are in the HTML and JSON reports".format(
+                len(rows) - limit), muted))
+
+    if payload["attack"]["techniques"]:
+        flow += heading("MITRE ATT&amp;CK")
+        rows = [["Tactic", "Technique", "Id", "Confidence"]]
+        for m in payload["attack"]["techniques"][:30]:
+            rows.append([m["tactic"], m["subtechnique"] or m["technique"], Paragraph(e(m["display_id"]), mono),
+                         "{0:.0%}".format(m["confidence"])])
+        flow.append(_pdf_table(rows, [42 * mm, width - 86 * mm, 22 * mm, 22 * mm], small, header=muted))
+
+    flow += heading("Indicators of compromise")
+    if payload["iocs"]["actionable"]:
+        rows = [["Type", "Indicator (defanged)", "Confidence"]]
+        for i in payload["iocs"]["actionable"][:40]:
+            rows.append([i["type"], Paragraph(e(i["value"][:110]), mono), "{0:.0%}".format(i["confidence"])])
+        flow.append(_pdf_table(rows, [26 * mm, width - 48 * mm, 22 * mm], small, header=muted))
+    else:
+        flow.append(Paragraph("No actionable indicators were recovered", muted))
+
     if payload["explainability"]["top_features"]:
-        flow.append(Paragraph("Classification drivers", h2))
-        rows = [["#", "Feature", "Value", "Contribution"]]
+        flow += heading("Classification")
+        c = payload["classification"]
+        flow.append(Paragraph("Model {0} returned a {1:.1%} probability of malice. Positive contributions push "
+                              "toward malicious, negative toward benign.".format(
+                                  e(c["model"]), c["calibrated_probability"]), body))
+        rows = [["Feature", "Value", "Contribution"]]
         for s in payload["explainability"]["top_features"]:
-            rows.append([str(s["rank"]), s["label"], str(s["value"]),
-                         "{0:+.4f}".format(s["shap_value"])])
-        flow.append(_pdf_table(rows, [8 * mm, None, 24 * mm, 26 * mm],
-                               small, header=True))
+            rows.append([s["label"], str(s["value"]), "{0:+.4f}".format(s["shap_value"])])
+        flow.append(_pdf_table(rows, [width - 56 * mm, 28 * mm, 28 * mm], small, header=muted))
 
-    # Narrative
-    flow.append(PageBreak())
-    flow.append(Paragraph("Analyst narrative", h2))
+    flow += heading("Analyst narrative")
     for insight in payload["insights"]:
-        block = [Paragraph("<b>{0}</b>".format(html.escape(insight["title"])), body)]
-        for line in insight["body"].split("\n"):
-            if line.strip():
-                block.append(Paragraph(html.escape(line), small))
-        block.append(Spacer(1, 3 * mm))
-        flow.append(KeepTogether(block))
+        if insight["kind"] == "summary":
+            continue                        # already printed on the first page
+        flow += heading(e(insight["title"]), h3)
+        for block in insight_blocks(insight["body"]):
+            if block["type"] == "text":
+                flow.append(Paragraph(e(block["text"]), body))
+                continue
+            for item in block["items"]:
+                severity = item["severity"]
+                lead = '<font color="{0}">&#9632;</font> {1}. '.format(
+                    SEVERITY_COLOURS.get(severity, MUTED), e(severity.capitalize())) if severity else "&bull; "
+                notes = "".join("<br/><font color='{0}'>{1}: {2}</font>".format(MUTED, e(a), e(b))
+                                for a, b in item["notes"])
+                origin = ", ".join(filter(None, (item["source"], item["technique"])))
+                tail = " <font color='{0}'>({1})</font>".format(MUTED, e(origin)) if origin else ""
+                flow.append(Paragraph(lead + e(item["text"]) + tail + notes, body))
 
-    doc.build(flow, onFirstPage=_pdf_footer, onLaterPages=_pdf_footer)
+    flow += heading("Tool provenance")
+    rows = [["Tool", "Implementation", "Status", "Evidence", "Time"]]
+    for t in payload["tooling"]["executions"]:
+        rows.append([t["tool"], t["implementation"], t["status"], str(t["evidence_count"]), duration(t["duration_ms"])])
+    flow.append(_pdf_table(rows, [width * .28, width * .2, width * .2, width * .14, width * .18], small, header=muted))
+
+    chrome = _pdf_chrome(payload)
+    doc.build(flow, onFirstPage=chrome, onLaterPages=chrome)
     return buffer.getvalue()
 
 
-def _pdf_table(rows, widths, style, header: bool = False):
-    wrapped = []
-    for index, row in enumerate(rows):
-        cells = []
-        for cell in row:
-            cells.append(cell if hasattr(cell, "wrap")
-                         else Paragraph(html.escape(str(cell)), style))
-        wrapped.append(cells)
-
-    table = Table(wrapped, colWidths=widths, repeatRows=1 if header else 0)
-    commands = [
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e8e4ec")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
-    ]
+def _pdf_table(rows, widths, cell_style, header=None):
+    wrapped = [[cell if hasattr(cell, "wrap")
+                else Paragraph(html.escape(str(cell)), header if header and index == 0 else cell_style)
+                for cell in row] for index, row in enumerate(rows)]
+    table = Table(wrapped, colWidths=widths, repeatRows=1 if header else 0, hAlign="LEFT")
+    commands = [("LINEBELOW", (0, 0), (-1, -1), .4, colors.HexColor(RULE)), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
     if header:
-        commands.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f0f6")))
+        commands.append(("LINEBELOW", (0, 0), (-1, 0), .6, colors.HexColor("#a8a8a3")))
     table.setStyle(TableStyle(commands))
     return table
 
 
-def _pdf_footer(canvas, doc) -> None:
-    canvas.saveState()
-    canvas.setFont("Helvetica", 7)
-    canvas.setFillColor(colors.HexColor("#9a93a6"))
-    canvas.drawString(18 * mm, 10 * mm,
-                      "MalSight {0} - analysis assistance; indicators are "
-                      "defanged".format(settings.VERSION))
-    canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, "Page {0}".format(doc.page))
-    canvas.restoreState()
+def _pdf_specimen(spec: dict, width: float):
+    side = min(width / spec["columns"], 6.2 * mm)
+    drawing = Drawing(side * spec["columns"], side * spec["rows"])
+    for index, (kind, level) in enumerate(zip(spec["cells"], spec["levels"])):
+        y, x = divmod(index, spec["columns"])
+        base = colors.HexColor(SPECIMEN_COLOURS[kind])
+        mix = SPECIMEN_OPACITY[level] if kind in "dt" else 1.0
+        fill = colors.Color(*(1 - (1 - part) * mix for part in (base.red, base.green, base.blue)))
+        drawing.add(Rect(x * side, (spec["rows"] - 1 - y) * side, side * .86, side * .86, fillColor=fill, strokeColor=None))
+    return drawing
+
+
+def _pdf_path(payload: dict, width: float, muted, small, accent):
+    stages = payload["decision_path"]
+    per_row = len(stages) if len(stages) <= 6 else 5
+    out = []
+    for start in range(0, len(stages), per_row):
+        row = stages[start:start + per_row]
+        share = width / per_row
+        bars, titles = [], []
+        for stage in row:
+            fill = accent if stage["kind"] == "verdict" else colors.HexColor(STAGE_COLOURS.get(stage["kind"], FILL))
+            count, span = len(stage["steps"]), share - 4
+            bar = Drawing(span, 12)
+            each = span / count
+            for i in range(count):
+                bar.add(Rect(i * each, 0, max(1.0, each - 1), 12, fillColor=fill, strokeColor=None))
+            bars.append(bar)
+            titles.append(Paragraph('<font color="{0}"><b>{1}</b></font><br/><font size="7">{2}</font>'.format(
+                INK, html.escape(_stage_title(stage, payload)), html.escape(_stage_note(stage, payload))), muted))
+        table = Table([bars, titles], colWidths=[share] * len(row), hAlign="LEFT")
+        table.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                                   ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        out.append(table)
+    holder = Table([[t] for t in out], colWidths=[width], hAlign="LEFT")
+    holder.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    return holder
+
+
+def _pdf_chrome(payload: dict):
+    def draw(canvas, doc) -> None:
+        canvas.saveState()
+        left, right, top = 18 * mm, A4[0] - 18 * mm, A4[1] - 14 * mm
+        canvas.setFillColor(colors.HexColor(MARK))
+        canvas.roundRect(left, top - 2.4 * mm, 5 * mm, 5 * mm, 1 * mm, stroke=0, fill=1)
+        canvas.setStrokeColor(colors.HexColor(INK))
+        canvas.setLineWidth(.9)
+        canvas.circle(left + 2.2 * mm, top + .35 * mm, 1.2 * mm, stroke=1, fill=0)
+        canvas.line(left + 3.1 * mm, top - .5 * mm, left + 4.1 * mm, top - 1.5 * mm)
+        canvas.setFillColor(colors.HexColor(INK))
+        canvas.setFont("Helvetica-Bold", 9)
+        canvas.drawString(left + 7 * mm, top - .8 * mm, settings.APP_NAME)
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor(MUTED))
+        canvas.drawString(left + 25 * mm, top - .8 * mm, "Malware analysis report")
+        canvas.drawRightString(right, top - .8 * mm, "{0}, {1} UTC".format(
+            payload["sample"]["sample_id"], payload["meta"]["generated_at"][:16].replace("T", " ")))
+        canvas.setStrokeColor(colors.HexColor(RULE))
+        canvas.setLineWidth(.6)
+        canvas.line(left, top - 4.5 * mm, right, top - 4.5 * mm)
+        canvas.setFont("Helvetica", 7)
+        canvas.drawString(left, 10 * mm, "Analysis assistance; does not replace analyst judgement. "
+                                         "Indicators are defanged.")
+        canvas.drawRightString(right, 10 * mm, "Page {0}".format(doc.page))
+        canvas.restoreState()
+    return draw
 
 
 # ==========================================================================

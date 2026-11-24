@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from malsight.web import presentation as p
+from malsight import presentation as p
 
 
 @pytest.mark.parametrize("ms, shown", [
@@ -83,3 +83,11 @@ def test_decision_path_groups_consecutive_steps():
     assert stages[0]["note"] == "pdf"
     assert [s["name"] for s in stages[1]["steps"]] == ["yara", "pdf"] and stages[1]["ms"] == 1310
     assert stages[4]["sufficiency"] == 0.74 and stages[4]["note"] == "enough to decide"
+
+
+def test_decisive_finding_drops_tool_jargon():
+    item = _evidence("high", 2.0, text="[Unpacked payload] capa: download and write a file "
+                                       "[communication/c2/file-transfer] Matched at 1 location.")
+    found = p.decisive_finding([item], "malicious")
+    assert found["lead"].startswith("In the unpacked payload: download and write a file")
+    assert "[" not in found["lead"]

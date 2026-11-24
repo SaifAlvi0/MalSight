@@ -92,7 +92,7 @@ def test_navigation_lists_every_section(client):
     html = client.get("/").text
     for label in ("Overview", "Submit", "Investigations", "Agent",
                   "Intelligence", "Audit", "System"):
-        assert ">{0}</a>".format(label) in html
+        assert ">{0}</span></a>".format(label) in html
 
 
 def test_verdicts_count_each_sample_once(session_factory):

@@ -6,9 +6,6 @@ techniques. These tests cover the parts that need no native tools.
 """
 from __future__ import annotations
 
-import pytest
-
-from malsight.core.exec_guard import probe
 from malsight.intel.ioc import extract_from_strings
 from malsight.tools.base import ToolContext
 from malsight.tools.floss_tool import _compiled_language
@@ -33,8 +30,9 @@ def test_unpacked_file_is_left_alone():
     assert result.summary == {"packed": False} and not result.evidence
 
 
-@pytest.mark.skipif(probe("upx"), reason="covered by the acceptance test where UPX exists")
-def test_packed_file_without_upx_is_reported_not_hidden():
+def test_packed_file_without_upx_is_reported_not_hidden(monkeypatch):
+    # Fixed here rather than probed at import: a busy machine can time the probe out.
+    monkeypatch.setattr("malsight.tools.unpack_tool.probe", lambda *a, **k: None)
     result = UnpackTool().analyze(_ctx(b"MZ" + b"\x00" * 100, sections=("UPX0", "UPX1")))
     assert result.summary["packed"] and not result.summary["unpacked"]
     assert result.evidence[0]["key"] == "unpack.unavailable"

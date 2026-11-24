@@ -81,9 +81,9 @@
             {% else %}<span class="faint small">Not analysed</span>{% endif %}
           </td>
           {% if run %}
-          <td class="r score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}</td>
+          <td class="r score{% if run.status == 'completed' %} v-{{ run.verdict }}{% endif %}">{{ '%.0f'|format(run.threat_score) if run.status == 'completed' else '—' }}</td>
           {% else %}<td class="r faint">—</td>{% endif %}
-          <td class="hide-sm">{% if run %}{{ severity_badge(run.severity) }}{% endif %}</td>
+          <td class="hide-sm">{% if run and run.status == 'completed' %}{{ severity_badge(run.severity) }}{% endif %}</td>
           <td class="hide-sm">
             <div class="tags">
               {% for tag in (s.tags or [])[:4] %}<span class="tag">{{ tag }}</span>{% endfor %}

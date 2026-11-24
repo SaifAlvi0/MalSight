@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from malsight import presentation, specimen
 from malsight.config import settings
 from malsight.db.models import AnalysisRun
 
@@ -55,6 +56,10 @@ def build_payload(run: AnalysisRun, *, tier: str = "full") -> dict:
             "malware_family": run.malware_family,
             "summary": _first_insight(run, "summary"),
         },
+
+        "decisive_finding": presentation.decisive_finding(evidence, run.verdict),
+        "decision_path": presentation.decision_stages(run),
+        "specimen": specimen.for_sample(sample),
 
         "sample": sample.to_dict(),
         "run": run.to_dict(),
@@ -170,7 +175,7 @@ def _dynamic_block(dynamic, tier: str) -> dict | None:
         "'derived_from' field, and describes what the code is equipped to do - "
         "not what it did. None of them contributed to the threat score or to "
         "the ATT&CK mapping, because they restate evidence that was already "
-        "weighed. MalSight has no sandbox capability in this build."
+        "weighed."
         if dynamic.simulated else
         "OBSERVED during real execution in the isolated sandbox."
     )
@@ -211,9 +216,9 @@ def _limitations(run, classification, dynamic, vector) -> list:
         )
     elif dynamic is None:
         limitations.append(
-            "No behavioural analysis of any kind was performed. MalSight has no "
-            "sandbox: runtime-resolved configuration, unpacked payloads and live "
-            "C2 destinations are outside what this build can recover."
+            "No behavioural analysis was performed for this run. Configuration "
+            "resolved at run time, unpacked payloads and live C2 destinations are "
+            "outside what static analysis can recover."
         )
 
     packed = any("packer" in (e.key or "").lower() or

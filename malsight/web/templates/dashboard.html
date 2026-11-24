@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "base.html" import verdict_badge, severity_badge, decided_by, decision_path %}
+{% from "base.html" import verdict_badge, severity_badge, decided_by, decision_path, specimen_map %}
 {% block title %}Overview &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -30,22 +30,23 @@
     {% endfor %}
   </div>
 
-  {% if latest %}
-  <section class="panel" aria-label="Latest case">
+  {% if featured %}
+  <section class="panel" aria-label="Most serious recent case">
     <div class="case-lead">
       <div>
-        <div class="small muted">Latest case, {{ latest.sample.sample_id }}</div>
-        <a class="name" href="/run/{{ latest.run_id }}">{{ latest.sample.safe_filename }}</a>
+        <div class="small muted">Most serious recent case</div>
+        <a class="name" href="/run/{{ featured.run_id }}">{{ featured.sample.safe_filename }}</a>
         <div class="badges">
-          {{ verdict_badge(latest.verdict) }}
-          {% if latest.malware_family %}<span class="small">{{ latest.malware_family }}</span>{% endif %}
-          <span class="small muted">{{ latest.steps|length }} steps in {{ latest.duration_ms|duration }}</span>
+          {{ verdict_badge(featured.verdict) }}
+          <span class="score v-{{ featured.verdict }}">{{ '%.0f'|format(featured.threat_score) }}<small> / 100</small></span>
+          {% if featured.malware_family %}<span>{{ featured.malware_family }}</span>{% endif %}
+          <span class="muted">{{ featured.steps|length }} steps in {{ featured.duration_ms|duration }}</span>
         </div>
+        {% if featured_finding %}{{ decided_by(featured_finding) }}{% endif %}
       </div>
-      <div class="num score v-{{ latest.verdict }}">{{ '%.0f'|format(latest.threat_score) }}<small> / 100</small></div>
+      {% if specimen %}{{ specimen_map(specimen, specimen_paths(specimen), specimen_labels) }}{% endif %}
     </div>
-    {% if latest_finding %}{{ decided_by(latest_finding) }}{% endif %}
-    {{ decision_path(latest, decision_stages(latest)) }}
+    {{ decision_path(featured, decision_stages(featured)) }}
   </section>
   {% endif %}
 
@@ -79,11 +80,11 @@
                     <span class="text-red strong">Failed</span>
                   {% else %}{{ verdict_badge(run.verdict) }}{% endif %}
                 </td>
-                <td class="r score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}</td>
+                {% set done = run.status == 'completed' %}<td class="r score{% if done %} v-{{ run.verdict }}{% endif %}">{{ '%.0f'|format(run.threat_score) if done else '—' }}</td>
                 <td class="muted hide-sm">{{ run.malware_family or '—' }}</td>
-                <td class="hide-sm">{{ severity_badge(run.severity) }}</td>
-                <td class="r num hide-sm">{{ run.iterations }}</td>
-                <td class="r num muted nowrap hide-sm">{{ run.duration_ms|duration }}</td>
+                <td class="hide-sm">{% if done %}{{ severity_badge(run.severity) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                <td class="r num hide-sm">{{ run.iterations if done else '—' }}</td>
+                <td class="r num muted nowrap hide-sm">{{ run.duration_ms|duration if done else '—' }}</td>
               </tr>
             {% endfor %}
             </tbody>
@@ -98,28 +99,6 @@
         {% endif %}
       </section>
 
-      {% if stats.top_techniques %}
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Most observed ATT&amp;CK techniques</h2>
-          <a href="/intel?view=attack" class="link small">Coverage matrix</a>
-        </div>
-        {% set peak = stats.top_techniques[0].hits %}
-        <ul class="rows">
-          {% for t in stats.top_techniques %}
-          <li class="technique-row">
-            <a href="https://attack.mitre.org/techniques/{{ t.technique_id }}/" target="_blank" rel="noopener"
-               class="link mono small">{{ t.technique_id }}</a>
-            <div class="grow">
-              <div class="truncate">{{ t.technique }}</div>
-              <div class="meter"><span style="width: {{ (100 * t.hits / peak)|round(1) }}%"></span></div>
-            </div>
-            <span class="num">{{ t.hits }}</span>
-          </li>
-          {% endfor %}
-        </ul>
-      </section>
-      {% endif %}
     </div>
 
     <div class="stack">
@@ -193,6 +172,29 @@
       </section>
     </div>
   </div>
+
+  {% if stats.top_techniques %}
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Most observed ATT&amp;CK techniques</h2>
+      <a href="/intel?view=attack" class="link small">Coverage matrix</a>
+    </div>
+    {% set peak = stats.top_techniques[0].hits %}
+    <ul class="rows cols-2">
+      {% for t in stats.top_techniques %}
+      <li class="technique-row">
+        <a href="https://attack.mitre.org/techniques/{{ t.technique_id }}/" target="_blank" rel="noopener"
+           class="link mono small">{{ t.technique_id }}</a>
+        <div class="grow">
+          <div class="truncate">{{ t.technique }}</div>
+          <div class="meter"><span style="width: {{ (100 * t.hits / peak)|round(1) }}%"></span></div>
+        </div>
+        <span class="num">{{ t.hits }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
 

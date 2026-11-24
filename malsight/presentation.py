@@ -1,5 +1,5 @@
 """
-MalSight :: presentation helpers for the web interface.
+MalSight :: presentation helpers for the web interface and reports.
 
 Pure functions that shape stored results for display: durations a person can
 read, the agent's steps grouped into the stages of its decision path, the
@@ -29,7 +29,11 @@ def duration(ms) -> str:
 
 
 _COUNTED = re.compile(r"\b(\d[\d,]*)((?: [\w&-]+){0,3}? )([A-Za-z]+)\(s\)")
-_SHOUTED = re.compile(r"\b(MALICIOUS|SUSPICIOUS|PROJECTION|CONTAIN FIRST|BEFORE|NOT)\b")
+# Bytes that were never text, from damaged files.
+_UNREADABLE = re.compile("[^ -~]*\ufffd[^ ]*(?:[ ,.]*[^ -~]*\ufffd[^ ]*)*")
+# Older YARA findings ran the rule description into the match count.
+_RUN_ON = re.compile(r"([\w)])\s+Matched(?= \d+ string pattern)")
+_SHOUTED = re.compile(r"\b(MALICIOUS|SUSPICIOUS|PROJECTION, NOT OBSERVATION|PROJECTION|OBSERVED|CONTAIN FIRST|BEFORE|NOT)\b")
 
 
 def tidy(text: str) -> str:
@@ -43,7 +47,9 @@ def tidy(text: str) -> str:
         at_start = match.start() == 0 or match.string[:match.start()].rstrip()[-1:] in (".", "-")
         return word.capitalize() if at_start else word
 
-    return _SHOUTED.sub(quiet, _COUNTED.sub(counted, str(text or "")))
+    text = _UNREADABLE.sub("(unreadable)", str(text or ""))
+    text = _RUN_ON.sub(r"\1. Matched", text)
+    return _SHOUTED.sub(quiet, _COUNTED.sub(counted, text))
 
 
 # --------------------------------------------------------------------------
@@ -89,6 +95,9 @@ def insight_blocks(body: str) -> list:
 
 
 # --------------------------------------------------------------------------
+_NAMESPACE = re.compile(r" \[[a-z0-9-]+(?:/[a-z0-9-]+)+\]")
+
+
 def decisive_finding(evidence: list, verdict: str) -> dict | None:
     """The single finding that weighed most toward a flagged verdict."""
     if verdict not in ("malicious", "suspicious"):
@@ -99,11 +108,24 @@ def decisive_finding(evidence: list, verdict: str) -> dict | None:
     top = max(supporting, key=lambda e: (_SEVERITY_RANK.get(e.severity, 0),
                                          (e.weight or 0) * (e.confidence or 0)))
     text = tidy((top.description or str(top.value or "")).strip())
+    # capa's rule namespace and the payload marker are for tools, not readers.
+    text = _NAMESPACE.sub("", text)
+    unpacked = text.startswith("[Unpacked payload]")
+    text = text.removeprefix("[Unpacked payload]").strip().removeprefix("capa:").strip()
+    text = ("In the unpacked payload: " + text) if unpacked else text[:1].upper() + text[1:]
     lead = re.match(r"^(.{20,}?[.])(?=\s+[A-Z])", text, re.DOTALL)
     head = lead.group(1) if lead else text
     return {"lead": head.rstrip("."), "rest": text[len(head):].strip(),
             "source": top.source_tool, "technique": top.attack_technique,
             "severity": top.severity}
+
+
+def featured_run(runs: list):
+    """The most serious of some recent runs: worst verdict, then highest
+    score, then newest."""
+    rank = {"malicious": 3, "suspicious": 2, "unknown": 1}
+    done = [r for r in runs if r.status == "completed"]
+    return max(done, key=lambda r: (rank.get(r.verdict, 0), r.threat_score or 0, r.id), default=None)
 
 
 # --------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "base.html" import verdict_badge, severity_badge, impl_badge, technique_link, decided_by, decision_path %}
+{% from "base.html" import verdict_badge, severity_badge, impl_badge, technique_link, decided_by, decision_path, specimen_map %}
 {% block title %}{{ sample.sample_id }} &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -37,7 +37,15 @@
   </div>
 </div>
 
-{% if finding and not running %}<div class="case-decided">{{ decided_by(finding) }}</div>{% endif %}
+{% if (finding or specimen) and not running %}
+<div class="case-bench">
+  <div>
+    {% if finding %}{{ decided_by(finding) }}
+    {% else %}<p class="decided">No finding weighed decisively toward a malicious verdict.</p>{% endif %}
+  </div>
+  {% if specimen %}{{ specimen_map(specimen, specimen_paths(specimen), specimen_labels, sections=True) }}{% endif %}
+</div>
+{% endif %}
 
 {% if run.error %}
 <div class="notice notice-red mb-24">
@@ -261,25 +269,23 @@
     A technique is listed only when specific evidence supports it. Confidence grows with
     the number of independent tools that agree, not with the number of findings.
   </p>
-  <div class="grid-3">
+  <dl class="panel tactics">
     {% for tactic in attack_matrix %}
-    <div class="panel">
-      <div class="panel-head"><h3>{{ tactic.tactic }}</h3><span class="meta mono">{{ tactic.tactic_id }}</span></div>
-      <ul class="rows">
+    <div class="tactic">
+      <dt>{{ tactic.tactic }}<span class="mono">{{ tactic.tactic_id }}</span></dt>
+      <dd>
         {% for t in tactic.techniques %}
-        <li>
-          <div class="between">
-            <a href="{{ t.to_dict().url }}" target="_blank" rel="noopener" class="link mono small">{{ t.full_id }}</a>
-            <span class="mono xsmall muted">{{ '%.0f'|format(t.confidence * 100) }}%</span>
-          </div>
-          <div class="strong">{{ t.subtechnique_name or t.technique_name }}</div>
-          <div class="small muted">{{ t.rationale|tidy }}</div>
-        </li>
+        <div class="tech">
+          <h4><a href="{{ t.to_dict().url }}" target="_blank" rel="noopener" class="link mono small">{{ t.full_id }}</a>
+            {{ t.subtechnique_name or t.technique_name }}
+            <span class="small muted num">{{ '%.0f'|format(t.confidence * 100) }}% confidence</span></h4>
+          <ul>{% for line in (t.rationale|tidy).split(' | ') %}<li>{{ line }}</li>{% endfor %}</ul>
+        </div>
         {% endfor %}
-      </ul>
+      </dd>
     </div>
     {% endfor %}
-  </div>
+  </dl>
   {% else %}
   <div class="panel empty">No ATT&amp;CK techniques were mapped from weighted evidence</div>
   {% endif %}
@@ -345,7 +351,7 @@
       </div>
       <div>
         <div class="prob">
-          <span style="width: {{ (classification.calibrated_probability * 100)|round(1) }}%; background: var({{ '--red' if malicious else '--green' }})"></span>
+          <span style="width: {{ (classification.calibrated_probability * 100)|round(1) }}%; background: var({{ '--red-fill' if malicious else '--green-fill' }})"></span>
           <i class="threshold" style="left: {{ (classification.decision_threshold * 100)|round(1) }}%" title="Decision threshold"></i>
         </div>
         <div class="prob-scale">
@@ -383,7 +389,7 @@
       <li>
         <div class="between">
           <span class="strong">{{ s.feature_label }}</span>
-          <span class="mono small {{ 'text-red' if s.shap_value > 0 else 'text-green' }}">{{ '%+.4f'|format(s.shap_value) }}</span>
+          <span class="num small">{{ '%+.4f'|format(s.shap_value) }}</span>
         </div>
         <div class="diverging">
           <div class="neg">{% if s.shap_value < 0 %}<span style="width: {{ (100 * (s.shap_value|abs) / peak)|round(1) }}%"></span>{% endif %}</div>
