@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge, severity_badge, impl_badge, technique_link, decided_by, decision_path, specimen_map %}
+{% from "_trace.html" import trace %}
 {% block title %}{{ sample.sample_id }} &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -101,11 +102,15 @@
 </div>
 
 {% if running %}
-<div class="notice notice-blue mb-24" id="progress">
-  <strong>The orchestrator agent is working on this sample.</strong>
-  <span id="progressPhase" class="muted">{{ job.phase if job else 'queued' }}</span>.
-  This page refreshes itself when the run finishes.
-</div>
+<section class="panel live mb-24" id="progress" aria-live="polite">
+  <div class="panel-head">
+    <h2><span class="status-dot"></span>Agent at work</h2>
+    <span class="meta" id="progressPhase">{{ job.phase if job else 'queued' }}</span>
+  </div>
+  <p class="now" id="liveNow" hidden><span class="label">Now</span> <strong id="liveNowTitle"></strong> <span class="tag" id="liveNowImpl" hidden></span> <span class="muted" id="liveNowWhy"></span> <span class="mono xsmall muted" id="liveNowClock"></span></p>
+  <p class="panel-note">Each step appears as the agent takes it: the tool it chose, why, the command it ran and what it found. The full result opens when the run finishes.</p>
+  <div id="liveTrace">{{ trace(run.steps) }}</div>
+</section>
 {% endif %}
 
 <!-- ============ tabs ============ -->
@@ -118,7 +123,7 @@
     ('ml', 'Classification', shap|length),
     ('behaviour', 'Projection' if (not dynamic or dynamic.simulated) else 'Behaviour (observed)',
      dynamic.events|length if dynamic else 0),
-    ('timeline', 'Agent timeline', run.steps|length),
+    ('timeline', 'Agent trace', run.steps|length),
     ('tooling', 'Tooling', run.tool_executions|length)] %}
   <button class="tab" role="tab" data-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">
     {{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}
@@ -479,24 +484,9 @@
       <h3>Orchestrator decisions</h3>
       <span class="meta">{{ run.iterations }} round{{ '' if run.iterations == 1 else 's' }}</span>
     </div>
-    <p class="panel-note">Every action the agent took, with the reasoning it recorded at the time.</p>
-    <ol class="timeline">
-      {% for step in run.steps %}
-      <li class="{% if step.status == 'failed' %}is-failed{% elif step.phase in ('conclude','correlate') %}is-key{% endif %}">
-        <span class="idx">{{ step.step_index }}</span>
-        <div class="grow">
-          <div class="line">
-            <span class="action">{{ step.action|replace('_', ' ') }}</span>
-            <span class="tag">{{ step.phase }}</span>
-            {% if step.target %}<span class="mono xsmall">{{ step.target }}</span>{% endif %}
-            {% if step.decision %}<span class="xsmall muted">&rarr; {{ step.decision }}</span>{% endif %}
-            <span class="when">round {{ step.iteration + 1 }}, {{ step.duration_ms|duration }}</span>
-          </div>
-          <p class="soft mt-4">{{ step.rationale|tidy }}</p>
-        </div>
-      </li>
-      {% endfor %}
-    </ol>
+    <p class="panel-note">Every step the agent took, recorded at the time: which tools it planned and which it left out, why it chose each further tool, the exact command that ran, and what each tool found.</p>
+    <p class="legend trace-key"><span><i class="dot dir-supporting"></i>points to malice</span><span><i class="dot dir-contradictory"></i>points away from it</span><span><i class="dot"></i>context</span></p>
+    {{ trace(run.steps) }}
   </div>
 </section>
 
@@ -511,7 +501,7 @@
     <div class="table-scroll">
       <table class="table">
         <thead><tr>
-          <th>Tool</th><th>Implementation</th><th>Version</th><th>Status</th>
+          <th>Tool</th><th>Implementation</th><th>Version</th><th>Command</th><th>Status</th>
           <th class="r">Evidence</th><th class="r">Duration</th>
         </tr></thead>
         <tbody>
@@ -520,6 +510,7 @@
             <td class="strong">{{ t.tool_name }}</td>
             <td>{{ impl_badge(t.implementation) }}</td>
             <td class="mono xsmall muted">{{ t.tool_version or '—' }}</td>
+            <td class="mono xsmall">{% if t.binary_path or t.argv %}{% set cmd = command_of(t) %}<code class="cmd" title="{{ cmd.full }}">{{ cmd.short|truncate(80) }}</code>{% else %}<span class="muted">in-process</span>{% endif %}</td>
             <td class="small">
               {% if t.status == 'completed' %}<span class="text-green">completed</span>{% else %}<span class="text-red strong">{{ t.status }}</span>{% endif %}
               {% if t.error %}<div class="xsmall text-red">{{ t.error|truncate(90) }}</div>{% endif %}
@@ -557,11 +548,19 @@
   if (hash && document.querySelector('.tab[data-tab="' + hash + '"]')) select(hash);
 })();
 
-{% if running %}
+{# Blocks have their own scope: `running` from the content block is not visible here. #}
+{% if run.status in ('queued', 'running') %}
 // Poll until the agent finishes, then reload once to render the full result.
 (function () {
   var phase = document.getElementById('progressPhase');
-  var misses = 0;
+  var live = document.getElementById('liveTrace');
+  var now = document.getElementById('liveNow'), nowTitle = document.getElementById('liveNowTitle');
+  var nowWhy = document.getElementById('liveNowWhy'), nowImpl = document.getElementById('liveNowImpl');
+  var clock = document.getElementById('liveNowClock'), started = null;
+  setInterval(function () {
+    clock.textContent = started ? Math.max(0, Math.round((Date.now() - started) / 1000)) + ' s' : '';
+  }, 500);
+  var shown = '{{ run.steps|length }}-{{ run.steps|selectattr("status", "equalto", "running")|list|length }}', misses = 0;
   var timer = setInterval(function () {
     fetch('/api/run/{{ run.run_id }}/status')
       .then(function (r) { return r.json(); })
@@ -569,7 +568,20 @@
         if (d.job && d.job.phase && phase) {
           phase.textContent = d.job.phase + (d.steps ? ', ' + d.steps + ' steps so far' : '');
         }
-        if (d.done) { clearInterval(timer); location.reload(); }
+        if (d.done) { clearInterval(timer); location.reload(); return; }
+        if (d.current) {
+          now.hidden = false;
+          nowTitle.textContent = d.current.title;
+          nowWhy.textContent = d.current.why ? '— ' + d.current.why : '';
+          nowImpl.hidden = !d.current.implementation;
+          nowImpl.textContent = d.current.implementation;
+          started = d.current.running && d.current.started ? Date.parse(d.current.started + (/Z|[+-]\d\d:?\d\d$/.test(d.current.started) ? '' : 'Z')) : null;
+        }
+        if (d.trace && d.trace !== shown) {
+          shown = d.trace;
+          return fetch('/run/{{ run.run_id }}/trace').then(function (r) { return r.text(); })
+            .then(function (html) { live.innerHTML = html; });
+        }
       })
       .catch(function () { if (++misses > 10) clearInterval(timer); });
   }, 1500);

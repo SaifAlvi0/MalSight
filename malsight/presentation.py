@@ -184,3 +184,28 @@ def decision_stages(run) -> list:
 
 def stage_of(phase: str) -> str:
     return _STAGE_OF_PHASE.get(phase, "weighed")
+
+
+# --------------------------------------------------------------------------
+_STEP_TITLE = {
+    "identify_and_parse": "Identify the file", "select_pipeline": "Choose the pipeline",
+    "reject": "Reject the file", "evaluate_sufficiency": "Assess the evidence",
+    "choose_tools": "Choose the next tools", "escalate_to_dynamic": "Escalate to dynamic analysis",
+    "stop_on_budget": "Stop: step limit reached", "stop_no_options": "Stop: no tools left",
+}
+
+
+def step_title(step) -> str:
+    """'run_tool' + 'capa' -> 'Run capa'; other actions get a plain name."""
+    if step.action == "run_tool":
+        return "Run {0}".format(step.target)
+    return _STEP_TITLE.get(step.action, step.action.replace("_", " ").capitalize())
+
+
+def command_of(execution) -> dict:
+    """The command a tool execution ran: the program's own name plus its
+    arguments, and the full line with paths for a tooltip."""
+    program = str(execution.binary_path or execution.tool_name)
+    argv = [str(a) for a in (execution.argv or [])]
+    name = re.split(r"[\\/]", program)[-1]
+    return {"short": " ".join([name] + argv), "full": " ".join([program] + argv)}

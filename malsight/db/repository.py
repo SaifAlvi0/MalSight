@@ -222,11 +222,50 @@ def mark_run_finished(session: Session, run: AnalysisRun, *, status: str,
     run.status = status
     run.completed_at = _utcnow()
     if run.started_at:
-        delta = run.completed_at - run.started_at
+        started = run.started_at
+        if started.tzinfo is None:          # SQLite returns stored times without a zone
+            started = started.replace(tzinfo=dt.timezone.utc)
+        delta = run.completed_at - started
         run.duration_ms = int(delta.total_seconds() * 1000)
     if error:
         run.error = error
     session.flush()
+
+
+def recover_interrupted_runs(session: Session, *, stale_after_minutes: int = 30) -> int:
+    """Close runs a stopped server left behind, so none waits forever.
+
+    Queued runs belong to the web server's in-process queue, which is empty
+    after a restart. A run marked running is closed only when nothing has
+    happened on it for ``stale_after_minutes``, because a command-line
+    analysis in another process may still be working on it.
+    """
+    def naive(moment):
+        if moment is None:
+            return None
+        return moment.astimezone(dt.timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
+
+    cutoff = naive(_utcnow()) - dt.timedelta(minutes=stale_after_minutes)
+    closed = 0
+    runs = session.scalars(select(AnalysisRun).where(
+        AnalysisRun.status.in_((RunStatus.QUEUED, RunStatus.RUNNING)))).all()
+    for run in runs:
+        moments = [naive(s.created_at) for s in run.steps] + [naive(run.started_at)]
+        last = max((m for m in moments if m is not None), default=naive(run.created_at))
+        if run.status == RunStatus.RUNNING and last is not None and last > cutoff:
+            continue
+        for step in run.steps:
+            if step.status == "running":
+                step.status, step.decision = "failed", "interrupted"
+                step.rationale += " Interrupted: the server stopped while this tool was running."
+        mark_run_finished(session, run, status=RunStatus.FAILED,
+                          error="Interrupted: the server stopped before this analysis "
+                                "finished. Use Re-analyse to run it again.")
+        if run.sample is not None and run.sample.status in ("queued", "analyzing"):
+            run.sample.status = "failed"
+        closed += 1
+    session.flush()
+    return closed
 
 
 def list_runs(session: Session, *, limit: int = 25) -> list[AnalysisRun]:

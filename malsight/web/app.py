@@ -40,7 +40,7 @@ from malsight.core.exec_guard import tool_inventory
 from malsight.core.ids import is_valid_sample_id
 from malsight.core.logging_conf import get_logger
 from malsight.db import repository as repo
-from malsight.db.base import get_session, healthcheck, init_db
+from malsight.db.base import SessionLocal, get_session, healthcheck, init_db
 from malsight.db.models import RunStatus
 from malsight.dynamic.sandbox import backend_status
 from malsight.features.schema import schema_dict
@@ -84,7 +84,8 @@ def create_app() -> FastAPI:
     templates.env.globals.update(
         app_name=settings.APP_NAME, app_tagline=settings.APP_TAGLINE,
         version=settings.VERSION, decision_stages=presentation.decision_stages,
-        stage_of=presentation.stage_of, specimen_paths=specimen.svg_paths,
+        stage_of=presentation.stage_of, step_title=presentation.step_title, command_of=presentation.command_of,
+        specimen_paths=specimen.svg_paths,
         specimen_labels=specimen.LABELS,
         static_version=_static_version(),
     )
@@ -92,6 +93,17 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def _startup() -> None:
         init_db()
+        # Runs a previous server left queued or mid-tool would otherwise show
+        # "running" forever; close them honestly so they can be re-analysed.
+        closed = 0
+        try:
+            with SessionLocal() as session:
+                closed = repo.recover_interrupted_runs(session)
+                session.commit()
+        except Exception:  # noqa: BLE001 - housekeeping must never stop the server
+            log.exception("Could not close interrupted analyses")
+        if closed:
+            log.warning("Closed analyses interrupted by a restart", extra={"runs": closed})
         log.info("MalSight web layer ready", extra=settings.describe())
 
     @app.on_event("shutdown")
@@ -301,6 +313,17 @@ def create_app() -> FastAPI:
             "job": get_runner().status(run.run_id),
             "nav": "samples",
         })
+
+    @app.get("/run/{run_id}/trace", response_class=HTMLResponse)
+    def run_trace(run_id: str, session: Session = Depends(get_session)):
+        """The agent's trace so far; the investigation page polls it while a
+        run is in flight, so each tool shows up as it starts."""
+        run = repo.get_run(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+        macro = templates.env.get_template("_trace.html").module.trace
+        steps = sorted(run.steps, key=lambda s: s.step_index)
+        return HTMLResponse(str(macro(steps)), headers={"Cache-Control": "no-store"})
 
     @app.get("/system", response_class=HTMLResponse)
     @app.get("/tools", response_class=HTMLResponse, include_in_schema=False)
@@ -562,6 +585,10 @@ def create_app() -> FastAPI:
             "run_id": run_id, "status": run.status, "verdict": run.verdict,
             "threat_score": run.threat_score, "severity": run.severity,
             "iterations": run.iterations, "steps": steps,
+            "current": _current_step(run),
+            # Changes whenever a step is added or a running tool finishes.
+            "trace": "{0}-{1}".format(len(run.steps),
+                                      sum(1 for st in run.steps if st.status == "running")),
             "job": job.to_dict() if job else None,
             "done": run.status in (RunStatus.COMPLETED, RunStatus.FAILED,
                                    RunStatus.CANCELLED),
@@ -613,6 +640,18 @@ def _require_sample(session: Session, sample_id: str):
     if sample is None:
         raise HTTPException(status_code=404, detail="No such sample")
     return sample
+
+
+def _current_step(run) -> dict | None:
+    """The step in progress (a tool that is running), else the latest step."""
+    steps = sorted(run.steps, key=lambda s: s.step_index)
+    if not steps:
+        return None
+    step = next((s for s in reversed(steps) if s.status == "running"), steps[-1])
+    delta = step.state_delta if isinstance(step.state_delta, dict) else {}
+    return {"title": presentation.step_title(step), "running": step.status == "running",
+            "why": delta.get("why") or "", "implementation": delta.get("implementation") or "",
+            "started": step.created_at.isoformat() if step.created_at else None}
 
 
 def _wants_json(request: Request) -> bool:

@@ -373,7 +373,7 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
             "the capabilities found are listed for review.".format(model_probability)
             if model_vetoes and threat_score >= 40 else
             "Evidence is sufficient and predominantly contradictory or "
-            "neutral; no malicious behaviour was established.")
+            "neutral; the weighted score does not establish malicious behaviour.")
 
     return verdict, round(confidence, 4), " ".join(reasons)
 
@@ -572,16 +572,19 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
     breakdown records that it was, so the number and the verdict agree.
     """
     confirmed = behaviour["techniques"]
+    # Say plainly when a rule overrules the weighted score, so the reasoning
+    # reads as two steps rather than as a contradiction.
+    overruled = " On the weighted score alone the verdict would be {0}.".format(verdict)
     described = ", ".join("{0} ({1})".format(t, " + ".join(s)) for t, s in confirmed.items())
 
     if verdict != Verdict.MALICIOUS and behaviour.get("decisive"):
         floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.8)
-        rationale += (" The file contains {0}. That combination is decisive on its own, "
+        rationale += overruled + (" However, the file contains {0}. That combination is decisive on its own, "
                       "so the verdict is malicious.").format(
                           "; and ".join(behaviour["decisive"]))
     elif verdict != Verdict.MALICIOUS and len(confirmed) >= 2 and behaviour["high_impact"]:
         floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.75)
-        rationale += (" Independent tools agree on {0} malicious behaviours, including "
+        rationale += overruled + (" However, independent tools agree on {0} malicious behaviours, including "
                       "{1}: {2}. Confirmed behaviour of this kind is decisive on its "
                       "own, so the verdict is malicious whatever the structural model "
                       "estimated.").format(len(confirmed), ", ".join(behaviour["high_impact"]),
@@ -589,7 +592,7 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
     elif verdict in (Verdict.BENIGN, Verdict.UNKNOWN) and \
             (confirmed or behaviour["self_evident"]):
         floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
-        rationale += (" Raised to suspicious: {0}. The structural model cannot see what "
+        rationale += overruled + (" Raised to suspicious: {0}. The structural model cannot see what "
                       "the code does, so it does not overrule behaviour that tools "
                       "observed.").format(
             "independent tools agree on " + described if confirmed else
@@ -597,7 +600,7 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
                 ", ".join(behaviour["self_evident"])))
     elif verdict in (Verdict.BENIGN, Verdict.UNKNOWN) and behaviour.get("suspicious"):
         floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
-        rationale += (" Raised to suspicious: the document contains {0}. That is active "
+        rationale += overruled + (" Raised to suspicious: the document contains {0}. That is active "
                       "content an analyst should review before the file is trusted, "
                       "though legitimate documents occasionally carry it too.").format(
                           "; and ".join(behaviour["suspicious"]))

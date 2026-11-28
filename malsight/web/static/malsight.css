@@ -686,6 +686,47 @@ a.link:hover { text-decoration-color: currentColor; }
 .timeline .action::first-letter { text-transform: uppercase; }
 .timeline .when { margin-left: auto; font: 12px/16px var(--mono); color: var(--muted); }
 
+/* ---------- agent trace: what ran, why, and what it found ---------- */
+.trace li.is-running { background: var(--blue-tint); }
+.trace li.is-running .idx { color: var(--blue-ink); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 0; font-size: 13px; line-height: 20px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.cmd { display: inline-block; max-width: 100%; padding: 0 6px; border-radius: 4px; background: var(--raised); font: 12px/20px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.found { margin: 4px 0 0; padding: 0; list-style: none; }
+.found li { position: relative; display: block; padding: 0 0 0 16px; border: 0; }
+.found li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--rule-strong); }
+.found li.dir-supporting::before { background: var(--red); }
+.found li.dir-contradictory::before { background: var(--green); }
+.trace-key { padding: 0 20px 12px; }
+.trace-key .dot { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; vertical-align: middle; background: var(--rule-strong); }
+.trace-key .dot.dir-supporting { background: var(--red); }
+.trace-key .dot.dir-contradictory { background: var(--green); }
+.table.compact td, .table.compact th { padding-top: 8px; padding-bottom: 8px; }
+.trace .table-scroll { border: 1px solid var(--rule); border-radius: var(--r-control); }
+.trace .table th:first-child, .trace .table td:first-child { padding-left: 12px; }
+.meter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.meter-row .bar { position: relative; flex: 1 1 160px; max-width: 320px; height: 8px; border-radius: 4px; background: var(--raised); }
+.meter-row .bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ink-soft); }
+.meter-row .bar > i { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--ink); }
+.live .panel-head h2 { display: flex; align-items: center; }
+.now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 20px 12px; padding: 8px 12px; border-radius: var(--r-control); background: var(--blue-tint); color: var(--blue-ink); font-size: 14px; line-height: 20px; }
+.now .label { font: 500 12px/20px var(--mono); }
+.now .muted { color: var(--blue-ink); opacity: .8; }
+.live > div > .timeline { border-top: 1px solid var(--rule); }
+@media (max-width: 640px) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts dt { margin-top: 4px; }
+  /* Each row becomes a small card, so the decision column is never off-screen. */
+  .trace .table.compact thead { display: none; }
+  .trace .table.compact, .trace .table.compact tbody, .trace .table.compact tr { display: block; }
+  .trace .table.compact tr { padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+  .trace .table.compact tr:last-child { border-bottom: 0; }
+  .trace .table.compact td { display: inline; padding: 0 8px 0 0; border: 0; }
+  .trace .table.compact td:first-child { display: block; padding: 0 0 4px; }
+  .trace .table.compact td:last-child { display: block; padding: 4px 0 0; }
+}
+
 /* ---------- disclosure ---------- */
 
 details > summary { cursor: pointer; }

@@ -121,6 +121,10 @@ class OrchestratorAgent:
                           extra={"sample_id": sample.sample_id, "run_id": run.run_id})
             self.session.rollback()
             run = repo.get_run(self.session, run.run_id) or run
+            for step in run.steps:
+                if step.status == "running":
+                    step.status, step.decision = "failed", "interrupted"
+                    step.rationale += " Interrupted: the investigation failed."
             repo.mark_run_finished(
                 self.session, run, status=RunStatus.FAILED,
                 error="{0}: {1}\n{2}".format(
@@ -174,7 +178,8 @@ class OrchestratorAgent:
                        decision.reason, ", ".join(decision.tool_plan),
                        " ".join(decision.notes)),
                    decision=decision.variant, duration_ms=_ms(step_start),
-                   state_delta={"tool_plan": decision.tool_plan})
+                   state_delta={"tool_plan": decision.tool_plan,
+                                **_tool_plan(decision)})
 
         ctx = tool_base.ToolContext(
             sample_id=sample.sample_id, data=data, identification=identification,
@@ -186,7 +191,10 @@ class OrchestratorAgent:
         ctx.cache["pe_structure"] = pe
 
         # ---- baseline collection -------------------------------------
-        self._collect(run, sample, ctx, state, decision.tool_plan, baseline=True)
+        label = decision.pipeline.label if decision.pipeline else "file"
+        self._collect(run, sample, ctx, state, decision.tool_plan, baseline=True,
+                      reasons={name: "Baseline tool of the {0} pipeline".format(label)
+                               for name in decision.tool_plan})
         self.session.commit()
 
         # ---- the loop -------------------------------------------------
@@ -220,7 +228,7 @@ class OrchestratorAgent:
                     continue
                 # Dynamic was declined or unavailable; fall through to tools.
 
-            next_tools = self._select_tools(state, decision)
+            next_tools, reasons = self._choose_tools(run, state, decision)
 
             # Static collection is exhausted but the record is still thin. This
             # is the architecture's "insufficient / ambiguous" branch: the
@@ -228,13 +236,11 @@ class OrchestratorAgent:
             # tool can resolve it. Try dynamic analysis before giving up.
             if not next_tools and not state.dynamic_done and dynamic_applicable:
                 self._step(run, Phase.ASSESS, "escalate_to_dynamic",
-                           rationale=("Every applicable static tool has run and "
-                                      "sufficiency is still {0:.2f}, below the "
-                                      "{1:.2f} threshold. The outstanding questions "
-                                      "are behavioural, so escalating to dynamic "
-                                      "analysis.").format(
-                               state.assessment.sufficiency_score,
-                               settings.AGENT_EVIDENCE_SUFFICIENCY),
+                           rationale=("Every applicable static tool has run and the "
+                                      "evidence is still not enough to decide ({0}). "
+                                      "The outstanding questions are behavioural, so "
+                                      "escalating to dynamic analysis.").format(
+                               "; ".join(state.assessment.shortfalls) or "evidence incomplete"),
                            decision="request_dynamic", iteration=state.iteration)
                 if self._maybe_dynamic(run, sample, ctx, state, pe):
                     state.iteration += 1
@@ -243,19 +249,19 @@ class OrchestratorAgent:
             if not next_tools:
                 state.stop_reason = "no_further_tools"
                 self._step(run, Phase.ASSESS, "stop_no_options",
-                           rationale=("Sufficiency is {0:.2f}, below the {1:.2f} "
-                                      "threshold, but every applicable tool has "
-                                      "already run and dynamic analysis is not "
-                                      "available. Concluding on an incomplete "
-                                      "record and recording {2} gap(s).").format(
-                               state.assessment.sufficiency_score,
-                               settings.AGENT_EVIDENCE_SUFFICIENCY,
+                           rationale=("Not yet enough to decide ({0}), but every "
+                                      "applicable tool has already run and dynamic "
+                                      "analysis is not available. Concluding on an "
+                                      "incomplete record and recording {1} "
+                                      "gap(s).").format(
+                               "; ".join(state.assessment.shortfalls) or "evidence incomplete",
                                len(state.assessment.missing)),
                            decision="stop", iteration=state.iteration)
                 break
 
             state.iteration += 1
-            self._collect(run, sample, ctx, state, next_tools, baseline=False)
+            self._collect(run, sample, ctx, state, next_tools, baseline=False,
+                          reasons=reasons)
             self.session.commit()
 
         run.iterations = state.iteration + 1
@@ -269,7 +275,7 @@ class OrchestratorAgent:
     # Collection
     # ------------------------------------------------------------------
     def _collect(self, run, sample, ctx, state: InvestigationState,
-                 tool_names: list, *, baseline: bool) -> None:
+                 tool_names: list, *, baseline: bool, reasons: dict | None = None) -> None:
         phase = Phase.COLLECT if baseline else Phase.ESCALATE
         for name in tool_names:
             if name in state.tools_run:
@@ -278,6 +284,19 @@ class OrchestratorAgent:
             if tool is None:
                 log.warning("Unknown tool requested", extra={"tool_name": name})
                 continue
+
+            # Record the step before the tool starts, so anyone watching the
+            # investigation sees which tool is running and why, not only what
+            # it found once it is done.
+            why = (reasons or {}).get(name, "")
+            expected = tool.implementation()
+            live = self._step(
+                run, phase, "run_tool", target=name, status="running",
+                decision="running", iteration=state.iteration,
+                rationale="Running {0} ({1}). {2}".format(name, expected, why).strip(),
+                state_delta={"why": why, "purpose": tool.description,
+                             "implementation": expected, "cost": tool.cost})
+            self.session.commit()
 
             step_start = time.perf_counter()
             result = tool.run(ctx)
@@ -315,25 +334,30 @@ class OrchestratorAgent:
             # upload during an analysis failed with "database is locked". It
             # also lets the investigation page show each tool's findings as
             # soon as that tool finishes.
-            self.session.commit()
-
-            self._step(
-                run, phase, "run_tool", target=name,
-                rationale=(
-                    "{0} {1} using the {2} implementation, producing {3} evidence "
-                    "item(s) in {4} ms.{5}"
-                ).format(
-                    "Ran baseline tool" if baseline else "Escalated to",
-                    name, result.implementation, len(result.evidence),
-                    result.duration_ms,
-                    " Error: {0}".format(result.error) if result.error else "",
-                ),
-                decision=result.status, iteration=state.iteration,
-                duration_ms=_ms(step_start),
-                state_delta={"implementation": result.implementation,
-                             "evidence_added": len(result.evidence)},
-                status="completed" if result.ok else "failed",
+            live.rationale = (
+                "{0} {1} using the {2} implementation, producing {3} evidence "
+                "item(s) in {4} ms.{5}"
+            ).format(
+                "Ran baseline tool" if baseline else "Escalated to",
+                name, result.implementation, len(result.evidence),
+                result.duration_ms,
+                " Error: {0}".format(result.error) if result.error else "",
             )
+            live.decision = result.status
+            live.duration_ms = _ms(step_start)
+            live.status = "completed" if result.ok else "failed"
+            live.state_delta = {
+                **live.state_delta,
+                "implementation": result.implementation,
+                "evidence_added": len(result.evidence),
+                "version": result.version,
+                "command": _command_line(result),
+                "execution_id": execution.id,
+                "native_error": (result.summary or {}).get("native_error"),
+                "error": result.error,
+                "findings": _top_findings(result.evidence),
+            }
+            self.session.commit()
 
     # ------------------------------------------------------------------
     # Assessment
@@ -350,6 +374,11 @@ class OrchestratorAgent:
             rationale=result.rationale, decision=result.recommendation,
             iteration=state.iteration, duration_ms=_ms(step_start),
             state_delta={
+                "threshold": settings.AGENT_EVIDENCE_SUFFICIENCY,
+                "items": len(state.evidence),
+                "min_items": settings.AGENT_MIN_EVIDENCE_ITEMS,
+                "shortfalls": result.shortfalls,
+                "gaps": [m.description for m in result.missing],
                 "sufficiency": result.sufficiency_score,
                 "supporting": result.supporting_count,
                 "contradictory": result.contradictory_count,
@@ -358,37 +387,86 @@ class OrchestratorAgent:
         )
         return result
 
-    def _select_tools(self, state: InvestigationState, decision) -> list:
+    def _select_tools(self, state: InvestigationState, decision) -> tuple:
         """Choose the next tools from the gaps the assessment named.
 
         This is the agent's actual decision. It does not walk a fixed list: it
         reads which tool would close each outstanding gap and picks the
-        cheapest ones that have not been tried.
+        cheapest ones that have not been tried. Returns ``(chosen, considered)``;
+        ``considered`` says, for every gap, which tool could close it and why
+        that tool was or was not chosen.
         """
-        wanted: list[str] = []
-        for item in (state.assessment.missing if state.assessment else []):
-            name = item.tool
-            if not name or name == "dynamic":
-                continue
-            if name in state.tools_run or name in wanted:
-                continue
-            wanted.append(name)
-
-        # Fall back to any unrun tool in the pipeline plan.
-        if not wanted and decision.pipeline is not None:
-            for name in decision.pipeline.all_tools:
-                if name not in state.tools_run:
-                    wanted.append(name)
-
         available = tool_base.all_tools()
         # A gap can only be closed by a tool of the routed pipeline: capa or
         # Ghidra have nothing to say about a Word document.
         allowed = set(decision.pipeline.all_tools) if decision.pipeline is not None \
             else set(available)
-        wanted = [n for n in wanted if n in available and n in allowed]
+        pipeline_label = decision.pipeline.label if decision.pipeline else "routed"
+
+        considered: list[dict] = []
+        wanted: list[str] = []
+        for item in (state.assessment.missing if state.assessment else []):
+            entry = {"gap": item.description, "why_it_matters": item.why_it_matters,
+                     "tool": item.tool or None}
+            name = item.tool
+            if not name:
+                entry.update(outcome="none", reason="No tool can close this gap")
+            elif name == "dynamic":
+                entry.update(outcome="dynamic",
+                             reason="Needs runtime behaviour: decided by the dynamic-analysis step")
+            elif name in state.tools_run:
+                entry.update(outcome="skipped", reason="Already ran; it found nothing to close this gap")
+            elif name not in available:
+                entry.update(outcome="skipped", reason="Not installed in this build")
+            elif name not in allowed:
+                entry.update(outcome="skipped",
+                             reason="Not part of the {0} pipeline".format(pipeline_label))
+            elif name in wanted:
+                entry.update(outcome="chosen", reason="Already chosen for another gap")
+            else:
+                wanted.append(name)
+                entry.update(outcome="chosen", reason="Closes this gap")
+            considered.append(entry)
+
+        # Fall back to any unrun tool in the pipeline plan.
+        if not wanted and decision.pipeline is not None:
+            for name in decision.pipeline.all_tools:
+                if name not in state.tools_run and name in available:
+                    wanted.append(name)
+                    considered.append({"gap": "No named gap left", "tool": name, "outcome": "chosen",
+                                       "why_it_matters": "",
+                                       "reason": "Remaining tool of the {0} pipeline".format(pipeline_label)})
+
         # Cheapest first: a cheap tool that closes a gap beats an expensive one.
         wanted.sort(key=lambda n: available[n].cost)
-        return wanted[:3]
+        chosen, deferred = wanted[:3], set(wanted[3:])
+        for entry in considered:
+            if entry["tool"] in deferred and entry["outcome"] == "chosen":
+                entry.update(outcome="deferred",
+                             reason="Round limit of 3 tools; cheaper tools go first")
+            if entry["tool"] in available:
+                entry["cost"] = available[entry["tool"]].cost
+        return chosen, considered
+
+    def _choose_tools(self, run, state: InvestigationState, decision) -> tuple:
+        """Select the next tools and record the choice, including the tools
+        that were not chosen and why."""
+        step_start = time.perf_counter()
+        chosen, considered = self._select_tools(state, decision)
+        reasons: dict = {}
+        for entry in considered:
+            if entry["outcome"] == "chosen" and entry["tool"] in chosen:
+                reasons.setdefault(entry["tool"], "Chosen to close: {0}".format(entry["gap"]))
+        if chosen:
+            rationale = "Chose {0}, cheapest first, for the gaps the assessment named.".format(
+                ", ".join(chosen))
+        else:
+            rationale = "No static tool is left that could close the remaining gaps."
+        self._step(run, Phase.ASSESS, "choose_tools", target=", ".join(chosen) or None,
+                   rationale=rationale, decision="chosen" if chosen else "none",
+                   iteration=state.iteration, duration_ms=_ms(step_start),
+                   state_delta={"chosen": chosen, "considered": considered})
+        return chosen, reasons
 
     # ------------------------------------------------------------------
     # Dynamic analysis
@@ -707,13 +785,66 @@ class OrchestratorAgent:
     def _step(self, run, phase: str, action: str, *, rationale: str = "",
               target: str | None = None, decision: str | None = None,
               iteration: int = 0, duration_ms: int = 0,
-              status: str = "completed", state_delta: dict | None = None) -> None:
-        repo.add_agent_step(
+              status: str = "completed", state_delta: dict | None = None):
+        step = repo.add_agent_step(
             self.session, run, phase=phase, action=action, rationale=rationale,
             target=target, decision=decision, iteration=iteration,
             duration_ms=duration_ms, status=status, state_delta=state_delta or {},
         )
         self._step_index += 1
+        return step
+
+
+# --------------------------------------------------------------------------
+# Transparency helpers: what the agent planned, which command ran, and what
+# each tool contributed. All of it is stored on the step itself.
+# --------------------------------------------------------------------------
+def _tool_plan(decision) -> dict:
+    """The tools the routed pipeline will use, and the ones it will not."""
+    available = tool_base.all_tools()
+    pipeline = decision.pipeline
+    planned = list(decision.tool_plan)
+    on_demand = [n for n in (pipeline.escalation_tools if pipeline else ()) if n not in planned]
+    used = set(planned) | set(on_demand)
+
+    def row(name, stage):
+        tool = available.get(name)
+        return {"tool": name, "stage": stage, "cost": tool.cost if tool else None,
+                "purpose": tool.description if tool else ""}
+
+    label = pipeline.label if pipeline else "this"
+    return {
+        "plan": [row(n, "baseline") for n in planned] + [row(n, "if needed") for n in on_demand],
+        "not_used": [{"tool": name, "reason": "Not part of the {0} pipeline: nothing for it "
+                                              "to read in this file type".format(label)}
+                     for name in sorted(available) if name not in used],
+    }
+
+
+def _command_line(result) -> str:
+    """What actually ran: the native command, or the library in this process."""
+    argv = [str(a) for a in (result.argv or [])]
+    if result.binary_path or argv:
+        line = " ".join([str(result.binary_path or result.tool)] + argv)
+        return line if len(line) <= 600 else line[:600] + " ..."
+    if result.version:
+        return "in-process: {0}".format(result.version)
+    return "in-process: MalSight internal parser"
+
+
+def _shorten(text: str, width: int = 220) -> str:
+    """Cut at a word, never mid-word, and say that it was cut."""
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[:width].rsplit(" ", 1)[0].rstrip(",;:.") + " ..."
+
+
+def _top_findings(evidence: list, limit: int = 5) -> list:
+    """The few strongest findings a tool produced, for the trace."""
+    ranked = sorted(evidence, key=lambda e: float(e.get("weight", 1) or 0) *
+                    float(e.get("confidence", 0.5) or 0), reverse=True)
+    return [{"description": _shorten(str(e.get("description") or e.get("key"))),
+             "direction": e.get("direction", "neutral"),
+             "evidence_id": e.get("evidence_id")} for e in ranked[:limit]]
 
 
 # --------------------------------------------------------------------------

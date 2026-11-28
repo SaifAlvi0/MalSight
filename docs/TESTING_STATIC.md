@@ -86,7 +86,13 @@ Open MalSight (Docker: http://localhost:8000, VS Code: http://127.0.0.1:8001).
 7. **Open `t_net_upx.exe`.** Detect It Easy names **UPX**.
 8. **Open `t_benign.exe`.** The verdict is **benign** with a low score.
 9. **Open any file -> Tooling tab.** Every tool says *native* or *library*,
-   status *completed*.
+   status *completed*, with the command it ran.
+   **Agent trace tab:** the pipeline step lists the planned tools and the ones
+   left out with the reason; every tool says why it ran, the exact command,
+   its version and its strongest findings; each *Choose the next tools* step
+   shows every open gap, the tool that could close it and whether it was
+   chosen. While a file is still being analysed, its page shows this trace
+   live, with the running tool on the *Now* line.
 10. **Intelligence -> ATT&CK coverage** now shows the techniques found across
     the set; **Intelligence -> Indicators** lists every indicator with the
     samples it came from.

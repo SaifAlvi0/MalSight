@@ -1,0 +1,102 @@
+{#- The agent's trace: every step, what it chose, which command ran, what it found.
+    Rendered on the investigation page and, while a run is in flight, re-fetched
+    from /run/<id>/trace so the page shows each tool as it starts. -#}
+{% from "base.html" import impl_badge %}
+{% macro trace(steps) -%}
+<ol class="timeline trace">
+  {% for step in steps %}
+  {% set d = step.state_delta if step.state_delta is mapping else {} %}
+  <li class="{% if step.status == 'running' %}is-running{% elif step.status == 'failed' %}is-failed{% elif step.phase in ('conclude','correlate') %}is-key{% endif %}">
+    <span class="idx">{{ step.step_index }}</span>
+    <div class="grow">
+      <div class="line">
+        <span class="action">{{ step_title(step) }}</span>
+        <span class="tag">{{ step.phase }}</span>
+        {% if step.status == 'running' %}<span class="tag is-info"><span class="status-dot"></span>running</span>
+        {% elif step.action == 'run_tool' and d.implementation %}{{ impl_badge(d.implementation) }}
+        {% elif step.decision and step.action != 'run_tool' %}<span class="xsmall muted">&rarr; {{ step.decision|replace('_', ' ') }}</span>{% endif %}
+        <span class="when">round {{ step.iteration + 1 }}{% if step.status != 'running' %}, {{ step.duration_ms|duration }}{% endif %}</span>
+      </div>
+
+      {% if step.action == 'run_tool' and d.purpose is defined %}
+      <dl class="facts">
+        {% if d.why %}<dt>Why</dt><dd>{{ d.why }}</dd>{% endif %}
+        <dt>What it does</dt><dd>{{ d.purpose }}</dd>
+        {% if d.command %}<dt>Ran</dt><dd><code class="cmd">{{ d.command }}</code></dd>{% endif %}
+        {% if d.version %}<dt>Version</dt><dd class="mono">{{ d.version }}</dd>{% endif %}
+        {% if d.native_error %}<dt>Native tool</dt><dd class="text-red">{{ d.native_error|truncate(220) }}; the internal parser took over</dd>{% endif %}
+        {% if d.error %}<dt>Error</dt><dd class="text-red">{{ d.error|truncate(220) }}</dd>{% endif %}
+        {% if d.evidence_added is defined %}
+        <dt>Found</dt>
+        <dd>
+          {% if d.evidence_added %}{{ d.evidence_added }} evidence record{{ '' if d.evidence_added == 1 else 's' }}{% if d.findings %}, strongest first:{% endif %}
+          {% else %}Nothing{% endif %}
+          {% if d.findings %}
+          <ul class="found">
+            {% for f in d.findings %}<li class="dir-{{ f.direction }}">{{ f.description|tidy }}{% if f.evidence_id %} <span class="mono xsmall muted">{{ f.evidence_id }}</span>{% endif %}</li>{% endfor %}
+          </ul>
+          {% endif %}
+        </dd>
+        {% endif %}
+      </dl>
+
+      {% elif step.action == 'choose_tools' and d.considered is defined %}
+      <p class="soft mt-4">{{ step.rationale|tidy }}</p>
+      {% if d.considered %}
+      <div class="table-scroll mt-8">
+        <table class="table compact">
+          <thead><tr><th>Open gap</th><th>Tool that could close it</th><th>Decision</th><th>Why</th></tr></thead>
+          <tbody>
+            {% for c in d.considered %}
+            <tr>
+              <td>{{ c.gap }}</td>
+              <td class="mono small">{{ c.tool or '—' }}</td>
+              <td>{% if c.outcome == 'chosen' %}<span class="tag is-ok">chosen</span>{% elif c.outcome == 'dynamic' %}<span class="tag is-info">dynamic</span>{% elif c.outcome == 'deferred' %}<span class="tag is-warn">later</span>{% else %}<span class="tag is-off">not chosen</span>{% endif %}</td>
+              <td class="small soft">{{ c.reason }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      {% elif step.action == 'select_pipeline' and d.plan is defined %}
+      <p class="soft mt-4">{{ step.rationale|tidy }}</p>
+      <div class="table-scroll mt-8">
+        <table class="table compact">
+          <thead><tr><th>Tool</th><th>When</th><th>What it does</th><th class="r">Cost</th></tr></thead>
+          <tbody>
+            {% for p in d.plan %}
+            <tr>
+              <td class="mono small">{{ p.tool }}</td>
+              <td class="small">{{ p.stage }}</td>
+              <td class="small soft">{{ p.purpose }}</td>
+              <td class="r mono small">{{ p.cost or '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if d.not_used %}
+      <p class="small muted mt-8">Not used: <span class="mono">{{ d.not_used|map(attribute='tool')|join(', ') }}</span>. {{ d.not_used[0].reason }}.</p>
+      {% endif %}
+
+      {% elif step.action == 'evaluate_sufficiency' and d.threshold is defined %}
+      <p class="soft mt-4">{{ step.rationale|tidy }}</p>
+      <div class="meter-row mt-8">
+        <span class="small">Sufficiency <span class="mono">{{ '%.2f'|format(d.sufficiency or 0) }}</span>, needs <span class="mono">{{ '%.2f'|format(d.threshold) }}</span>{% if d.min_items is defined %}; evidence records <span class="mono">{{ d['items'] }}</span>, needs <span class="mono">{{ d.min_items }}</span>{% endif %}</span>
+        <span class="bar" aria-hidden="true"><span style="width: {{ ((d.sufficiency or 0) * 100)|round(0) }}%"></span><i style="left: {{ (d.threshold * 100)|round(0) }}%"></i></span>
+      </div>
+      {% if d.shortfalls %}<p class="small mt-8">Not yet enough because {{ d.shortfalls|join('; ') }}.</p>{% endif %}
+      {% if d.gaps %}
+      <p class="small muted mt-8">{{ 'Gaps left open, not needed to decide' if step.decision in ('conclude', 'conclude_on_budget') else 'Open gaps' }}: {{ d.gaps|join('; ') }}</p>
+      {% endif %}
+
+      {% else %}
+      <p class="soft mt-4">{{ step.rationale|tidy }}</p>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{%- endmacro %}

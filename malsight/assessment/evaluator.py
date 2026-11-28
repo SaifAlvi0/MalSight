@@ -106,6 +106,8 @@ class AssessmentResult:
     recommendation: str = "continue"
     rationale: str = ""
     missing: list = field(default_factory=list)
+    # Why the evidence is not yet enough to decide, in plain words.
+    shortfalls: list = field(default_factory=list)
     coverage: dict = field(default_factory=dict)
     top_supporting: list = field(default_factory=list)
     top_contradictory: list = field(default_factory=list)
@@ -232,6 +234,15 @@ def assess(
         and total_items >= settings.AGENT_MIN_EVIDENCE_ITEMS
     )
 
+    if result.sufficiency_score < threshold:
+        result.shortfalls.append("sufficiency {0:.2f} is below the {1:.2f} threshold".format(
+            result.sufficiency_score, threshold))
+    if blocking:
+        result.shortfalls.append("{0} blocking gap(s) remain".format(len(blocking)))
+    if total_items < settings.AGENT_MIN_EVIDENCE_ITEMS:
+        result.shortfalls.append("only {0} of the {1} evidence records required".format(
+            total_items, settings.AGENT_MIN_EVIDENCE_ITEMS))
+
     if result.is_sufficient:
         result.recommendation = "conclude"
         result.rationale = (
@@ -246,10 +257,10 @@ def assess(
     elif iteration + 1 >= max_iterations:
         result.recommendation = "conclude_on_budget"
         result.rationale = (
-            "Sufficiency {0:.2f} is below the {1:.2f} threshold, but the iteration "
-            "budget ({2}) is exhausted. Concluding with reduced confidence and "
-            "recording {3} unresolved gap(s) for the analyst."
-        ).format(result.sufficiency_score, threshold, max_iterations, len(result.missing))
+            "Not yet enough to decide ({0}), but the iteration budget ({1}) is "
+            "exhausted. Concluding with reduced confidence and recording {2} "
+            "unresolved gap(s) for the analyst."
+        ).format("; ".join(result.shortfalls), max_iterations, len(result.missing))
     elif any(m.key == "runtime_behaviour" for m in result.missing) and not dynamic_done:
         result.recommendation = "request_dynamic"
         result.rationale = (
@@ -267,9 +278,9 @@ def assess(
     else:
         result.recommendation = "run_tools"
         result.rationale = (
-            "Sufficiency {0:.2f} is below the {1:.2f} threshold with {2} evidence "
+            "Not yet enough to decide: {0}. Sufficiency is {1:.2f} with {2} evidence "
             "item(s) across {3} of {4} categories. More collection is warranted."
-        ).format(result.sufficiency_score, threshold, total_items,
+        ).format("; ".join(result.shortfalls), result.sufficiency_score, total_items,
                  len(covered), len(expected))
 
     log.info("Assessment complete", extra={
