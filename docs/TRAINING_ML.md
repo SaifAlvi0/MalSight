@@ -1,0 +1,119 @@
+# Training the ML models, from scratch
+
+Run every command in **PowerShell**, in `E:\Malsight`, in order, unless it says
+otherwise. Nothing here changes the website's model until Part 6.
+
+## Which computer does what
+
+| Machine | Job | Never |
+|---|---|---|
+| Windows laptop | All training. All CPU cores and memory are here | Run malware |
+| Ubuntu VM | Backup training machine, if Windows blocks a library | Join the malware network |
+| Kali VM | Fake internet (INetSim) and Wireshark in the dynamic phase | Train models (slower, no benefit) |
+| Windows 10 VM | The only place a sample may run, after approval | Have internet when a sample runs |
+
+The datasets hold measurements of files, not files. There is no malware in them,
+so training needs no isolation and no approval.
+
+## Part 1 - Baseline on EMBER 2018 (already on this laptop)
+
+1. Turn 800,000 records into number tables (about 7 minutes, once):
+   `.\.python312\python.exe training\prepare_ember2018.py data\datasets\ember2018 data\ml_lab\tables\ember2018`
+   Expect `train (600000, 51)` and `test (200000, 51)`.
+2. Quick check (under a minute, not a result):
+   `.\.python312\python.exe training\train_compare.py data\ml_lab\tables\ember2018 data\ml_lab\runs\quick --quick`
+3. Real run (about 3 minutes):
+   `.\.python312\python.exe training\train_compare.py data\ml_lab\tables\ember2018 data\ml_lab\runs\ember2018`
+4. Open `data\ml_lab\runs\ember2018\results.csv`.
+
+Measured on this laptop, 513,586 rows learned, 86,414 validation, 200,000 later
+test files, 51 features:
+
+| Model | ROC AUC | F1 | Malware caught at 1% false alarms | Real false alarms |
+|---|---|---|---|---|
+| Logistic regression | 0.8516 | 0.782 | 28.0% | 0.99% |
+| Neural network | 0.9731 | 0.920 | 72.6% | 0.78% |
+| Random forest | 0.9858 | 0.932 | 81.8% | 0.84% |
+| **XGBoost** | **0.9890** | **0.952** | **86.3%** | 0.94% |
+
+From a new computer: `python tools_fetch.py ember2018` downloads the dataset
+(1.7 GB), then `tar -xjf data/datasets/ember_dataset_2018_2.tar.bz2 -C data/datasets`.
+
+## Part 2 - The training environment (adds LightGBM and graphs)
+
+1. `py -3.11 -m venv data\ml_lab\venv`
+2. `data\ml_lab\venv\Scripts\python.exe -m pip install --no-cache-dir scikit-learn==1.6.0 xgboost==3.4.1 "git+https://github.com/FutureComputing4AI/EMBER2024.git"`
+3. Check: `data\ml_lab\venv\Scripts\python.exe -c "import thrember, lightgbm, xgboost; print('ready')"`
+4. Repeat Part 1 step 3 with `data\ml_lab\venv\Scripts\python.exe` to get all
+   five models and the graphs.
+
+If step 3 says a file was blocked, keep the protection on and use Part 7.
+
+## Part 3 - EMBER2024 pilot (.NET, 1.2 GB)
+
+1. `$env:HF_HOME = "E:\Malsight\data\hf_cache"`
+2. `mkdir data\datasets\ember2024_dotnet`
+3. `data\ml_lab\venv\Scripts\python.exe -c "import thrember; thrember.download_dataset(r'E:\Malsight\data\datasets\ember2024_dotnet', file_type='Dot_Net')"`
+4. `data\ml_lab\venv\Scripts\python.exe training\prepare_ember2024.py data\datasets\ember2024_dotnet data\ml_lab\tables\dotnet --types Dot_Net`
+5. `data\ml_lab\venv\Scripts\python.exe training\train_compare.py data\ml_lab\tables\dotnet data\ml_lab\runs\dotnet`
+
+## Part 4 - EMBER2024 main run (Win32, Win64 and .NET)
+
+About 23 GB to download and 46 GB unpacked. Quit Docker Desktop first to free
+memory.
+
+1. `$env:HF_HOME = "E:\Malsight\data\hf_cache"`
+2. `mkdir data\datasets\ember2024`
+3. `data\ml_lab\venv\Scripts\python.exe -c "import thrember; thrember.download_dataset(r'E:\Malsight\data\datasets\ember2024', file_type='PE')"`
+4. `data\ml_lab\venv\Scripts\python.exe training\prepare_ember2024.py data\datasets\ember2024 data\ml_lab\tables\pe --max-train 400000 --max-test 150000`
+5. `data\ml_lab\venv\Scripts\python.exe training\train_compare.py data\ml_lab\tables\pe data\ml_lab\runs\pe`
+
+If memory runs out, use `--max-train 200000` in step 4. On these wide tables
+logistic regression and the neural network learn from 100,000 rows; the
+`rows_learned` column says so.
+
+## Part 5 - Reading the results
+
+| Column | Meaning |
+|---|---|
+| `roc_auc` | Ranking quality; 0.5 is guessing, 1.0 is perfect |
+| `precision` | Of the files called malware, how many were |
+| `recall` | Of the malware, how much was caught |
+| `recall_at_1pct` | Malware caught when about 1 clean file in 100 is wrongly flagged. The main number |
+| `real_false_alarms_1pct` | The false alarms actually seen on the later test files |
+| `challenge_caught_at_1pct` | Share of the challenge malware caught (meaningful for Part 4) |
+
+Rules for an honest thesis: rows are split by time, never shuffled together;
+thresholds come from validation, not the test set; tune on validation, then run
+the test once; never quote a `--quick` result.
+
+## Part 6 - Putting the winner into MalSight
+
+Done in code, once Part 4 has a clear winner: extract the same feature vector
+from every uploaded file, load the model and its threshold, add SHAP, rerun all
+acceptance tests, and replace the old model only if the new one is better.
+
+## Part 7 - Training in the Ubuntu VM (only if Windows blocks a library)
+
+1. Quit Docker Desktop. With the VM powered off: *VM > Settings*, Memory 12 GB,
+   Processors 6. Network stays NAT. Take a snapshot.
+2. In Ubuntu: `python3 --version` must be 3.10 or newer, and `df -h /` should
+   show 10 GB free for the pilot. The whole PE set does not fit comfortably in
+   this VM's 86 GB disk; use one file type at a time.
+3. `sudo apt update && sudo apt install -y git python3-venv`
+4. `git clone https://github.com/SaifAlvi0/MalSight.git && cd MalSight`
+5. `python3 -m venv ~/mlenv && source ~/mlenv/bin/activate`
+6. `pip install scikit-learn==1.6.0 xgboost==3.4.1 "git+https://github.com/FutureComputing4AI/EMBER2024.git"`
+7. `mkdir -p ~/ember2024 && python -c "import os, thrember; thrember.download_dataset(os.path.expanduser('~/ember2024'), file_type='Dot_Net')"`
+8. `python training/prepare_ember2024.py ~/ember2024 ~/tables --types Dot_Net --workers 4`
+9. `python training/train_compare.py ~/tables ~/runs`
+10. Copy `~/runs` back to `E:\Malsight\data\ml_lab\runs\`.
+
+The virtual machine cannot use the laptop's NVIDIA card for training, and these
+models do not need it.
+
+## Part 8 - The VMs in the dynamic phase
+
+Follow [VM_SETUP.md](VM_SETUP.md), after written approval from the supervisor.
+The Windows 10 VM and, optionally, Kali sit together on the isolated VMnet3.
+Ubuntu stays out of that network.

@@ -67,10 +67,10 @@ log in.
     **VMnet3** and that no USB devices are connected.
 12. Run `vm-check` again. It must say **SAFE TO DETONATE IN**.
 
-Optional, recommended: put the **Ubuntu** VM on VMnet3 as well and run
+Optional, recommended: put the **Kali** VM on VMnet3 as well and run
 INetSim on it, with the Windows guest's DNS and gateway pointed at it. Malware
 that finds no network often does nothing; INetSim answers its DNS and HTTP
-requests so the behaviour shows up in Sysmon. Install INetSim on Ubuntu
+requests so the behaviour shows up in Sysmon. Install INetSim on Kali
 *before* moving it to VMnet3.
 
 ## Part 3 - snapshot
