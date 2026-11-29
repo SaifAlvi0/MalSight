@@ -24,6 +24,7 @@ from malsight.core.ids import (
 from malsight.core.logging_conf import get_logger, safe_extra
 from malsight.db.models import (
     AgentStep,
+    ExternalLookup,
     AiInsight,
     AnalysisRun,
     AssessmentSnapshot,
@@ -995,3 +996,24 @@ def audit_action_counts(session: Session) -> dict:
         .order_by(func.count(AuditLog.id).desc())
     ).all()
     return {action: count for action, count in rows}
+
+
+# ==========================================================================
+# Outside lookups (VirusTotal), kept apart from the evidence
+# ==========================================================================
+def save_external_lookup(session: Session, sample: Sample, result: dict, *,
+                         provider: str = "virustotal", requested_by: str = "analyst") -> ExternalLookup:
+    row = ExternalLookup(sample_pk=sample.id, provider=provider, status=result["status"],
+                         summary=result.get("summary") or {}, detections=result.get("detections") or [],
+                         error=result.get("error"), requested_by=requested_by)
+    session.add(row)
+    session.flush()
+    return row
+
+
+def latest_external_lookup(session: Session, sample: Sample,
+                           provider: str = "virustotal") -> ExternalLookup | None:
+    return session.scalar(select(ExternalLookup)
+                          .where(ExternalLookup.sample_pk == sample.id,
+                                 ExternalLookup.provider == provider)
+                          .order_by(ExternalLookup.id.desc()).limit(1))

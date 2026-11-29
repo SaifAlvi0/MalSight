@@ -480,6 +480,7 @@ Copy `.env.example` to `.env`. Everything is optional; defaults run standalone.
 | `MALSIGHT_AI_BACKEND` | `local` | `anthropic` for Claude-written narrative |
 | `MALSIGHT_AI_MODEL` | `claude-opus-5-5` | with `MALSIGHT_AI_EFFORT` (`high`) and `ANTHROPIC_API_KEY` |
 | `MALSIGHT_REPUTATION_ENABLED` | `1` | `0` to evaluate the analysis without allowlists |
+| `MALSIGHT_VT_API_KEY` | empty | your VirusTotal key; adds a **VirusTotal** tab that looks up only the SHA-256, on request, and compares the engines' votes with MalSight's evidence (never changes the verdict; every lookup is audited) |
 | `MALSIGHT_CAPA_TIMEOUT` / `MALSIGHT_FLOSS_TIMEOUT` | `900` / `600` | seconds; large DLLs take minutes |
 | `MALSIGHT_HTTP_PORT` | `8000` | host port for `docker compose` (e.g. `8010` when 8000 is taken) |
 

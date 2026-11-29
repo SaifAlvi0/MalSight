@@ -46,6 +46,7 @@ from malsight.dynamic.sandbox import backend_status
 from malsight.features.schema import schema_dict
 from malsight.ingest.archive import DEFAULT_PASSWORD, extract_members, is_archive
 from malsight.ingest.pipeline import ingest_sample, read_upload
+from malsight.intel import virustotal
 from malsight.ml.classifier import get_classifier, sklearn_available
 from malsight.ml.explain import global_importances
 from malsight.reporting import service as report_service
@@ -311,6 +312,9 @@ def create_app() -> FastAPI:
             "dynamic": run.dynamic_runs[0] if run.dynamic_runs else None,
             "formats": available_formats(),
             "job": get_runner().status(run.run_id),
+            "vt": repo.latest_external_lookup(session, run.sample),
+            "vt_configured": virustotal.configured(),
+            "vt_comparison": virustotal.comparison,
             "nav": "samples",
         })
 
@@ -488,6 +492,37 @@ def create_app() -> FastAPI:
         session.commit()
         get_runner().submit(run.sample.sample_id, new_run.run_id)
         return RedirectResponse("/run/{0}".format(new_run.run_id), status_code=303)
+
+    @app.post("/run/{run_id}/virustotal")
+    def virustotal_lookup(run_id: str, request: Request, session: Session = Depends(get_session)):
+        """Look the sample's SHA-256 up on VirusTotal, at the analyst's request.
+
+        Only the hash is sent. The answer is stored for comparison and never
+        touches the verdict; the lookup itself goes to the audit log, because
+        it is the one action that tells an outside service about a sample.
+        """
+        run = repo.get_run(session, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="No such analysis run")
+        sample = run.sample
+        result = virustotal.lookup(sample.sha256)
+        repo.save_external_lookup(session, sample, result, requested_by=_actor(request))
+        repo.audit(session, action="intel.virustotal.lookup", actor=_actor(request),
+                   target_type="sample", target_id=sample.sample_id,
+                   outcome="success" if result["status"] != "error" else "failure",
+                   source_ip=_client_ip(request),
+                   detail={"sent": "sha256 only", "sha256": sample.sha256,
+                           "status": result["status"],
+                           "flagged": (result.get("summary") or {}).get("flagged")})
+        session.commit()
+        return RedirectResponse("/run/{0}#virustotal".format(run_id), status_code=303)
+
+    @app.get("/api/sample/{sample_id}/virustotal")
+    def api_virustotal(sample_id: str, session: Session = Depends(get_session)):
+        """The latest stored VirusTotal lookup; never contacts VirusTotal."""
+        sample = _require_sample(session, sample_id)
+        row = repo.latest_external_lookup(session, sample)
+        return row.to_dict() if row else {"status": "none"}
 
     @app.post("/sample/{sample_id}/label")
     def label_sample(sample_id: str, request: Request, label: str = Form(...),

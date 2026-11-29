@@ -286,7 +286,13 @@ RULES: tuple[Rule, ...] = (
                  _t("e", "SbieDll.dll", nocase=True, wide=True),
                  _t("f", "vmtoolsd", nocase=True, wide=True),
                  _t("g", "SOFTWARE\\VMware, Inc.", nocase=True, wide=True),
-                 _t("h", "wine_get_unix_file_name", nocase=True)],
+                 _t("h", "wine_get_unix_file_name", nocase=True),
+                 # Guest-addition files a program looks for by name.
+                 _t("i", "vboxmrxnp", nocase=True, wide=True),
+                 _t("j", "VBoxHook", nocase=True, wide=True),
+                 _t("k", "VBoxTray", nocase=True, wide=True),
+                 _t("l", "vmGuestLib", nocase=True, wide=True),
+                 _t("m", "vmhgfs", nocase=True, wide=True)],
         min_matches=2,
     ),
     Rule(

@@ -66,6 +66,10 @@ class CapabilityRule:
     min_strings: int = 0
     structural: tuple = ()               # names of structural predicates
     requires_all_groups: bool = False    # AND the api/string/structural groups
+    # At least one of these must be imported, on top of ``apis``: the API that
+    # makes the technique what its name says (hollowing without an unmap is
+    # not hollowing).
+    required_apis: tuple = ()
 
     def to_dict(self) -> dict:
         return {
@@ -98,6 +102,23 @@ CAPABILITY_RULES: tuple[CapabilityRule, ...] = (
        mbc="B0009.002",
        apis=("NtUnmapViewOfSection", "ZwUnmapViewOfSection", "SetThreadContext",
              "ResumeThread", "GetThreadContext"),
+       required_apis=("NtUnmapViewOfSection", "ZwUnmapViewOfSection"),
+       min_apis=3),
+    # The same thread primitives without an unmap: execution is redirected,
+    # but nothing shows the original image being replaced. Crash reporters,
+    # debuggers and media players suspend and read threads too (Firefox's
+    # crashhelper, mscordbi, vlc); what they do not do is allocate memory in
+    # another process to point the thread at, so that is required.
+    _r(name="hijack a thread's execution",
+       namespace="host-interaction/process/inject",
+       description=("Allocates memory in another process, rewrites a thread's register "
+                    "context to point at it and resumes the thread - redirecting its "
+                    "execution to injected code."),
+       weight=3.0, severity="high", attack="T1055.003", tactic="Defense Evasion",
+       apis=("GetThreadContext", "SetThreadContext", "ResumeThread", "SuspendThread",
+             "Wow64SetThreadContext"),
+       required_apis=("VirtualAllocEx", "VirtualAllocExNuma", "NtAllocateVirtualMemory",
+                      "NtMapViewOfSection", "ZwMapViewOfSection"),
        min_apis=3),
     _r(name="inject via APC queue",
        namespace="host-interaction/process/inject",
@@ -176,7 +197,10 @@ CAPABILITY_RULES: tuple[CapabilityRule, ...] = (
        weight=2.6, severity="high", attack="T1497.001", tactic="Defense Evasion",
        mbc="B0009",
        strings=(r"VMware", r"VBoxGuest", r"VIRTUALBOX", r"QEMU", r"SbieDll",
-                r"vmtoolsd", r"Virtual(?:Box| Machine)"),
+                r"vmtoolsd", r"Virtual(?:Box| Machine)",
+                # Guest-addition files a program checks for by name.
+                r"vbox(?:mrxnp|hook|tray|service|ogl|disp|sf|mouse|video)\b",
+                r"\bvm(?:GuestLib|hgfs|mouse|usbmouse|x_svga|rawdsk|memctl|3dgl|tray)\b"),
        min_strings=2),
     _r(name="detect analysis tooling",
        namespace="anti-analysis/anti-av",
@@ -306,6 +330,21 @@ CAPABILITY_RULES: tuple[CapabilityRule, ...] = (
        description="Opens a listening socket - backdoor behaviour.",
        weight=2.8, severity="high", attack="T1571", tactic="Command and Control",
        apis=("bind", "listen", "accept", "WSAAccept"), min_apis=2),
+    # A raw TCP client is ordinary; one with a hard-coded public IPv4 address
+    # is a fixed command channel that needs no DNS and no HTTP library.
+    # The address pattern skips version numbers (1.0.0.0, 6.1.7600.16385),
+    # loopback, the unspecified address and certificate OIDs (2.5.4.3, which
+    # crypto libraries carry as text: OIDs always start with 0, 1 or 2).
+    _r(name="talk to a hard-coded address over a raw socket",
+       namespace="communication/c2/socket",
+       description=("Opens a raw TCP connection to an IP address written into the "
+                    "binary - a fixed command channel outside HTTP."),
+       weight=2.2, severity="medium", attack="T1095", tactic="Command and Control",
+       apis=("socket", "connect", "send", "recv", "WSAStartup", "WSASend", "WSARecv"),
+       strings=(r"(?<![\w.])(?!127\.|[012]\.)(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d?)"
+                r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){2}"
+                r"\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d?)(?![\w.])",),
+       min_apis=3, min_strings=1, requires_all_groups=True),
     _r(name="resolve APIs at runtime",
        namespace="linking/runtime-linking",
        description="Resolves imports dynamically, keeping capabilities out of the import table.",
@@ -633,6 +672,11 @@ def _evaluate(rule: CapabilityRule, api_names: set, blob: str,
     matched: list[str] = []
     groups_required = 0
     groups_satisfied = 0
+
+    if rule.required_apis:
+        lowered = {name.lower() for name in api_names}
+        if not any(api.lower() in lowered for api in rule.required_apis):
+            return None
 
     if rule.apis:
         groups_required += 1

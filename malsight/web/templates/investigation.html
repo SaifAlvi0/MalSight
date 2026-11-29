@@ -124,7 +124,8 @@
     ('behaviour', 'Projection' if (not dynamic or dynamic.simulated) else 'Behaviour (observed)',
      dynamic.events|length if dynamic else 0),
     ('timeline', 'Agent trace', run.steps|length),
-    ('tooling', 'Tooling', run.tool_executions|length)] %}
+    ('tooling', 'Tooling', run.tool_executions|length),
+    ('virustotal', 'VirusTotal', 0)] %}
   <button class="tab" role="tab" data-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">
     {{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}
   </button>
@@ -487,6 +488,83 @@
     <p class="panel-note">Every step the agent took, recorded at the time: which tools it planned and which it left out, why it chose each further tool, the exact command that ran, and what each tool found.</p>
     <p class="legend trace-key"><span><i class="dot dir-supporting"></i>points to malice</span><span><i class="dot dir-contradictory"></i>points away from it</span><span><i class="dot"></i>context</span></p>
     {{ trace(run.steps) }}
+  </div>
+</section>
+
+<!-- ---------- VirusTotal comparison ---------- -->
+<section data-panel="virustotal" class="stack" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Compared with VirusTotal</h3>
+      {% if vt %}<span class="meta">Looked up {{ vt.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</span>{% endif %}
+    </div>
+    <p class="panel-note">
+      VirusTotal counts how many antivirus engines already have a signature for this file.
+      MalSight shows <em>why</em> a file is harmful, from the evidence its own tools found.
+      The lookup sends <strong>only the SHA-256 hash</strong>, never the file, and it never changes MalSight's verdict.
+    </p>
+
+    {% if vt and vt.status == 'found' %}
+    {% set s = vt.summary %}
+    <div class="vt-compare">
+      <div>
+        <div class="label">VirusTotal</div>
+        <div class="vt-figure"><span class="score{% if s.flagged %} v-malicious{% endif %}">{{ s.flagged }}</span><small> of {{ s.engines }} engines flag it</small></div>
+        <div class="small muted">
+          {%- if s.label %}Popular label <span class="mono">{{ s.label }}</span>{% endif -%}
+          {%- if s.families %}; family names {{ s.families|join(', ') }}{% endif -%}
+        </div>
+      </div>
+      <div>
+        <div class="label">MalSight</div>
+        <div class="vt-figure">{{ verdict_badge(run.verdict) }} <span class="score v-{{ run.verdict }}">{{ '%.0f'|format(run.threat_score) }}</span><small> of 100</small></div>
+        <div class="small muted">{% if run.malware_family %}Behavioural class {{ run.malware_family }}{% endif %}</div>
+      </div>
+    </div>
+    <p class="panel-note strong-note">{{ vt_comparison(s, run.verdict) }}</p>
+    <p class="panel-note">
+      "Undetected" on VirusTotal means an engine has no signature yet, not that the file is clean.
+      {% if s.first_seen %}VirusTotal first saw this file {{ s.first_seen }}; a recent date explains a low count.{% endif %}
+      Generic names such as <span class="mono">Agent</span>, <span class="mono">Generic.ml</span> or <span class="mono">!ml</span> are machine-learning guesses, not family identifications.
+    </p>
+    {% if vt.detections %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th>Engine</th><th>Its name for the file</th></tr></thead>
+        <tbody>
+          {% for d in vt.detections %}
+          <tr><td>{{ d.engine }}</td><td class="mono small">{{ d.result }}{% if d.category == 'suspicious' %} <span class="tag is-warn">suspicious</span>{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    <div class="panel-foot small">
+      {% if s.tags %}Tags: <span class="mono">{{ s.tags|join(', ') }}</span>. {% endif %}
+      <a href="{{ s.permalink }}" target="_blank" rel="noopener noreferrer" class="link">Open on VirusTotal</a>
+    </div>
+
+    {% elif vt and vt.status == 'not_found' %}
+    <div class="panel-body">
+      VirusTotal has never seen this file. No engine can have a signature for it, so MalSight's evidence is the only judgement available.
+    </div>
+    {% elif vt %}
+    <div class="notice notice-amber vt-error">{{ vt.error }}</div>
+    {% endif %}
+
+    <div class="panel-foot">
+      {% if vt_configured %}
+      <form action="/run/{{ run.run_id }}/virustotal" method="post">
+        <button class="btn{% if not vt %} btn-primary{% endif %}">{{ 'Look up again' if vt else 'Look up the hash on VirusTotal' }}</button>
+        <span class="small muted">Sends <span class="mono">{{ sample.sha256[:16] }}&hellip;</span> and nothing else. Recorded in the audit log.</span>
+      </form>
+      {% else %}
+      <p class="small">
+        To enable it, create a free account on virustotal.com, copy your API key from your profile,
+        and add <span class="mono">MALSIGHT_VT_API_KEY=your-key</span> to <span class="mono">E:\Malsight\.env</span> yourself, then restart MalSight.
+      </p>
+      {% endif %}
+    </div>
   </div>
 </section>
 

@@ -1046,8 +1046,37 @@ class AuditLog(Base, TimestampMixin):
         }
 
 
+class ExternalLookup(Base, TimestampMixin):
+    """A hash lookup on an outside service (VirusTotal), kept for comparison.
+
+    Stored apart from the evidence on purpose: an antivirus vote is not
+    evidence MalSight found, and it never feeds the verdict.
+    """
+    __tablename__ = "external_lookups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sample_pk: Mapped[int] = mapped_column(
+        ForeignKey("samples.id", ondelete="CASCADE"), index=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), default="virustotal", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)   # found | not_found | error
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    detections: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str] = mapped_column(String(128), default="analyst", nullable=False)
+
+    sample: Mapped["Sample"] = relationship()
+
+    def to_dict(self) -> dict:
+        return {
+            "provider": self.provider, "status": self.status, "summary": self.summary or {},
+            "detections": self.detections or [], "error": self.error,
+            "requested_by": self.requested_by,
+            "looked_up_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 ALL_MODELS = (
     Sample, AnalysisRun, AgentStep, ToolExecution, Evidence, FeatureVector,
     Classification, ShapValue, AssessmentSnapshot, DynamicRun, DynamicEvent,
-    AttackMapping, Ioc, SimilarSample, AiInsight, Report, AuditLog,
+    AttackMapping, Ioc, SimilarSample, AiInsight, Report, AuditLog, ExternalLookup,
 )

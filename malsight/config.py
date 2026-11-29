@@ -223,6 +223,14 @@ class Settings:
     AI_EFFORT: str = _env("MALSIGHT_AI_EFFORT", "high")
     AI_MAX_TOKENS: int = _env_int("MALSIGHT_AI_MAX_TOKENS", 16000)
 
+    # ---------------- VirusTotal comparison (optional) ----------------
+    # Your own API key. When set, an investigation page offers a lookup of the
+    # sample's SHA-256 on VirusTotal - only the hash leaves this machine, never
+    # the file - and shows the engines' results next to MalSight's evidence.
+    # It never changes MalSight's verdict.
+    VT_API_KEY: str = _env("MALSIGHT_VT_API_KEY", "")
+    VT_TIMEOUT: float = _env_float("MALSIGHT_VT_TIMEOUT", 20.0)
+
     # ---------------- Scoring thresholds ----------------
     SEVERITY_BANDS: tuple = (
         ("critical", 85.0),

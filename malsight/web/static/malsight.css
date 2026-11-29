@@ -727,6 +727,18 @@ a.link:hover { text-decoration-color: currentColor; }
   .trace .table.compact td:last-child { display: block; padding: 4px 0 0; }
 }
 
+/* ---------- VirusTotal comparison ---------- */
+.vt-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule); }
+.vt-compare > div { padding: 16px 20px; }
+.vt-compare > div + div { border-left: 1px solid var(--rule); }
+.vt-compare .label { font-size: 13px; color: var(--muted); }
+.vt-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 4px 0; }
+.vt-figure .score { font-size: 28px; line-height: 32px; }
+.vt-figure small { font-size: 14px; color: var(--muted); }
+.strong-note { color: var(--ink); font-size: 14px; }
+.vt-error { margin: 0 20px 16px; }
+@media (max-width: 640px) { .vt-compare { grid-template-columns: minmax(0, 1fr); } .vt-compare > div + div { border-left: 0; border-top: 1px solid var(--rule); } }
+
 /* ---------- disclosure ---------- */
 
 details > summary { cursor: pointer; }

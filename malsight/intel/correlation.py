@@ -42,31 +42,38 @@ REAL_CORPUS_SOURCES = frozenset({"ember"})
 # marker may list alternatives separated by "|": MalSight's fallback capa uses
 # its own namespaces (impact/encrypt), native capa uses the capa-rules ones,
 # and both attach ATT&CK ids, so the technique id is the common currency.
+# Supporting markers work the same way: each entry is one behaviour, counted
+# once however many names it appears under, so a profile cannot win by
+# counting the same screenshot capability as both "collection/screenshot"
+# and "T1113". A profile's own required marker is never also supporting.
 _FAMILY_PROFILES: tuple[tuple[str, tuple, tuple, str], ...] = (
     ("Ransomware",
      ("impact/encrypt|T1486",),
-     ("impact/inhibit-recovery", "T1486", "T1490", "ransom"),
+     ("impact/inhibit-recovery|T1490", "ransom"),
      "Encrypts victim data and removes recovery options."),
     ("Information stealer",
      ("collection/credential-access|collection/browser|credential-access/|T1555|T1539",),
-     ("T1555", "T1115", "communication/c2", "collection/clipboard"),
+     ("collection/clipboard|T1115", "communication/c2", "collection/screenshot|T1113"),
      "Harvests credentials and local data, then exfiltrates over a C2 channel."),
     ("Remote access trojan",
-     ("communication/c2|T1219",),
-     ("persistence/", "collection/screenshot", "collection/keylog", "T1571"),
-     "Maintains a controlled channel and supports interactive operator actions."),
+     ("communication/c2|T1219|T1095",),
+     ("persistence/|T1547|T1543|T1053", "collection/screenshot|T1113",
+      "collection/keylog|T1056.001", "collection/clipboard|T1115",
+      "host-interaction/process/inject|T1055", "T1571"),
+     "Keeps a command channel open and offers operator actions: screen, keyboard, "
+     "clipboard, injection."),
     ("Loader / dropper",
      ("communication/http/client",),
      ("defense-evasion/embedded-payload", "T1105", "anti-analysis/packer",
-      "host-interaction/process/inject"),
+      "host-interaction/process/inject|T1055"),
      "Retrieves or carries a second stage and executes it."),
     ("Process injector",
      ("host-interaction/process/inject|T1055",),
-     ("T1055.012", "T1055.004", "linking/runtime-linking"),
+     ("T1055.012|T1055.003", "T1055.004", "linking/runtime-linking"),
      "Runs its payload inside another process to evade detection."),
     ("Keylogger / spyware",
      ("collection/keylog|T1056.001",),
-     ("collection/screenshot", "T1113", "T1056.001"),
+     ("collection/screenshot|T1113", "collection/clipboard|T1115"),
      "Captures user input and screen content."),
     ("Rootkit / kernel driver",
      ("privilege-escalation/driver|T1014",),
@@ -74,7 +81,7 @@ _FAMILY_PROFILES: tuple[tuple[str, tuple, tuple, str], ...] = (
      "Operates in kernel mode, where detection and removal are much harder."),
     ("Cryptocurrency clipper",
      ("collection/clipboard",),
-     ("bitcoin", "ethereum", "T1115"),
+     ("bitcoin", "ethereum"),
      "Substitutes wallet addresses in the clipboard."),
 )
 
@@ -660,6 +667,15 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
     for indicator in result.indicators:
         markers.add(indicator.ioc_type)
 
+    # A TCP client is ordinary context and carries no weight, so on its own it
+    # is not counted above. Together with a public IPv4 address written into
+    # the binary it is a fixed command channel (ATT&CK T1095), and that does
+    # decide what kind of tool the sample is.
+    if _has_tcp_client(evidence_items) and any(
+            indicator.ioc_type == "ipv4" and _is_public_ip(indicator.value)
+            for indicator in result.indicators):
+        markers.add("T1095")
+
     marker_blob = " ".join(markers)
 
     best = None
@@ -668,8 +684,8 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
                        for alt in req.split("|"))
                    for req in required):
             continue
-        hits = sum(1 for s in supporting if s in marker_blob or
-                   any(s in m for m in markers))
+        hits = sum(1 for s in supporting
+                   if any(alt in marker_blob for alt in s.split("|")))
         score = len(required) * 2 + hits
         if best is None or score > best[0]:
             best = (score, label, description, hits, len(supporting))
@@ -686,6 +702,29 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
         "present. This is a behavioural class, not a named family attribution - "
         "treat it as a starting point for threat-intel lookup, not a conclusion."
     ).format(label, description, hits, total)
+
+
+_TCP_CLIENT_NAMESPACES = ("communication/tcp/client", "communication/socket/tcp",
+                          "communication/c2/socket")
+
+
+def _has_tcp_client(evidence_items: list) -> bool:
+    """capa found code that connects out over TCP (native or fallback rules)."""
+    for item in evidence_items:
+        context = _get(item, "context", {}) or {}
+        namespace = str(context.get("namespace", "")) if isinstance(context, dict) else ""
+        if namespace.startswith(_TCP_CLIENT_NAMESPACES):
+            return True
+    return False
+
+
+def _is_public_ip(value: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(str(value).strip()).is_global
+    except ValueError:
+        return False
 
 
 def _get(item, attribute: str, default=None):
