@@ -1,0 +1,84 @@
+@startuml domain
+!include common.iuml
+hide methods
+hide circle
+skinparam linetype ortho
+
+class Analyst {
+  name
+  role
+}
+class Sample {
+  sample ID
+  hashes (MD5, SHA-1, SHA-256, TLSH, ssdeep)
+  file format
+  sealed location
+}
+class "Analysis Run" as Run {
+  pipeline
+  verdict
+  threat score
+  malware family
+}
+class "Agent Step" as Step {
+  phase
+  action
+  rationale
+}
+class "Tool Execution" as Exec {
+  tool
+  implementation
+  command
+}
+class Evidence {
+  category
+  direction
+  weight
+  ATT&CK technique
+}
+class Classification {
+  model
+  probability
+}
+class "SHAP Value" as Shap {
+  feature
+  contribution
+}
+class "ATT&CK Mapping" as Attack {
+  tactic
+  technique
+}
+class Indicator {
+  type
+  value (defanged)
+}
+class "Dynamic Run" as Dyn {
+  backend
+  approval
+}
+class Report {
+  format
+}
+class "External Lookup" as VT {
+  provider
+  engines flagged
+}
+class "Audit Entry" as Audit {
+  action
+  actor
+}
+
+Analyst "1" -- "*" Sample : submits >
+Sample "1" -- "*" Run : analysed in >
+Run "1" -- "*" Step : records >
+Run "1" -- "*" Exec : runs >
+Exec "1" -- "*" Evidence : produces >
+Run "1" -- "0..1" Classification
+Classification "1" -- "*" Shap : explained by >
+Run "1" -- "*" Attack
+Run "1" -- "*" Indicator
+Run "1" -- "0..1" Dyn
+Run "1" -- "*" Report
+Sample "1" -- "*" VT : compared in >
+Analyst "1" -- "*" Audit : performs >
+@enduml

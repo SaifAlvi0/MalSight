@@ -1,0 +1,41 @@
+@startuml threat_dfd
+!include common.iuml
+left to right direction
+skinparam rectangle {
+  BackgroundColor<<boundary>> #FFFFFF
+  BorderColor<<boundary>> #C62020
+  BorderStyle<<boundary>> dashed
+}
+
+rectangle "Analyst" as A
+rectangle "Untrusted sample\n(attacker-controlled bytes)" as M
+
+rectangle "TB1: Browser to server (localhost only)" <<boundary>> {
+  rectangle "Web app / API" as W
+}
+rectangle "TB2: Application to stored data" <<boundary>> {
+  database "Vault (sealed)" as V
+  database "Evidence DB" as DB
+}
+rectangle "TB3: Parser / tool sandbox" <<boundary>> {
+  rectangle "Native tools via exec guard\n(timeouts, allowlist, scrubbed env)" as T
+  rectangle "In-process parsers\n(LIEF, pefile, oletools, pypdf)" as Pz
+}
+rectangle "TB4: Detonation VM (isolated VMnet3)" <<boundary>> {
+  rectangle "Windows 10 VM" as VM
+}
+rectangle "TB5: Internet" <<boundary>> {
+  rectangle "VirusTotal API" as VT
+}
+
+A --> W : HTTP request
+M --> W : upload
+W --> V : seal
+W --> DB : records
+V --> Pz : bytes in memory
+V --> T : temporary non-executable copy
+T --> DB : evidence
+Pz --> DB : evidence
+W --> VM : approved detonation only
+W --> VT : hash only
+@enduml

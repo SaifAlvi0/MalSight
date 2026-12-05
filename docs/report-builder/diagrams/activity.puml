@@ -1,0 +1,42 @@
+@startuml activity
+!include common.iuml
+start
+:Receive file or encrypted .zip;
+:Validate name, size and archive limits;
+if (Archive?) then (yes)
+  :Open members in memory\n(zip-bomb and path checks);
+endif
+:Identify by magic bytes;
+:Hash (MD5, SHA-1, SHA-256, TLSH, ssdeep);
+:Seal into quarantine vault (AES-256-GCM);
+:Route to pipeline\n(PE, Office, PDF or Script);
+if (Supported format?) then (no)
+  :Reject with reason;
+  stop
+endif
+:Run baseline tools of the pipeline;
+repeat
+  :Assess evidence\n(separation, coverage, volume);
+  if (Sufficient?) then (yes)
+    break
+  endif
+  :Choose tools that close the named gaps\n(cheapest first, at most 3);
+  if (Tools left?) then (yes)
+    :Run escalation tools;
+  elseif (Behaviour needed and\ndynamic approved?) then (yes)
+    :Detonate in isolated VM\n(or project behaviour);
+  else (no)
+    :Record gaps;
+    break
+  endif
+repeat while (Iteration budget left?) is (yes)
+if (Windows program?) then (yes)
+  :Build feature vector;
+  :Classify (XGBoost) and explain (SHAP);
+endif
+:Correlate evidence, model and rules\ninto verdict and threat score;
+:Map ATT&CK techniques, extract IOCs,\ninfer behavioural family;
+:Write narrative grounded in evidence;
+:Store results and show report;
+stop
+@enduml

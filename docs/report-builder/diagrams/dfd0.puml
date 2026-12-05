@@ -1,0 +1,14 @@
+@startuml dfd0
+!include common.iuml
+left to right direction
+rectangle "SOC Analyst" as A
+rectangle "Senior Analyst" as S
+rectangle "VirusTotal" as VT
+circle "0\nMalSight" as P
+A --> P : sample / encrypted zip,\nlabels, queries
+P --> A : verdict, evidence, ATT&CK,\nIOCs, trace, reports
+S --> P : detonation approval
+P --> S : audit log, behaviour report
+P --> VT : SHA-256 (on request)
+VT --> P : engine detections
+@enduml

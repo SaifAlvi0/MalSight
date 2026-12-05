@@ -1,0 +1,29 @@
+@startuml deployment
+!include common.iuml
+skinparam linetype ortho
+
+node "Analyst workstation (Windows 11, i7-10850H, 32 GB)" as Host {
+  node "Web browser" as Browser
+  node "Docker Desktop (WSL 2)" as DockerD {
+    node "malsight container\nPython 3.12, FastAPI, Uvicorn\ncapa 9.4.0, FLOSS 3.1.1, DIE 3.21,\nGhidra 12.1.4 + JDK 21, YARA" as App
+    database "malsight-db container\nPostgreSQL" as PG
+    storage "volume malsight-data\n(vault, reports, models)" as Vol
+    storage "./inbox (read-only)\nencrypted zips" as Inbox
+  }
+  node "VMware Workstation" as VMW {
+    node "Windows 10 analysis VM\nSysmon, snapshot clean-baseline" as WinVM
+    node "Kali VM\nINetSim fake internet" as Kali
+  }
+  node "Local run (port 8001)\nvmrun control of the VM" as Local
+}
+cloud "VirusTotal API\n(hash lookups only)" as VTC
+
+Browser --> App : HTTP 127.0.0.1:8000
+App --> PG : SQL
+App --> Vol
+App --> Inbox
+Browser --> Local : HTTP 127.0.0.1:8001
+Local --> WinVM : vmrun (approved runs only)
+WinVM -- Kali : isolated VMnet3\n(no host adapter)
+App ..> VTC : HTTPS, on request
+@enduml

@@ -1,0 +1,59 @@
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 12
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam BackgroundColor white
+skinparam roundcorner 8
+skinparam rectangle {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam component {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam class {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+  HeaderBackgroundColor #E6E6E2
+}
+skinparam entity {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam usecase {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam node {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam database {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam activity {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+  DiamondBackgroundColor #FFFFFF
+}
+skinparam state {
+  BackgroundColor #F7F7F5
+  BorderColor #555555
+}
+skinparam sequence {
+  ParticipantBackgroundColor #F7F7F5
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+}
+skinparam note {
+  BackgroundColor #FFF8D6
+  BorderColor #B8A000
+}

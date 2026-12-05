@@ -1,0 +1,26 @@
+@startuml state
+!include common.iuml
+[*] --> Queued : sample sealed,\nrun created
+Queued --> Running : runner picks job
+Running --> Running : tool step / assessment /\nescalation round
+Running --> AwaitingApproval : dynamic analysis requested
+AwaitingApproval --> Running : approval recorded
+AwaitingApproval --> Running : declined (static only)
+Running --> Completed : verdict reached
+Running --> Failed : unrecoverable error
+Queued --> Failed : server restarted\n(closed at start-up)
+Running --> Failed : stale after restart
+Completed --> [*]
+Failed --> [*]
+Completed --> Queued : re-analyse\n(new run)
+Failed --> Queued : re-analyse\n(new run)
+
+state Running {
+  [*] --> Collecting
+  Collecting --> Assessing
+  Assessing --> Escalating : gaps remain
+  Escalating --> Assessing
+  Assessing --> Weighing : sufficient / budget /\nno tools left
+  Weighing --> Concluding
+}
+@enduml

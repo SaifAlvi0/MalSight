@@ -1,0 +1,32 @@
+@startuml dfd1
+!include common.iuml
+rectangle "SOC Analyst" as A
+circle "1.0\nIngest and\nseal" as P1
+circle "2.0\nRoute" as P2
+circle "3.0\nAgentic\nstatic analysis" as P3
+circle "4.0\nClassify and\nexplain" as P4
+circle "5.0\nCorrelate and\nnarrate" as P5
+circle "6.0\nReport and\npresent" as P6
+database "D1 Quarantine vault" as D1
+database "D2 Evidence store" as D2
+database "D3 Models" as D3
+database "D4 Audit log" as D4
+
+A --> P1 : file / zip + password
+P1 --> D1 : sealed bytes
+P1 --> D2 : sample record, hashes
+P1 --> D4 : upload event
+P1 --> P2 : identification
+P2 --> P3 : pipeline + tool plan
+D1 --> P3 : bytes (in memory)
+P3 --> D2 : steps, tool runs, evidence
+P3 --> P4 : feature vector
+D3 --> P4 : trained model
+P4 --> D2 : probability, SHAP values
+P2 ..> P5
+D2 --> P5 : evidence, classification
+P5 --> D2 : verdict, ATT&CK, IOCs, insights
+D2 --> P6 : investigation data
+P6 --> A : pages, PDF/HTML/JSON
+P6 --> D4 : export, label, lookup events
+@enduml

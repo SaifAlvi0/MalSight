@@ -1,0 +1,114 @@
+@startuml class
+!include common.iuml
+hide empty members
+skinparam linetype ortho
+
+class AnalysisRunner {
+  -pool : ThreadPoolExecutor
+  +submit(sample_id, run_id)
+  +status(run_id) : JobState
+}
+class OrchestratorAgent {
+  -session : Session
+  +run(sample, run, data) : AnalysisRun
+  -_collect(tools, reasons)
+  -_assess(state) : AssessmentResult
+  -_choose_tools(state) : list
+  -_maybe_dynamic(state) : bool
+  -_synthesise(state)
+}
+class InvestigationState {
+  variant : str
+  evidence : list
+  tools_run : set
+  iteration : int
+  stop_reason : str
+}
+class RoutingDecision {
+  pipeline : Pipeline
+  variant : str
+  tool_plan : list
+  reason : str
+}
+abstract class StaticTool {
+  name : str
+  description : str
+  cost : int
+  +implementation() : str
+  +run(ctx) : StaticToolResult
+  {abstract} +analyze(ctx)
+}
+class ToolContext {
+  sample_id : str
+  data : bytes
+  identification
+  +materialize() : Path
+}
+class StaticToolResult {
+  status : str
+  implementation : str
+  evidence : list
+  argv : list
+  version : str
+}
+
+class "Concrete tools (13)" as Concrete {
+  reputation, DIE, LIEF, pefile
+  YARA, FLOSS, capa, UPX unpack
+  Ghidra, similarity
+  oletools, PDF, script
+}
+class AssessmentResult {
+  sufficiency_score : float
+  missing : list<MissingItem>
+  shortfalls : list
+  recommendation : str
+}
+class MalSightClassifier {
+  model_name : str
+  trained_schema : str
+  +predict(values) : ClassificationResult
+  +train_from_dataset(name, path)
+}
+class Explainer {
+  +explain(classifier, vector) : Explanation
+}
+class CorrelationResult {
+  verdict : str
+  threat_score : float
+  malware_family : str
+  attack_mappings : list
+  indicators : list
+}
+abstract class DynamicBackend {
+  +available() : tuple
+  {abstract} +detonate(ctx) : DynamicReport
+}
+class ProjectionBackend
+class VMwareBackend
+class LocalInvestigator {
+  +investigate(context) : list<Insight>
+}
+class AnthropicInvestigator
+class ReportService {
+  +generate(run, fmt) : Report
+}
+
+AnalysisRunner --> OrchestratorAgent : creates
+OrchestratorAgent *-- InvestigationState
+OrchestratorAgent --> RoutingDecision : uses
+OrchestratorAgent --> StaticTool : runs
+StaticTool <|-- Concrete
+StaticTool ..> ToolContext
+StaticTool ..> StaticToolResult : returns
+OrchestratorAgent --> AssessmentResult : produces
+OrchestratorAgent --> MalSightClassifier
+MalSightClassifier ..> Explainer
+OrchestratorAgent --> CorrelationResult
+OrchestratorAgent --> DynamicBackend
+DynamicBackend <|-- ProjectionBackend
+DynamicBackend <|-- VMwareBackend
+OrchestratorAgent --> LocalInvestigator
+LocalInvestigator <|-- AnthropicInvestigator
+ReportService ..> CorrelationResult
+@enduml

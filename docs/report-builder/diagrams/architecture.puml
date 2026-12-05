@@ -1,0 +1,58 @@
+@startuml architecture
+!include common.iuml
+skinparam linetype ortho
+top to bottom direction
+
+rectangle "Presentation layer" as L1 {
+  component "Web dashboard\n(FastAPI + Jinja2)" as Web
+  component "REST API\n(/api/*)" as API
+  component "CLI\n(main.py)" as CLI
+}
+
+rectangle "Intake layer" as L2 {
+  component "1 Sample input\n(upload, encrypted zip)" as Input
+  component "2 Pre-processing\n(magic bytes, hashes,\nAES-256-GCM seal)" as Pre
+  component "3 Analysis router\n(PE / Office / PDF / Script)" as Router
+}
+
+rectangle "Agentic analysis layer" as L3 {
+  component "4 Orchestrator agent\n(collect - assess - escalate)" as Agent
+  component "5 Static tool layer\nreputation, DIE, LIEF, pefile, YARA,\nFLOSS, capa, UPX unpack, Ghidra,\nsimilarity, oletools, PDF, script" as ToolsL
+  component "10 Evidence assessment\n(sufficiency, gaps)" as Assess
+  component "11 Dynamic analysis\n(projection / VMware VM)" as Dyn
+}
+
+rectangle "Intelligence layer" as L4 {
+  component "7 Feature engineering\n(89-feature v1 schema)" as Feat
+  component "8 ML classification\n(XGBoost / RF, EMBER)" as ML
+  component "9 Explainability\n(SHAP)" as XAI
+  component "12 Correlation and intelligence\n(verdict, ATT&CK, IOCs, family)" as Corr
+  component "13 Investigation narrative\n(local / Claude)" as AI
+}
+
+rectangle "Output and storage layer" as L5 {
+  component "14 SOC reporting\n(PDF, HTML, JSON)" as Rep
+  database "6 Evidence store\n(PostgreSQL / SQLite)" as DB
+  database "Quarantine vault\n(sealed .vir files)" as Vault
+}
+
+Web --> Input
+API --> Input
+CLI --> Input
+Input --> Pre
+Pre --> Vault
+Pre --> Router
+Router --> Agent
+Agent --> ToolsL
+ToolsL --> Assess
+Assess --> Agent : gaps
+Agent --> Dyn : if approved
+Agent --> Feat
+Feat --> ML
+ML --> XAI
+Agent --> Corr
+Corr --> AI
+AI --> Rep
+Agent --> DB
+Rep --> Web
+@enduml

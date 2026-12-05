@@ -1,0 +1,76 @@
+@startuml component
+!include common.iuml
+skinparam linetype ortho
+
+package "malsight.web" {
+  [FastAPI app] as App
+  [Jinja2 templates] as Tpl
+}
+package "malsight.ingest" {
+  [archive] as Arch
+  [magic] as Magic
+  [pipeline] as Pipe
+}
+package "malsight.core" {
+  [vault (SC-1)] as Vault
+  [exec_guard (SC-2)] as Guard
+  [security (SC-3)] as Sec
+}
+package "malsight.agent" {
+  [runner] as Runner
+  [orchestrator] as Orch
+}
+package "malsight.router" {
+  [analysis_router] as Router
+}
+package "malsight.tools" {
+  [tool registry] as Reg
+  [PE tools] as PETools
+  [document + script tools] as DocTools
+}
+package "malsight.assessment" {
+  [evaluator] as Eval
+}
+package "malsight.ml" {
+  [classifier] as Cls
+  [explain] as Expl
+}
+package "malsight.intel" {
+  [correlation] as Corr
+  [attack + ioc] as AttIoc
+  [virustotal] as VT
+}
+package "malsight.dynamic" {
+  [sandbox backends] as Sbx
+}
+package "malsight.reporting" {
+  [builder + renderers] as Rep
+}
+database "PostgreSQL / SQLite" as DB
+node "Native tools\n(capa, FLOSS, DIE,\nGhidra, UPX)" as Native
+
+App --> Pipe
+App --> Tpl
+App --> VT
+Pipe --> Arch
+Pipe --> Magic
+Pipe --> Vault
+App --> Runner
+Runner --> Orch
+Orch --> Router
+Orch --> Reg
+Reg --> PETools
+Reg --> DocTools
+PETools --> Guard
+Guard --> Native
+Orch --> Eval
+Orch --> Cls
+Cls --> Expl
+Orch --> Corr
+Corr --> AttIoc
+Orch --> Sbx
+App --> Rep
+Orch --> DB
+App --> DB
+Vault --> Sec
+@enduml

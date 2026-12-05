@@ -1,0 +1,32 @@
+digraph architecture {
+  graph [rankdir=TB, splines=ortho, nodesep=0.35, ranksep=0.45, fontname="DejaVu Sans", fontsize=13, dpi=170, newrank=true, pad=0.2];
+  node  [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=11, margin="0.15,0.07"];
+  edge  [color="#333333", fontname="DejaVu Sans", fontsize=10, arrowsize=0.7];
+
+  subgraph cluster_p { label="Presentation layer"; style="rounded"; color="#888888";
+    web [label="Web dashboard\nFastAPI + Jinja2"]; api [label="REST API\n/api/*"]; cli [label="Command line\nmain.py"]; }
+  subgraph cluster_i { label="Intake layer"; style="rounded"; color="#888888";
+    input [label="1  Sample input\nupload, encrypted zip (in memory)"];
+    pre [label="2  Pre-processing\nmagic bytes, hashes, AES-256-GCM seal"];
+    router [label="3  Analysis router\nPE | Office | PDF | Script"]; }
+  subgraph cluster_a { label="Agentic analysis layer (the loop)"; style="rounded"; color="#888888";
+    agent [label="4  Orchestrator agent\ncollect -> assess -> choose -> escalate", fillcolor="#FFF3B0"];
+    tools [label="5  Static tool layer\nreputation, DIE, LIEF, pefile, YARA, FLOSS, capa,\nUPX unpack, Ghidra, similarity, oletools, PDF, script"];
+    assess [label="10  Evidence assessment\nsufficiency, named gaps"];
+    dyn [label="11  Dynamic analysis\nprojection | isolated VMware VM (approved)"]; }
+  subgraph cluster_n { label="Intelligence layer"; style="rounded"; color="#888888";
+    feat [label="7  Feature engineering\n89-feature schema"]; ml [label="8  ML classification\nXGBoost (EMBER)"]; xai [label="9  Explainability\nSHAP"];
+    corr [label="12  Correlation and intelligence\nverdict, ATT&CK, IOCs, family"]; ai [label="13  Narrative\nlocal | Claude"]; }
+  subgraph cluster_o { label="Output and storage layer"; style="rounded"; color="#888888";
+    rep [label="14  SOC reporting\nPDF, HTML, JSON"];
+    db [label="6  Evidence store\nPostgreSQL | SQLite", shape=cylinder];
+    vault [label="Quarantine vault\nsealed .vir files", shape=cylinder]; }
+
+  {web api cli} -> input; input -> pre; pre -> router; pre -> vault;
+  router -> agent [xlabel="pipeline + tool plan"];
+  agent -> tools [xlabel="run"]; tools -> assess [xlabel="evidence"]; assess -> agent [xlabel="gaps"];
+  agent -> dyn [style=dashed, xlabel="if approved"];
+  agent -> feat; feat -> ml; ml -> xai;
+  agent -> corr; corr -> ai; ai -> rep;
+  agent -> db [style=dashed]; rep -> web [style=dashed, constraint=false];
+}

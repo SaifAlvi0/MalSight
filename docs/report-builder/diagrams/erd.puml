@@ -1,0 +1,174 @@
+@startuml erd
+!include common.iuml
+hide circle
+hide methods
+skinparam linetype ortho
+left to right direction
+skinparam dpi 130
+
+entity "samples" as samples {
+  * id : int <<PK>>
+  --
+  * sample_id : varchar(16) <<UQ>>
+  * sha256 : char(64) <<UQ>>
+  md5, sha1, tlsh, ssdeep
+  file_format, architecture
+  vault_path, defang_method
+  status, tags : json
+}
+entity "analysis_runs" as runs {
+  * id : int <<PK>>
+  --
+  * run_id : varchar(24) <<UQ>>
+  * sample_pk : int <<FK>>
+  pipeline, status
+  iterations, stop_reason
+  sufficiency_score
+  verdict, confidence
+  threat_score, severity
+  malware_family
+}
+entity "agent_steps" as steps {
+  * id : int <<PK>>
+  --
+  * run_pk : int <<FK>>
+  step_index, iteration
+  phase, action, target
+  rationale, decision
+  status, state_delta : json
+}
+entity "tool_executions" as execs {
+  * id : int <<PK>>
+  --
+  * run_pk : int <<FK>>
+  tool_name, implementation
+  tool_version, binary_path
+  argv : json, status
+  duration_ms, evidence_count
+}
+entity "evidence" as ev {
+  * id : int <<PK>>
+  --
+  * evidence_id <<UQ>>
+  * run_pk, sample_pk <<FK>>
+  tool_execution_pk <<FK>>
+  category, key, value
+  direction, weight, confidence
+  severity, attack_technique
+}
+entity "feature_vectors" as fv {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  schema_version
+  feature_names, values : json
+}
+entity "classifications" as cls {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  feature_vector_pk <<FK>>
+  model_name, model_source
+  label, calibrated_probability
+  decision_threshold
+}
+entity "shap_values" as shap {
+  * id : int <<PK>>
+  --
+  * classification_pk <<FK>>
+  rank, feature_name
+  feature_value, shap_value
+}
+entity "assessment_snapshots" as assess {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  iteration, sufficiency_score
+  recommendation
+  missing_evidence : json
+}
+entity "attack_mappings" as att {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  tactic_id, technique_id
+  confidence, evidence_refs
+}
+entity "iocs" as ioc {
+  * id : int <<PK>>
+  --
+  * run_pk, sample_pk <<FK>>
+  ioc_type, value
+  defanged_value, confidence
+}
+entity "similar_samples" as sim {
+  * id : int <<PK>>
+  --
+  * run_pk, sample_pk <<FK>>
+  * matched_sample_pk <<FK>>
+  method, score
+}
+entity "dynamic_runs" as dyn {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  backend, simulated
+  approved_by, approval_note
+  reverted
+}
+entity "dynamic_events" as dev {
+  * id : int <<PK>>
+  --
+  * dynamic_run_pk <<FK>>
+  category, operation
+  process_name, target
+}
+entity "ai_insights" as ai {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  kind, title, body
+  backend, grounded_in
+}
+entity "reports" as rep {
+  * id : int <<PK>>
+  --
+  * report_id <<UQ>>
+  * run_pk, sample_pk <<FK>>
+  fmt, path, size
+}
+entity "external_lookups" as ext {
+  * id : int <<PK>>
+  --
+  * sample_pk <<FK>>
+  provider, status
+  summary, detections : json
+}
+entity "audit_log" as audit {
+  * id : int <<PK>>
+  --
+  actor, action
+  target_type, target_id
+  outcome, source_ip
+  detail : json
+}
+
+samples ||--o{ runs
+samples ||--o{ ext
+runs ||--o{ steps
+runs ||--o{ execs
+runs ||--o{ ev
+execs |o--o{ ev
+runs ||--o{ fv
+runs ||--o{ cls
+fv |o--o{ cls
+cls ||--o{ shap
+runs ||--o{ assess
+runs ||--o{ att
+runs ||--o{ ioc
+runs ||--o{ sim
+runs ||--o| dyn
+dyn ||--o{ dev
+runs ||--o{ ai
+runs ||--o{ rep
+@enduml

@@ -42,7 +42,14 @@ From a new computer: `python tools_fetch.py ember2018` downloads the dataset
 ## Part 2 - The training environment (adds LightGBM and graphs)
 
 1. `py -3.11 -m venv data\ml_lab\venv`
-2. `data\ml_lab\venv\Scripts\python.exe -m pip install --no-cache-dir scikit-learn==1.6.0 xgboost==3.4.1 "git+https://github.com/FutureComputing4AI/EMBER2024.git"`
+2. `data\ml_lab\venv\Scripts\python.exe -m pip install --no-cache-dir scikit-learn==1.6.0 xgboost "git+https://github.com/FutureComputing4AI/EMBER2024.git" "signify==0.7.1"`
+   (XGBoost 3.4.1 needs Python 3.12; on Python 3.11 pip installs 3.2. Pin `signify==0.7.1`:
+   newer releases renamed a class that EMBER2024 imports.)
+
+   **If Smart App Control blocks a DLL here** (it blocked scikit-learn's `_hashing_fast` and
+   PyMuPDF on this laptop), keep the protection on and use the Docker lab image instead, which
+   is how the reported results were produced: build `data/ml_lab/image/Dockerfile` as
+   `fyp-lab:1` and run the same scripts inside it (see `data/ml_lab/finish_pe.ps1`).
 3. Check: `data\ml_lab\venv\Scripts\python.exe -c "import thrember, lightgbm, xgboost; print('ready')"`
 4. Repeat Part 1 step 3 with `data\ml_lab\venv\Scripts\python.exe` to get all
    five models and the graphs.
@@ -103,7 +110,8 @@ acceptance tests, and replace the old model only if the new one is better.
 3. `sudo apt update && sudo apt install -y git python3-venv`
 4. `git clone https://github.com/SaifAlvi0/MalSight.git && cd MalSight`
 5. `python3 -m venv ~/mlenv && source ~/mlenv/bin/activate`
-6. `pip install scikit-learn==1.6.0 xgboost==3.4.1 "git+https://github.com/FutureComputing4AI/EMBER2024.git"`
+6. `pip install scikit-learn==1.6.0 xgboost==3.4.1 "git+https://github.com/FutureComputing4AI/EMBER2024.git" "signify==0.7.1"`
+   (XGBoost 3.4.1 needs Python 3.12; on older Python leave out its version pin.)
 7. `mkdir -p ~/ember2024 && python -c "import os, thrember; thrember.download_dataset(os.path.expanduser('~/ember2024'), file_type='Dot_Net')"`
 8. `python training/prepare_ember2024.py ~/ember2024 ~/tables --types Dot_Net --workers 4`
 9. `python training/train_compare.py ~/tables ~/runs`
@@ -111,6 +119,26 @@ acceptance tests, and replace the old model only if the new one is better.
 
 The virtual machine cannot use the laptop's NVIDIA card for training, and these
 models do not need it.
+
+## Part 7b - Native Ubuntu 24.04 (dual boot, 200 GB): the full EMBER2024 run
+
+The dataset goes on Ubuntu's own disk (about 105 GB unpacked for Win32, Win64,
+.NET and the challenge set); E: is mounted at `/mnt/e` for copying results back.
+
+1. `sudo apt update && sudo apt install -y python3-venv python3-dev build-essential git tmux`
+2. `python3 -m venv ~/mlenv && source ~/mlenv/bin/activate && pip install --upgrade pip`
+3. `pip install scikit-learn==1.6.0 xgboost==3.4.1 lightgbm==4.7.0 matplotlib huggingface_hub "git+https://github.com/FutureComputing4AI/EMBER2024.git" "signify==0.7.1"`
+4. Check: `python -c "import thrember, sklearn, xgboost, lightgbm, matplotlib; print('ready')"`
+5. In `tmux new -s ember` (detach with Ctrl+B then D, return with `tmux attach -t ember`):
+   `mkdir -p ~/ember2024 && python training/download_ember2024.py ~/ember2024 Dot_Net Win64 Win32 challenge`
+   A finished part is skipped on a re-run, so run the same command again after an interruption.
+6. Pilot: `python training/prepare_ember2024.py ~/ember2024 ~/tables/dotnet --types Dot_Net --workers 10`
+   then `python training/train_compare.py ~/tables/dotnet ~/runs/dotnet`
+7. Main run: `python training/prepare_ember2024.py ~/ember2024 ~/tables/pe --types Win32 Win64 Dot_Net --max-train 400000 --max-test 150000 --workers 10`
+   then `python training/train_compare.py ~/tables/pe ~/runs/pe`
+8. Copy back: `cp -r ~/runs/pe /mnt/e/Malsight/data/ml_lab/runs/pe_mine`
+
+Run the commands from the project folder (`~/MalSight`). Use `--max-train 200000` if memory runs out.
 
 ## Part 8 - The VMs in the dynamic phase
 
