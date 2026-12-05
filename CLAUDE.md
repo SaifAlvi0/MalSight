@@ -1,40 +1,277 @@
-# MalSight: notes for Claude Code
+# MalSight: project handbook for Claude Code
 
-MalSight is a final-year project (BS Cyber Security): an agentic malware-analysis
-platform. FastAPI web app, an orchestrator agent that picks static tools round by
-round until the evidence is sufficient, ML classification (EMBER features, SHAP),
-optional dynamic analysis in an isolated VMware VM (Sysmon events), and reports.
-FYP-II defence: 15 December 2026.
+This file is the complete hand-over of the project, written when development moved
+from Windows 11 to Ubuntu 24.04 (December 2026). Read it fully before starting work.
+Everything below was agreed with the students in earlier sessions.
 
-## Layout
-- `malsight/agent/orchestrator.py`: the agent loop (sufficiency score, tool choice, live trace)
-- `malsight/tools/`: the 13 static tools (capa, FLOSS, DIE, LIEF, pefile, YARA, Ghidra, UPX, oletools, PDF, script, reputation, similarity)
-- `malsight/intel/`: correlation, verdict, ATT&CK, VirusTotal comparison (hash only, never changes the verdict)
-- `malsight/dynamic/`: `vmware.py` (vmrun + Sysmon), `sandbox.py` (backends)
-- `malsight/web/`: FastAPI app and templates
-- `training/`: EMBER 2018 / EMBER2024 download, prepare and train scripts; `docs/TRAINING_ML.md` is the guide
-- `docs/report-builder/`: builds the FYP-II Word chapters
+---
 
-## Commands
-- Run (Docker): `python3 tools_fetch.py` once, then `docker compose up -d --build`; open http://localhost:8000
-- Tests: `python -m pytest -q` (after `python tests/make_fixtures.py`)
-- Static acceptance: `docker exec malsight python tests/static_corpus/evaluate.py /data/inbox/static-testset.zip`
+## 1. The project
 
-## Rules (agreed with the students; keep them)
-- The students download and train the ML models themselves. Give them commands; do not run dataset downloads or training unless asked.
-- Never download, unpack or run live malware on the host. Samples arrive as encrypted zips (password `infected`) and are analysed in memory or in Docker.
-- Detonation only in the isolated analysis VM, with recorded approval per sample: no shared folders, clipboard or drag-and-drop; revert the snapshot after each run.
-- Never ask for, type or print passwords, API keys or tokens. Secrets live in `.env`, which the user fills in and which is never committed.
-- `data/` is git-ignored (vault, models, datasets, database). Commit or push only when asked.
-- Do not weaken host security settings.
+- **MalSight: Agentic Malware Analysis Architecture.** Final-year project (FYP), BS Cyber Security.
+  Two students, one supervisor and one co-supervisor.
+- **FYP-II defence: 15 December 2026.** Code freeze target: about 10 December. Then rehearsal only.
+- Repository: `https://github.com/SaifAlvi0/MalSight` (branch `main`). CI runs `pytest` on every push
+  (`.github/workflows/tests.yml`, Ubuntu 24.04, Python 3.12).
+- What it does: a user uploads a suspicious file (PE, Office, PDF, script). An **orchestrator agent**
+  chooses static-analysis tools round by round until the evidence is sufficient, an **ML classifier**
+  (EMBER features, SHAP explanation) scores it, a **correlation engine** decides the verdict
+  (malicious / suspicious / benign / unknown) with MITRE ATT&CK mapping and family profiles, optional
+  **dynamic analysis** runs it in an isolated VMware VM, and a **report** is generated. Every agent
+  step is shown live (which tool, why, the exact command, what it found).
 
-## Current state (December 2026)
-- Static pipeline, agent trace, VirusTotal tab, reports: done and tested (pytest green; acceptance 124/124).
-- EMBER 2018 models trained; the deployed model is `malsight_xgboost_v1-ember` (51 features).
-- EMBER2024: the students are re-downloading and training on Ubuntu (Win32 + Win64 + .NET + challenge) following `docs/TRAINING_ML.md`.
-- Planned next, pending the supervisor's approval of the scope: our own detection engines for
-  file integrity monitoring (signed baseline, watcher, decoy files), behaviour-based ransomware
-  detection (rate, entropy jump plus header loss, extension changes, ransom notes, T1490 commands)
-  and fileless malware (PowerShell 4104, LOLBin command lines, WMI 19-21, registry payloads,
-  `.vmem` + Volatility 3), feeding a SIEM-style alerts and timeline console with Sigma rules.
-  Test with harmless simulators in the VM, not live ransomware.
+## 2. Architecture and code map
+
+| Path | What it is |
+|---|---|
+| `main.py` | CLI: `serve`, `init-db`, `analyze`, `fixtures`, `train`, `datasets`, `status`, `vm-check`, `vm-harden`, reputation, `report` |
+| `malsight/config.py` | All settings, from environment variables `MALSIGHT_*` (see `.env.example`) |
+| `malsight/agent/orchestrator.py` | The agent loop. Sufficiency = 0.45 separation + 0.30 coverage + 0.25 volume; threshold 0.72; at least 12 evidence items; at most 8 iterations; at most 3 tools per round, cheapest first. Every step is written to `agent_steps.state_delta` *before* the tool runs (live trace); interrupted steps are marked failed |
+| `malsight/assessment/evaluator.py` | Sufficiency assessment, `shortfalls`, "Not yet enough to decide: ..." rationale |
+| `malsight/router/` | Picks the pipeline (PE, Office, PDF, script) |
+| `malsight/tools/` | The 13 static tools (below) and rule sets (`capa_tool.py`, `yara_rules.py`, `api_intel.py`, ...) |
+| `malsight/intel/correlation.py` | Verdict, threat score, family profiles ("\|" concept groups; RAT needs `communication/c2\|T1219\|T1095`), `overruled` sentence, public-IP raw-socket marker T1095 |
+| `malsight/intel/virustotal.py` | VirusTotal comparison: hash only, on request, audited, **never changes MalSight's verdict** |
+| `malsight/ml/` | Classifier, datasets (EMBER loader), synthetic data, SHAP explainer |
+| `malsight/dynamic/vmware.py` | VMware backend: `vmrun` revert/start/copy/run, Sysmon log export (`wevtutil epl`), `.evtx` -> events (process, network, file, registry, DNS); `vm-check` / `vm-harden` isolation checks of the `.vmx` |
+| `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
+| `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
+| `malsight/core/` | `security.py` (SC-1 vault), `exec_guard.py` (SC-2), path containment (SC-3), exceptions |
+| `malsight/db/` | SQLAlchemy models and repository (PostgreSQL 16 in Docker, SQLite locally). Tables include runs, agent steps, evidence, `ExternalLookup` |
+| `malsight/web/` | FastAPI app, Jinja templates, `presentation.py`, `static/malsight.css` (light and dark themes, sidebar) |
+| `malsight/reporting/` | Report renderers (HTML / PDF / JSON) |
+| `rules/` | YARA rules (built-in + YARA-Forge community), reputation lists |
+| `tests/` | pytest suite (375 passed, 1 skipped at last run), `tests/static_corpus/evaluate.py` acceptance test |
+| `training/` | ML scripts: `prepare_ember2018.py`, `prepare_ember2024.py`, `download_ember2024.py`, `train_compare.py`; `training/lab/` (Docker lab image, Windows helper) |
+| `docs/` | `TRAINING_ML.md`, `VM_SETUP.md`, `TESTING_STATIC.md`, `FUTURE_WORK.md`, `report-builder/` |
+
+**The 13 static tools** (each runs natively when present, else falls back to an internal parser):
+reputation (hash allow-lists), Detect It Easy, LIEF, pefile, YARA / YARA-X, FLOSS, capa, UPX static
+unpacker, Ghidra headless, TLSH / ssdeep similarity, oletools (Office), PDF analyser (pypdf + keyword
+scan), script analyser (decodes PowerShell / JScript / VBScript / batch / HTA / WSF layers).
+
+**Pipelines:** PE (reputation, die, lief, pefile, yara, floss, capa, unpack, ghidra, similarity),
+Office, PDF, Script.
+
+**Web routes:** `/` overview, `/submit`, `/samples`, `/sample/{id}`, `/run/{id}` (investigation page
+with tabs incl. VirusTotal and live trace), `/run/{id}/trace`, `/agent`, `/intel`, `/audit`,
+`/system`, `/tools`, `/search`; POST `/upload`, `/run/{id}/report`, `/run/{id}/dynamic`,
+`/run/{id}/reanalyze`, `/run/{id}/virustotal`, `/sample/{id}/label`, `/model/retrain`; JSON under
+`/api/...` (`/api/health`, `/api/stats`, `/api/run/{id}/status` with `trace` and `current`, ...).
+
+**Security controls (described in Chapter 5):**
+- **SC-1** quarantine vault: AES-256-GCM, file format MSVIR (magic, method, flags, length, SHA-256,
+  nonce length; the magic is the associated data), atomic write with `os.replace`, mode 0600.
+- **SC-2** `exec_guard`: no shell, binary allow-list, scrubbed environment, timeouts.
+- **SC-3** path containment for every file path.
+- The container runs as uid 10001 (`malsight`). There is **no login and no CSRF token**; the app is
+  protected by binding to 127.0.0.1 only. (A CSRF test for an Origin / Sec-Fetch-Site check was drafted
+  on Windows in `tests/test_web_pages.py` but the check itself is **not implemented**, so that test was
+  not committed.)
+
+## 3. Running it
+
+- Docker (main way): `python3 tools_fetch.py` once (downloads the native tools, checked against
+  `tools.sha256`), then `docker compose up -d --build`; open `http://localhost:8000`.
+  Services: `db` (postgres:16-alpine), `app` (image `malsight:1.0`, port bound to 127.0.0.1:8000),
+  `app-sqlite` (alternative profile). Volumes `pgdata`, `malsight-data`.
+- Quick rebuild after code changes (Windows practice): `docker build -q -f Dockerfile.update -t malsight:1.0 .`
+  then `docker compose up -d`.
+- Local dev server: `python main.py serve --host 127.0.0.1 --port 8001`.
+- Tests: `python tests/make_fixtures.py` then `python -m pytest -q`.
+- Static acceptance (in Docker): `docker exec malsight python tests/static_corpus/evaluate.py /data/inbox/static-testset.zip`.
+  Last results: 124/124, 134/134, 175/175, 195/195 on the different corpora.
+- Trained model files are **not in git** (`data/` is ignored). On the Ubuntu machine they are on the
+  Windows drive: `/mnt/e/Malsight/data/models/` (`malsight_xgboost_v1-ember.joblib` + `_card.json`,
+  also random forest and gradient boosting). Copy them into the container's `/data/models/` and restart.
+- `.env` holds secrets (VirusTotal key, VM guest credentials, AES key). The user copies it from
+  `/mnt/e/Malsight/.env`. Never print, commit or ask for its values.
+
+## 4. Recent history (git)
+
+- `7294f81` EMBER2024 download script, Ubuntu training steps, FYP-II report builder, first CLAUDE.md
+- `034032c` Sharper rules from a real trojan (VirusTotal 14/68 vs MalSight comparison), VirusTotal tab
+- `7de1782` Agent transparency: which tool, why, what ran, what it found (live trace)
+- `656f5b0` ML training scripts and step-by-step training guide
+- `18a25ed` Script pipeline, README
+- `7ccf5de` Light and dark themes, sidebar, specimen map, redesigned reports
+
+Rule work in `034032c`: capa-style rules got `required_apis`; "hollow a process" needs
+NtUnmap/ZwUnmapViewOfSection; new "hijack a thread's execution" (T1055.003); new "talk to a hard-coded
+address over a raw socket" (T1095, public IPv4 only); anti-VM patterns for VirtualBox / VMware guest
+files (also in YARA `MalSight_AntiVM`).
+
+## 5. Machine learning
+
+**Rule: the students download and train the models themselves.** Give exact commands and explain
+them; do not run dataset downloads or training unless the students ask for it in the session.
+
+- EMBER 2018 (51 MalSight features, feature schema `v1`), measured: logistic 0.8516, random forest
+  0.9858, XGBoost 0.9860-0.9890, LightGBM 0.9880, neural network 0.9769 ROC AUC. Deployed model:
+  `malsight_xgboost_v1-ember`.
+- EMBER2024 (Hugging Face `joyce8/EMBER2024`, package `thrember`, feature version 3, 2,568 features,
+  weekly time split, separate challenge set). A first .NET run (229,588 learned, 29,920 validation,
+  60,072 test) gave: logistic 0.9878 / 78.5% caught at 1% FPR, random forest 0.9939 / 87.4%,
+  **XGBoost 0.9976 / 95.1%**, LightGBM 0.9974 / 94.6%, neural network 0.9906 / 84.1%. These are the
+  numbers in Chapter 6 now.
+- On Windows the Win64 and .NET parts and the Win32 test part were downloaded; Win32 train was partial
+  and the challenge set was not downloaded. **The students are now re-downloading and training
+  everything themselves on Ubuntu** (Win32 + Win64 + .NET + challenge), following
+  `docs/TRAINING_ML.md` Part 7b: venv `~/mlenv` (scikit-learn 1.6.0, xgboost 3.4.1, lightgbm 4.7.0,
+  matplotlib, huggingface_hub, thrember from git, `signify==0.7.1`), data in `~/ember2024` (about
+  105 GB unpacked; the Ubuntu partition is 200 GB), tables in `~/tables`, results in `~/runs`,
+  `--workers 10`, `--max-train 400000 --max-test 150000`. Results are copied to
+  `/mnt/e/Malsight/data/ml_lab/runs/pe_mine` and Chapter 6 is rebuilt from them.
+- Honest-evaluation rules for the thesis: split by time, never shuffle; thresholds from validation,
+  never from test; test once; never quote a `--quick` run; headline metric = malware caught at 1%
+  false alarms, plus the false alarms actually seen.
+- **Not done yet:** using an EMBER2024 model inside the web app ("Part 6": extract the 2,568-feature
+  vector from each upload with thrember, load model + threshold, SHAP, rerun acceptance tests, replace
+  the old model only if better). About one day of work.
+
+## 6. Dynamic analysis
+
+- Current design: MalSight's own VMware backend (`vmrun` + Sysmon), approval required per sample
+  (`MALSIGHT_DYNAMIC_REQUIRE_APPROVAL`), settings `MALSIGHT_VMRUN_PATH`, `MALSIGHT_VMX_PATH`,
+  `MALSIGHT_VM_SNAPSHOT`, `MALSIGHT_VM_USER`, `MALSIGHT_VM_PASSWORD` (user fills in `.env`).
+- VMs on the laptop (VMware Workstation 17.6.4): Windows 10 (analysis guest), Kali (INetSim fake
+  internet + Wireshark), Ubuntu. The Windows 10 VM **failed `vm-check`**: NAT on ethernet0 plus VMnet3
+  on ethernet1, shared folder on, copy-paste / drag-and-drop not disabled, USB controller, no snapshot.
+  `vm-harden --apply` is the student's own step. Guest needs VMware Tools, Sysmon with a full config,
+  auto-logon of the analysis account, Defender off inside the guest only, a clean snapshot.
+- The supervisor considers CAPEv2 "just another tool". **Decision: drop CAPE for the defence** and build
+  the new detection engines on our own VMware + Sysmon backend. CAPE / KVM on Ubuntu is post-defence.
+- On Ubuntu the VMs need VMware Workstation for Linux or a move to KVM; check which the students choose
+  before changing `vmware.py`.
+
+## 7. FYP-II report
+
+- Chapters 1-6 are complete as Word files (built from the approved FYP-I template):
+  Ch1 Introduction (1.1-1.8), Ch2 Literature Review (2.1-2.7, 40 references), Ch3 Requirement Analysis
+  (3.1-3.6, 12 tables, use-case diagram), Ch4 System Design (4.1-4.10, 11 figures: architecture,
+  component, class, sequence, activity, state, ERD, DFD 0/1, deployment, domain), Ch5 Threat Modeling
+  (5.1-5.10, STRIDE, threat DFD), Ch6 Implementation (6.1-6.6, pseudocode, screenshots, ML results).
+  Combined report: 69 pages. Outputs live on the Windows drive `D:\FYP approved\FYP-II\`.
+- Generator: `docs/report-builder/` (`build.py`, `docbuild.py`, `ch1_2.py` ... `ch6.py`, `diagrams/`
+  PlantUML + Graphviz, `shots/`). Paths via `MALSIGHT_REPORT_TEMPLATE`, `MALSIGHT_REPORT_OUT`,
+  `MALSIGHT_RUNS` (see its README). Needs `python-docx` and `Pillow`; diagrams render with
+  `PLANTUML_LIMIT_SIZE=8192`. Keep pseudocode lines under 80 characters.
+- An older, different draft from another session exists only on Windows (`docs/fyp-report/`, not in
+  git, contains a browser profile, never commit it).
+- **When the new scope (section 8) is built, update:** Ch1 (scope, objectives), Ch3 (requirements),
+  Ch4 (architecture, new components, diagrams), Ch5 (threats of the new sensor), Ch6 (implementation and
+  evaluation results).
+
+## 8. Supervisor feedback and the new scope (the main work now)
+
+The supervisor said the project "has no scope: it only integrates tools", and that CAPEv2 in a VM is
+also only a tool. The supervisor asked us to work on **fileless malware detection**, **SIEM**, and **FIM (file
+integrity monitoring)**; the students also chose **ransomware**. Proposed scope sentence (to be
+confirmed with the supervisor in writing):
+
+> MalSight is an agentic malware analysis and detection platform with its own behaviour-based
+> ransomware detection, fileless malware detection and file integrity monitoring, feeding a
+> SIEM-style alert and investigation console.
+
+External tools stay as evidence sources; the three engines are our own research and code.
+
+### Two modes
+- **Mode A, sample analysis (existing, deeper):** upload -> static -> dynamic in the VM -> the new engines
+  read the VM's Sysmon / FIM events -> the report states e.g. "changed 214 files in 9 s, entropy 4.1 ->
+  7.98, deleted shadow copies".
+- **Mode B, monitoring (new, the SIEM part):** a small MalSight sensor on a monitored machine (the Win10
+  VM) streams FIM changes and Sysmon / PowerShell events to the server; an alert makes the agent pull the
+  suspicious file or script and investigate it. "The SIEM detects, MalSight explains."
+
+### Engine 1: File integrity monitoring
+- Baseline per file: path, SHA-256, size, mtime, owner, Shannon entropy, real type from magic bytes.
+- Real-time events with `watchdog` (ReadDirectoryChangesW / inotify) plus periodic full rescan.
+- Baseline signed (HMAC) with a key from the SC-1 vault, so tampering with the baseline is detected.
+- Watched: hosts file, Startup folders, Scheduled Tasks folder, System32\drivers, user Documents,
+  a web root. Map changes to ATT&CK (T1547, T1565, ...).
+
+### Engine 2: Ransomware (built on FIM)
+Weighted score, no single signal decides:
+- one process modifies / renames many files fast (e.g. > 20 in 10 s);
+- entropy jump (about 4-6 -> > 7.5 bits/byte) **and** header loss (a PDF no longer starts with `%PDF`);
+- many files get the same unknown new extension;
+- the same note file appears in many folders;
+- a **decoy (canary) file** is touched -> near-certain;
+- recovery inhibition commands (T1490): `vssadmin delete shadows`, `wmic shadowcopy delete`,
+  `bcdedit /set recoveryenabled no`, `wbadmin delete catalog`.
+Research point: zip / 7-Zip / `.docx` are also high-entropy, so entropy alone gives false alarms;
+measure this. Metrics: detection rate, false alarms, **time to detect**, **files lost before the alert**.
+
+### Engine 3: Fileless malware
+| Source | Catches |
+|---|---|
+| PowerShell Script Block Logging, Event 4104 | decoded script text -> feed into the existing script analyser |
+| Sysmon 1 (command lines) | `-enc`, `IEX (DownloadString ...)`, LOLBins: `mshta http`, `regsvr32 /i:http ... scrobj.dll`, `rundll32 javascript:`, `certutil -urlcache` |
+| Sysmon 19/20/21 | WMI event-subscription persistence (T1546.003) |
+| Sysmon 12/13 | long base64 / script payloads in Run keys (Poweliks / Kovter style) |
+| Sysmon 8 / 10 | remote thread injection, LSASS access |
+| Sysmon 7 | `clr.dll` loaded into a non-.NET process (in-memory .NET) |
+| VMware snapshot `.vmem` + Volatility 3 | `windows.malfind`, `pslist`, `cmdline`, `netscan`: code in private RWX memory with no file on disk, without an agent in the guest |
+
+### SIEM layer (do not build a full SIEM)
+- One normalised event format (ECS-style JSON) in the database.
+- Detection rules written in **Sigma** format (portable, industry standard), ATT&CK-mapped.
+- Alerts and Timeline pages in the web UI; automatic hand-off from an alert to the agent.
+- Optional: forward alerts to Wazuh (syslog / JSON) or let Wazuh send files to MalSight; else future work.
+
+### Safe testing
+- No live ransomware needed: write a **harmless ransomware simulator** (encrypts copies of dummy files in
+  one test folder, drops a note, runs a fake / no-op shadow-copy command) and **Atomic Red Team style**
+  harmless fileless tests (encoded PowerShell that only prints, mshta / regsvr32 tests, a WMI
+  subscription that starts `calc.exe`).
+- Benign workload for false alarms: 7-Zip archiving, saving Word files, software installs, backups.
+- Everything in the Win10 VM, snapshot revert after each run.
+
+### Plan to the defence
+| Days (Dec) | Work |
+|---|---|
+| 1-2 | Event store + FIM engine (baseline, watcher, signed baseline, decoys) + tests; students install Sysmon + PowerShell logging in the VM |
+| 3-5 | Ransomware engine + simulator + VM runs |
+| 6-8 | Fileless engine (command line, 4104, WMI, registry rules), `.vmem` + Volatility 3, harmless tests |
+| 9-10 | Alerts / Timeline console, Sigma export, alert -> agent hand-off |
+| 11 | Evaluation (detection, false alarms, time to detect, files lost) |
+| 12 | Update Chapters 1, 3, 4, 5, 6 |
+| 13-14 | Freeze, rehearse, record a backup demo video |
+Cut-line if late: FIM + ransomware are the must-have core; fileless second; Volatility third; Wazuh as future work.
+Status at hand-over: **not started** (waiting for the supervisor's confirmation of the scope; a one-page
+scope proposal with an architecture diagram was offered).
+
+## 9. The Ubuntu machine
+
+- Laptop: Intel i7-10850H (6 cores / 12 threads), 32 GB RAM, NVIDIA Quadro T1000, 1 TB NVMe (GPT).
+- Dual boot: Windows 11 (kept as the defence fallback) + **Ubuntu 24.04 LTS on a 200 GB ext4 partition**.
+  Windows partitions: C: 170 GB, D: 400 GB, E: 179 GB (NTFS), two recovery partitions, a 2 GB S:.
+  Do not touch them.
+- Mount E: at `/mnt/e` with `ntfs3` via `/etc/fstab` (needs Windows Fast Startup off: `powercfg /h off`).
+  Useful there: `/mnt/e/Malsight/data/models`, `/mnt/e/Malsight/.env`, `/mnt/e/Malsight/data/ml_lab/runs`,
+  `/mnt/e/Malsight/data/datasets/ember2018`, the old chat history in `/mnt/e/Malsight/data/handoff/`.
+  The Word chapters and the FYP-I template are on D: (`/mnt/d/FYP approved/...` if D: is mounted).
+- Setup order: apt basics (git, curl, tmux, build-essential, python3-venv, python3-dev) -> mount E: ->
+  Docker Engine (`get.docker.com`, add user to the `docker` group) -> `git clone` to `~/MalSight` ->
+  copy `.env` -> `python3 tools_fetch.py && docker compose up -d --build` -> copy models -> acceptance test.
+- Check `kvm-ok` (VT-x in BIOS) before any KVM / CAPE work.
+- Windows-only leftovers to ignore: `.python312/` embedded Python, `ml_lab/venv` (Smart App Control
+  blocked lxml / scikit-learn DLLs there), PowerShell helper `training/lab/finish_pe.ps1`.
+
+## 10. Rules (keep them)
+
+- The students download and train the ML models themselves; give commands, don't run them unasked.
+- Never download, unpack or run live malware on the host. Samples arrive as encrypted zips (password
+  `infected`) and are analysed in memory or inside Docker. Never unzip samples on the host.
+- Detonation only in the isolated analysis VM, with recorded approval per sample: no shared folders,
+  clipboard or drag-and-drop, no internet (or only INetSim); revert the snapshot after each run.
+- Never ask for, type or print passwords, API keys or tokens. Secrets live in `.env`, filled in by the
+  user, never committed. Do not read or extract stored credentials.
+- Do not weaken host security settings (Secure Boot, firewall, Smart App Control on Windows).
+- Don't change the user's VM configuration files yourself; `vm-harden --apply` is the user's step.
+- `data/` is git-ignored (vault, models, datasets, database). Commit or push only when asked, and never
+  commit `docs/fyp-report/` or anything containing a browser profile.
+- Don't stop or delete containers / programs the user did not start for this task.
+- Keep the user's personal details out of requests to outside services.
+- Explain in plain English, step by step; the students present this at the defence, so every feature
+  must be demonstrable and honestly measured.
