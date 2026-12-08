@@ -55,3 +55,17 @@ def generate_report_id() -> str:
 def short_uid(prefix: str = "", length: int = 8) -> str:
     token = uuid.uuid4().hex[:length]
     return "{0}{1}".format(prefix, token) if prefix else token
+
+
+def generate_alert_id(year: int | None = None) -> str:
+    """Monitoring alert identifier, e.g. ``AL-2026-7KQ2M``."""
+    year = year or _dt.datetime.now(_dt.timezone.utc).year
+    suffix = "".join(secrets.choice(_ALPHABET) for _ in range(_SUFFIX_LENGTH))
+    return "AL-{0:04d}-{1}".format(year, suffix)
+
+
+_ALERT_ID_RE = re.compile(r"^AL-(\d{4})-([0-9A-HJKMNP-TV-Z]{5})$")
+
+
+def is_valid_alert_id(value: str) -> bool:
+    return bool(value) and _ALERT_ID_RE.match(value) is not None

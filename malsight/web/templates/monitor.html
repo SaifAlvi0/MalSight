@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "base.html" import severity_badge %}
+{% block title %}Monitor &middot; {{ app_name }}{% endblock %}
+
+{% set action_tone = {'created': 'is-info', 'modified': '', 'renamed': 'is-warn',
+                      'deleted': 'is-danger', 'command': 'is-danger', 'script-content': 'is-danger'} %}
+{% set engine_label = {'ransomware': 'Ransomware', 'fim': 'File integrity', 'baseline': 'Baseline tamper'} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Monitor</h1>
+    <p class="sub">
+      Behaviour detection on monitored machines. Sensors watch folders in real time
+      (file integrity monitoring with a signed baseline and decoy files); MalSight's
+      ransomware engine scores what they report, and anything dropped is handed to the
+      agent. <strong>The monitor detects, the agent explains.</strong>
+    </p>
+  </div>
+  <label class="small muted"><input type="checkbox" id="live" checked> Live</label>
+</div>
+
+{% if not enabled %}
+<div class="notice notice-amber mb-16">
+  <strong>Monitoring is switched off.</strong> Set <code>MALSIGHT_SENSOR_TOKEN</code> in
+  <code>.env</code> and restart MalSight; sensors authenticate with that token.
+</div>
+{% endif %}
+
+<div class="stack">
+  {% set open_total = (view.alert_counts.get('open', 0) + view.alert_counts.get('investigating', 0)) %}
+  {% set online = view.sensors|selectattr('status', 'equalto', 'online')|list|length %}
+  <div class="figures">
+    <div class="figure lead">
+      <div class="figure-label">Sensors online</div>
+      <div class="figure-value">{{ online }}<small class="muted"> / {{ view.sensors|length }}</small></div>
+      <div class="figure-foot">{{ '{:,}'.format(view.sensors|sum(attribute='baseline_files')) }} files under baseline</div>
+    </div>
+    {% for label, key, tone in [('Critical', 'critical', 'red'), ('High', 'high', 'red'), ('Medium', 'medium', 'amber')] %}
+    <div class="figure tone-{{ tone }}">
+      <div class="figure-label"><i aria-hidden="true"></i>{{ label }} alerts open</div>
+      <div class="figure-value">{{ view.open_by_severity.get(key, 0) }}</div>
+      <div class="figure-foot">not closed</div>
+    </div>
+    {% endfor %}
+    <div class="figure tone-none">
+      <div class="figure-label"><i aria-hidden="true"></i>Events</div>
+      <div class="figure-value" id="eventsTotal">{{ '{:,}'.format(view.events_total) }}</div>
+      <div class="figure-foot">{{ open_total }} alert(s) open</div>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Alerts</h2>
+      <form method="get" class="toolbar">
+        <select name="status" class="select" aria-label="Status" onchange="this.form.submit()">
+          <option value="">All statuses</option>
+          {% for s in statuses %}<option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+        </select>
+      </form>
+    </div>
+    {% if alerts %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th>Alert</th><th>Severity</th><th>Score</th><th>Engine</th><th>What happened</th>
+          <th>ATT&amp;CK</th><th>Detected (UTC)</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for a in alerts %}
+          <tr>
+            <td class="mono small nowrap"><a class="link" href="/alert/{{ a.alert_id }}">{{ a.alert_id }}</a></td>
+            <td>{{ severity_badge(a.severity) }}</td>
+            <td class="num">{{ '%.2f'|format(a.score) }}</td>
+            <td class="nowrap">{{ engine_label.get(a.engine, a.engine) }}</td>
+            <td><a class="link" href="/alert/{{ a.alert_id }}">{{ a.title }}</a>
+              {% if a.incident and a.incident.get('time_to_detect_s') is not none %}
+              <div class="xsmall muted">detected in {{ '%.1f'|format(a.incident.time_to_detect_s) }} s,
+                {{ a.incident.files_lost_before_alert }} file(s) lost before the alert,
+                {{ a.incident.files_encrypted }} in total</div>{% endif %}
+              {% if a.handoffs %}<div class="xsmall muted">{{ a.handoffs|length }} file(s) handed to the agent</div>{% endif %}
+            </td>
+            <td class="nowrap">{% for t in a.attack %}<span class="tag" title="{{ t.technique }}">{{ t.technique_id }}</span> {% endfor %}</td>
+            <td class="num nowrap">{{ a.detected_at.strftime('%Y-%m-%d %H:%M:%S') if a.detected_at else '—' }}</td>
+            <td><span class="tag {{ 'is-danger' if a.status == 'open' else 'is-warn' if a.status == 'investigating' else 'is-off' }}">{{ a.status }}</span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">No alerts{% if status %} with status {{ status }}{% endif %}.</div>
+    {% endif %}
+  </section>
+
+  <div class="grid-main-aside">
+    <section class="panel">
+      <div class="panel-head"><h2>Event timeline</h2><span class="meta">newest first, last {{ events|length }}</span></div>
+      {% if events %}
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Time (UTC)</th><th>Action</th><th>Path</th><th>Type</th><th>Entropy</th><th>Score</th></tr></thead>
+          <tbody>
+          {% for e in events %}
+            <tr{% if e.decoy %} class="row-contradictory"{% endif %}>
+              <td class="num nowrap xsmall">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] if e.event_time else '—' }}</td>
+              <td class="nowrap"><span class="tag {{ action_tone.get(e.action, '') }}">{{ e.action }}</span>
+                {% if e.decoy %}<span class="tag is-danger">decoy</span>{% endif %}</td>
+              <td class="mono xsmall w-path">
+                {% if e.old_path %}<div class="muted truncate" title="{{ e.old_path }}">{{ e.old_path|truncate(70, True, '…', 0) }}</div>{% endif %}
+                <div class="truncate" title="{{ e.path }}">{{ e.path|truncate(70, True, '…', 0) }}</div>
+                {% if e.category == 'process' and e.raw.get('command') %}<div class="text-red">{{ e.raw.command|truncate(110) }}</div>{% endif %}
+                {% for t in e.attack %}<span class="tag">{{ t.technique_id }}</span> {% endfor %}
+              </td>
+              <td class="xsmall">{{ e.real_type or '—' }}</td>
+              <td class="num xsmall nowrap">
+                {% if e.entropy_before is not none and e.entropy_after is not none %}{{ '%.2f'|format(e.entropy_before) }} → {{ '%.2f'|format(e.entropy_after) }}
+                {% elif e.entropy_after is not none %}{{ '%.2f'|format(e.entropy_after) }}{% else %}—{% endif %}
+              </td>
+              <td class="num xsmall {% if e.score >= 0.6 %}text-red strong{% elif e.score >= 0.3 %}text-amber{% endif %}">{{ '%.2f'|format(e.score) }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty">No events yet. Start a sensor: <code>python main.py sensor ~/Documents</code></div>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Sensors</h2></div>
+      <div class="panel-body">
+      {% for s in view.sensors %}
+        <dl class="kv {% if not loop.first %}mt-24{% endif %}">
+          <div><dt>Sensor</dt><dd>{{ s.sensor_id }}</dd></div>
+          <div><dt>Status</dt><dd><span class="tag {{ 'is-ok' if s.status == 'online' else 'is-off' }}">{{ s.status }}</span></dd></div>
+          <div><dt>Platform</dt><dd>{{ s.platform }}</dd></div>
+          <div><dt>Watching</dt><dd>{% for r in s.roots %}<div>{{ r }}</div>{% endfor %}</dd></div>
+          <div><dt>Baseline</dt><dd>{{ '{:,}'.format(s.baseline_files) }} files, {{ s.decoys }} decoys</dd></div>
+          <div><dt>Signed digest</dt><dd>{{ s.baseline_digest[:16] }}…</dd></div>
+          <div><dt>Last seen</dt><dd>{{ s.last_seen.strftime('%H:%M:%S') if s.last_seen else '—' }}</dd></div>
+        </dl>
+      {% else %}
+        <p class="muted small">No sensor has registered yet.</p>
+      {% endfor %}
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var box = document.getElementById('live');
+  var last = {{ view.events_total }};
+  var lastAlerts = {{ view.alert_counts.values()|sum }};
+  setInterval(function () {
+    if (!box.checked || document.hidden) return;
+    fetch('/api/monitor/summary', {headers: {'Accept': 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var alerts = Object.values(d.alert_counts).reduce(function (a, b) { return a + b; }, 0);
+        if (d.events_total !== last || alerts !== lastAlerts) location.reload();
+      }).catch(function () {});
+  }, 2500);
+})();
+</script>
+{% endblock %}

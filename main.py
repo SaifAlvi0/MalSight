@@ -11,10 +11,18 @@ MalSight :: Agentic Malware Analysis Architecture - entry point.
     python main.py train                 train the bootstrap model
     python main.py status                show tooling / model / config state
     python main.py report <run-id> --format pdf
+
+  Behaviour monitoring (FIM + ransomware engine)
+    python main.py sensor ~/Documents    watch folders, stream to the server
+    python main.py monitor-lab ~/lab     create a lab of dummy documents
+    python main.py ransim ~/lab          harmless ransomware simulator (--restore undoes it)
+    python main.py benign ~/lab zip      benign workload, for false alarms
+    python main.py monitor-eval          detection / false alarms / time to detect
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -402,6 +410,112 @@ def cmd_report(args) -> int:
 
 
 # ==========================================================================
+# Behaviour monitoring (FIM + ransomware engine)
+# ==========================================================================
+def cmd_sensor(args) -> int:
+    import os
+    import signal
+    import time as _time
+
+    from malsight.monitor.fim import BaselineError, BaselineTampered
+    from malsight.monitor.sensor import HttpSink, Sensor, sensor_key
+
+    token = os.environ.get("MALSIGHT_SENSOR_TOKEN") or settings.SENSOR_TOKEN
+    if not token:
+        print("MALSIGHT_SENSOR_TOKEN is not set (it must match the server's).")
+        return 2
+    sink = HttpSink(args.server, token)
+    try:
+        sensor = Sensor(args.paths, sink, key=sensor_key(token),
+                        state_dir=Path(args.state_dir) if args.state_dir else None,
+                        decoys=0 if args.no_decoys else 2, rescan_seconds=args.rescan,
+                        web_roots=tuple(args.web_root or ()), handoff=not args.no_handoff)
+        sensor.prepare(rebaseline=args.rebaseline)
+    except BaselineTampered as exc:
+        print("BASELINE TAMPERED: {0}".format(exc))
+        print("The signed baseline was modified. Investigate, then rebuild it deliberately "
+              "with --rebaseline (the server will record the replacement).")
+        return 3
+    except BaselineError as exc:
+        print("Baseline error: {0}".format(exc))
+        return 2
+    try:
+        sensor.start()
+    except RuntimeError as exc:
+        print(exc)
+        return 2
+    print("Sensor {0} watching {1} -> {2}  (Ctrl+C to stop)".format(
+        sensor.sensor_id, ", ".join(str(r) for r in sensor.roots), args.server))
+    stop = {"now": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(now=True))
+    try:
+        while not stop["now"]:
+            _time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    sensor.stop()
+    print("Sensor stopped: {0}".format(sensor.stats))
+    return 0
+
+
+def cmd_monitor_lab(args) -> int:
+    from malsight.monitor import simulator
+
+    try:
+        info = simulator.create_lab(Path(args.path), files=args.files)
+    except simulator.LabError as exc:
+        print(exc)
+        return 2
+    print("Lab ready: {0} ({1} files in {2})".format(info["lab"], info["files"],
+                                                     ", ".join(info["folders"])))
+    return 0
+
+
+def cmd_ransim(args) -> int:
+    from malsight.monitor import simulator
+
+    try:
+        if args.restore:
+            simulator.restore(Path(args.path))
+        else:
+            simulator.ransim(Path(args.path), rate=args.rate, mode=args.mode,
+                             extension="" if args.no_rename else args.extension,
+                             notes=not args.no_notes, inhibit=args.inhibit, payload=args.payload,
+                             skip_decoys=args.skip_decoys, limit=args.limit)
+    except simulator.LabError as exc:
+        print(exc)
+        return 2
+    return 0
+
+
+def cmd_benign(args) -> int:
+    from malsight.monitor import simulator
+
+    try:
+        simulator.benign(Path(args.path), args.workload, rate=args.rate)
+    except simulator.LabError as exc:
+        print(exc)
+        return 2
+    return 0
+
+
+def cmd_monitor_eval(args) -> int:
+    from malsight.monitor.evaluate import evaluate
+
+    report = evaluate(repeats=args.repeats, files=args.files, only=args.only or "",
+                      out_dir=Path(args.out) if args.out else settings.REPORT_DIR)
+    s = report["summary"]
+    print()
+    print("Detection   MalSight {0[hits]}/{0[runs]}   entropy-only {1[hits]}/{1[runs]}".format(
+        s["detection_rate"], s["entropy_only_detection_rate"]))
+    print("False alarm MalSight {0[hits]}/{0[runs]}   entropy-only {1[hits]}/{1[runs]}".format(
+        s["false_alarm_rate"], s["entropy_only_false_alarm_rate"]))
+    for path in report.get("files", []):
+        print("Written:", path)
+    return 0
+
+
+# ==========================================================================
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="malsight",
@@ -482,6 +596,53 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("run_id")
     report.add_argument("--format", choices=["json", "html", "pdf"], default="html")
     report.set_defaults(func=cmd_report)
+
+    sensor = sub.add_parser("sensor", help="watch folders (FIM + ransomware) and stream to a MalSight server")
+    sensor.add_argument("paths", nargs="+", help="folders to watch")
+    sensor.add_argument("--server", default=os.environ.get("MALSIGHT_MONITOR_SERVER", "http://127.0.0.1:8000"))
+    sensor.add_argument("--rebaseline", action="store_true",
+                        help="rebuild and re-sign the baseline (the server records it)")
+    sensor.add_argument("--no-decoys", action="store_true", help="do not plant decoy files")
+    sensor.add_argument("--no-handoff", action="store_true",
+                        help="do not upload dropped programs / scripts for analysis")
+    sensor.add_argument("--rescan", type=float, default=300.0, help="full rescan interval, seconds")
+    sensor.add_argument("--web-root", action="append", help="a folder served by a web server (T1505.003)")
+    sensor.add_argument("--state-dir", default=None, help="where the signed baseline is kept")
+    sensor.set_defaults(func=cmd_sensor)
+
+    lab = sub.add_parser("monitor-lab", help="create a lab folder of realistic dummy documents")
+    lab.add_argument("path")
+    lab.add_argument("--files", type=int, default=120)
+    lab.set_defaults(func=cmd_monitor_lab)
+
+    ransim = sub.add_parser("ransim", help="HARMLESS ransomware simulator (lab folders only, reversible)")
+    ransim.add_argument("path")
+    ransim.add_argument("--restore", action="store_true", help="decrypt and undo a previous run")
+    ransim.add_argument("--rate", type=float, default=20.0, help="files per second (0 = as fast as possible)")
+    ransim.add_argument("--mode", choices=["full", "partial"], default="full")
+    ransim.add_argument("--extension", default=".locked")
+    ransim.add_argument("--no-rename", action="store_true", help="encrypt in place")
+    ransim.add_argument("--no-notes", action="store_true")
+    ransim.add_argument("--inhibit", action="store_true",
+                        help="write (never run) a script with shadow-copy deletion commands")
+    ransim.add_argument("--payload", action="store_true",
+                        help="drop the inert samples/ransomware_sim.exe into the lab")
+    ransim.add_argument("--skip-decoys", action="store_true")
+    ransim.add_argument("--limit", type=int, default=0)
+    ransim.set_defaults(func=cmd_ransim)
+
+    benign = sub.add_parser("benign", help="benign workload in a lab (false-alarm testing)")
+    benign.add_argument("path")
+    benign.add_argument("workload", help="zip, gzip, office, photos, rename, delete, backup, install, cleanup")
+    benign.add_argument("--rate", type=float, default=50.0)
+    benign.set_defaults(func=cmd_benign)
+
+    meval = sub.add_parser("monitor-eval", help="measure the ransomware engine (detection, false alarms, time to detect)")
+    meval.add_argument("--repeats", type=int, default=3)
+    meval.add_argument("--files", type=int, default=120)
+    meval.add_argument("--only", default=None, help="run scenarios whose name contains this")
+    meval.add_argument("--out", default=None, help="default: data/reports")
+    meval.set_defaults(func=cmd_monitor_eval)
 
     return parser
 

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% from "base.html" import severity_badge, verdict_badge %}
+{% block title %}{{ alert.alert_id }} &middot; {{ app_name }}{% endblock %}
+
+{% set signal_label = {
+  'encrypted_content': 'Files became encrypted (header lost, entropy high)',
+  'mass_modification': 'Many files changed in a short window',
+  'extension_cluster': 'Files renamed to one new extension',
+  'ransom_note': 'The same note dropped in many folders',
+  'recovery_inhibition': 'Backups / shadow copies destroyed (T1490)',
+  'decoy_touched': 'A decoy file was touched'} %}
+{% set action_tone = {'created': 'is-info', 'renamed': 'is-warn', 'deleted': 'is-danger'} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="small muted"><a class="link" href="/monitor">Monitor</a> / {{ alert.alert_id }}</div>
+    <h1>{{ alert.title }}</h1>
+    <div class="badges mt-8">
+      {{ severity_badge(alert.severity) }}
+      <span class="tag">score {{ '%.2f'|format(alert.score) }}</span>
+      <span class="tag">{{ alert.engine }}</span>
+      <span class="tag {{ 'is-danger' if alert.status == 'open' else 'is-off' }}">{{ alert.status }}</span>
+      {% if alert.sensor %}<span class="muted small">on {{ alert.sensor.hostname or alert.sensor.sensor_id }}</span>{% endif %}
+    </div>
+  </div>
+  <form method="post" action="/alert/{{ alert.alert_id }}/status" class="toolbar">
+    <select name="status" class="select" aria-label="Status">
+      {% for s in statuses %}<option value="{{ s }}" {% if alert.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-sm">Set status</button>
+  </form>
+</div>
+
+<div class="stack">
+  <section class="panel">
+    <div class="panel-body">
+      <p class="narrative">{{ alert.summary }}</p>
+    </div>
+  </section>
+
+  {% set inc = alert.incident or {} %}
+  {% if alert.engine == 'ransomware' %}
+  <div class="figures">
+    <div class="figure lead tone-red">
+      <div class="figure-label">Time to detect</div>
+      <div class="figure-value">{{ '%.2f'|format(inc.time_to_detect_s or 0) }}<small> s</small></div>
+      <div class="figure-foot">first suspicious change → alert</div>
+    </div>
+    <div class="figure tone-red">
+      <div class="figure-label"><i aria-hidden="true"></i>Files lost before the alert</div>
+      <div class="figure-value">{{ inc.files_lost_before_alert or 0 }}</div>
+      <div class="figure-foot">encrypted before MalSight decided</div>
+    </div>
+    <div class="figure tone-amber">
+      <div class="figure-label"><i aria-hidden="true"></i>Files encrypted in total</div>
+      <div class="figure-value">{{ inc.files_encrypted or 0 }}</div>
+      <div class="figure-foot">during the whole incident</div>
+    </div>
+    <div class="figure tone-none">
+      <div class="figure-label"><i aria-hidden="true"></i>Score</div>
+      <div class="figure-value">{{ '%.2f'|format(inc.score_at_alert or alert.score) }}</div>
+      <div class="figure-foot">at the alert; peak {{ '%.2f'|format(inc.peak_score or alert.score) }}</div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="grid-main-aside">
+    <div class="stack">
+      {% if alert.signals %}
+      <section class="panel">
+        <div class="panel-head"><h2>Why MalSight raised this</h2>
+          <span class="meta">weighted score, alert at 0.60; no single signal decides (except a decoy)</span></div>
+        <div class="table-scroll">
+          <table class="table">
+            <thead><tr><th>Signal</th><th>Contribution</th><th>Evidence</th></tr></thead>
+            <tbody>
+            {% for name, s in alert.signals.items()|sort(attribute='1.value', reverse=True) %}
+              <tr>
+                <td><strong>{{ signal_label.get(name, name) }}</strong><div class="xsmall muted">weight {{ s.weight }}</div></td>
+                <td class="nowrap" style="min-width: 140px">
+                  <div class="num">{{ '%.2f'|format(s.value) }}</div>
+                  <div class="meter v-malicious"><span style="width: {{ (100 * s.value / s.weight)|round(0) if s.weight else 0 }}%"></span></div>
+                </td>
+                <td>{{ s.summary }}
+                  {% if s.examples %}<div class="mono xsmall muted mt-4">{% for x in s.examples[:4] %}<div class="truncate">{{ x }}</div>{% endfor %}</div>{% endif %}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="panel">
+        <div class="panel-head"><h2>File and command events</h2><span class="meta">{{ events|length }} event(s), in order</span></div>
+        {% if events %}
+        <div class="table-scroll">
+          <table class="table">
+            <thead><tr><th>Time (UTC)</th><th>Action</th><th>File</th><th>Header</th><th>Entropy</th><th>Score</th></tr></thead>
+            <tbody>
+            {% for e in events %}
+              {% set before_type = ((e.raw.get('malsight') or {}).get('real_type') or {}).get('before') %}
+              <tr{% if e.decoy %} class="row-contradictory"{% endif %}>
+                <td class="num nowrap xsmall">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] }}</td>
+                <td class="nowrap"><span class="tag {{ action_tone.get(e.action, '') }}">{{ e.action }}</span>
+                  {% if e.decoy %}<span class="tag is-danger">decoy</span>{% endif %}</td>
+                <td class="mono xsmall w-path">
+                  {% if e.old_path %}<div class="muted truncate">{{ e.old_path }}</div>{% endif %}
+                  <div class="truncate">{{ e.path }}</div>
+                  {% if e.category == 'process' %}<div class="text-red">{{ e.raw.get('command', '')|truncate(140) }}</div>{% endif %}
+                </td>
+                <td class="xsmall nowrap">{% if before_type and before_type != e.real_type %}{{ before_type }} → <span class="text-red">{{ e.real_type }}</span>{% else %}{{ e.real_type or '—' }}{% endif %}</td>
+                <td class="num xsmall nowrap">{% if e.entropy_before is not none %}{{ '%.2f'|format(e.entropy_before) }} → {% endif %}{% if e.entropy_after is not none %}<span class="{{ 'text-red' if e.entropy_after > 7.5 }}">{{ '%.2f'|format(e.entropy_after) }}</span>{% else %}—{% endif %}</td>
+                <td class="num xsmall {% if e.score >= 0.6 %}text-red strong{% endif %}">{{ '%.2f'|format(e.score) }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty">No events are linked to this alert.</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><h2>MITRE ATT&amp;CK</h2></div>
+        <div class="panel-body">
+          {% for t in alert.attack %}
+          <div class="mb-16"><span class="tag is-danger">{{ t.technique_id }}</span> <strong>{{ t.technique }}</strong>
+            {% if t.why %}<div class="small muted mt-4">{{ t.why }}</div>{% endif %}</div>
+          {% else %}<p class="muted small">None mapped.</p>{% endfor %}
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Handed to the agent</h2></div>
+        <div class="panel-body">
+          {% for h in alert.handoffs %}
+            {% set run = runs.get(h.run_id) %}
+            <dl class="kv {% if not loop.first %}mt-24{% endif %}">
+              <div><dt>File</dt><dd>{{ h.path }}</dd></div>
+              <div><dt>Investigation</dt><dd><a class="link" href="/run/{{ h.run_id }}">{{ h.run_id }}</a></dd></div>
+              {% if run %}
+              <div><dt>Status</dt><dd>{{ run.status }}</dd></div>
+              {% if run.verdict %}<div><dt>Verdict</dt><dd>{{ verdict_badge(run.verdict) }} {{ '%.0f'|format(run.threat_score or 0) }}/100</dd></div>{% endif %}
+              {% endif %}
+            </dl>
+          {% else %}
+            <p class="muted small">No program or script was dropped during this alert.
+              Executables and scripts that appear in a watched folder are sealed in the vault and
+              analysed automatically.</p>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Timing</h2></div>
+        <div class="panel-body">
+          <dl class="kv">
+            <div><dt>First event</dt><dd>{{ alert.first_event_at.strftime('%Y-%m-%d %H:%M:%S') if alert.first_event_at else '—' }}</dd></div>
+            <div><dt>Detected</dt><dd>{{ alert.detected_at.strftime('%Y-%m-%d %H:%M:%S') if alert.detected_at else '—' }}</dd></div>
+            <div><dt>Last update</dt><dd>{{ alert.updated_at.strftime('%Y-%m-%d %H:%M:%S') if alert.updated_at else '—' }}</dd></div>
+          </dl>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

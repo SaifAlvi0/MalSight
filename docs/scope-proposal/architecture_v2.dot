@@ -1,0 +1,46 @@
+// MalSight FYP-II revised scope: existing platform (grey) + new detection pipeline (yellow).
+// Render: dot -Tpng architecture_v2.dot -o architecture_v2.png
+digraph architecture_v2 {
+  graph [rankdir=TB, splines=spline, nodesep=0.28, ranksep=0.34, fontname="DejaVu Sans", fontsize=12, dpi=220, newrank=true, pad=0.15];
+  node  [shape=box, style="rounded,filled", fillcolor="#F2F2F0", color="#555555", fontname="DejaVu Sans", fontsize=10.5, margin="0.12,0.06"];
+  edge  [color="#333333", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
+
+  // event sources (top row)
+  sensor [label="MalSight sensor on a monitored\nWindows 10 machine (Mode B)\nFIM watcher, decoy files,\nSysmon + PowerShell 4104", fillcolor="#FFE680"];
+  vm     [label="Dynamic run in isolated VM\n(Mode A, approved per sample)\nsends Sysmon + FIM events"];
+
+  subgraph cluster_new { label="New: our own detection research and code"; labelloc=b; style="rounded"; color="#B08900"; penwidth=1.5;
+    collect [label="Event collector\none normalised format (ECS-style JSON)", fillcolor="#FFE680"];
+    store   [label="Event store\nPostgreSQL", shape=cylinder, fillcolor="#FFE680"];
+    fim  [label="FIM engine\nsigned baseline,\nchange events", fillcolor="#FFE680"];
+    rw   [label="Ransomware\nengine\nmulti-signal score", fillcolor="#FFE680"];
+    fl   [label="Fileless engine\ncommand line, 4104,\nWMI, registry", fillcolor="#FFE680"];
+    mem  [label="Memory forensics\nVolatility 3\n(stretch goal)", fillcolor="#FFF6CC", style="rounded,filled,dashed"];
+    sigma  [label="Sigma detection rules (ATT&CK-mapped)", fillcolor="#FFE680"];
+    alerts [label="Alerts + Timeline console\n(SIEM-style)", fillcolor="#FFE680"];
+  }
+
+  subgraph cluster_old { label="Existing analysis pipeline"; style="rounded"; color="#888888";
+    upload [label="Sample upload\nweb / CLI"];
+    agent  [label="Orchestrator agent\nchooses tools until\nthe evidence suffices"];
+    tools  [label="Static tools + ML + correlation\nverdict, ATT&CK, family"];
+    report [label="Report\nstatic + behaviour evidence"];
+  }
+
+  vm -> collect;
+  sensor -> collect;
+  collect -> store;
+  store -> {fim rw fl mem};
+  {fim rw fl mem} -> sigma;
+  sigma -> alerts;
+
+  upload -> agent;
+  alerts -> agent [label="  alert hands the\n  file to the agent", penwidth=1.5, color="#B08900", dir=forward];
+  agent -> tools -> report;
+  agent -> vm [style=dashed, label=" if approved", constraint=false];
+
+  { rank=same; sensor; vm; }
+  sensor -> vm [style=invis, weight=0];
+  { rank=same; upload; sigma; }
+  { rank=same; agent; alerts; }
+}

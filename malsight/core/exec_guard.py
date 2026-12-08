@@ -64,6 +64,9 @@ _CONTAINER_TOOL_PATHS = {
     "capa": "/opt/tools/bin/capa",
     "floss": "/opt/tools/bin/floss",
     "upx": "/opt/tools/bin/upx",
+    # Detect It Easy's Linux build needs Qt 5, which newer distributions
+    # (Ubuntu 26.04) no longer ship; the image carries it with its database.
+    "diec": "/usr/bin/diec",
 }
 # The Docker CLI reads its context (which engine to talk to) from these.
 _DOCKER_ENV = ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH",
@@ -360,6 +363,8 @@ def run_tool(
     creationflags = 0
     if os.name == "nt":  # keep console tools from flashing a window at the analyst
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    elif container_name is None:
+        argv = _memory_limited(name, argv)
 
     log.info(
         "Invoking native tool",
@@ -458,6 +463,29 @@ def _kill_process_tree(process: subprocess.Popen) -> None:
         process.kill()
     except OSError:
         pass
+
+
+# Tools exempt from the address-space ceiling: the JVM behind Ghidra reserves
+# far more virtual memory than it uses and limits its own heap.
+_NO_MEMORY_LIMIT = frozenset({"analyzeheadless"})
+
+
+def _memory_limited(name: str, argv: list[str]) -> list[str]:
+    """Prefix ``argv`` with ``prlimit --as`` so the tool cannot exhaust RAM.
+
+    prlimit (util-linux) sets the limit and then execs the tool, so the tool
+    keeps the process group used for timeouts. Thread-safe, unlike
+    ``preexec_fn``. Without prlimit the tool runs unlimited, with a warning.
+    """
+    limit_mb = settings.TOOL_MEMORY_LIMIT_MB
+    if limit_mb <= 0 or Path(name).name.lower() in _NO_MEMORY_LIMIT:
+        return argv
+    prlimit = shutil.which("prlimit")
+    if not prlimit:
+        log.warning("prlimit not found - native tool runs without a memory ceiling",
+                    extra={"tool": name})
+        return argv
+    return [prlimit, "--as={0}".format(limit_mb * 1024 * 1024), "--", *argv]
 
 
 def _container_argv(name: str, tool_args: list[str], path_index: set,

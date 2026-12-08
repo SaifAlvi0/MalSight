@@ -37,11 +37,12 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
 | `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
 | `malsight/core/` | `security.py` (SC-1 vault), `exec_guard.py` (SC-2), path containment (SC-3), exceptions |
+| `malsight/monitor/` | **Mode B (new, Dec 2026):** `fim.py` (baseline, HMAC signing, real type, entropy, ATT&CK location rules), `ransomware.py` (weighted detector, T1490 patterns, time to detect / files lost), `sensor.py` (watchdog watcher, decoys, HttpSink / LocalSink, hand-off), `service.py` (server side: register, ingest, alerts, hand-off to the agent), `simulator.py` (harmless ransomware simulator + benign workloads, lab folders only), `evaluate.py` (`monitor-eval`). Web: `malsight/web/monitor_routes.py`, `monitor.html`, `alert.html`. Guide: `docs/MONITORING.md` |
 | `malsight/db/` | SQLAlchemy models and repository (PostgreSQL 16 in Docker, SQLite locally). Tables include runs, agent steps, evidence, `ExternalLookup` |
 | `malsight/web/` | FastAPI app, Jinja templates, `presentation.py`, `static/malsight.css` (light and dark themes, sidebar) |
 | `malsight/reporting/` | Report renderers (HTML / PDF / JSON) |
 | `rules/` | YARA rules (built-in + YARA-Forge community), reputation lists |
-| `tests/` | pytest suite (375 passed, 1 skipped at last run), `tests/static_corpus/evaluate.py` acceptance test |
+| `tests/` | pytest suite (Windows: 375 passed, 1 skipped; Linux: 410 passed, 6 skipped - the 6 need real System32 files, see `MALSIGHT_WIN_SYSTEM32`), `tests/static_corpus/evaluate.py` acceptance test |
 | `training/` | ML scripts: `prepare_ember2018.py`, `prepare_ember2024.py`, `download_ember2024.py`, `train_compare.py`; `training/lab/` (Docker lab image, Windows helper) |
 | `docs/` | `TRAINING_ML.md`, `VM_SETUP.md`, `TESTING_STATIC.md`, `FUTURE_WORK.md`, `report-builder/` |
 
@@ -62,7 +63,8 @@ with tabs incl. VirusTotal and live trace), `/run/{id}/trace`, `/agent`, `/intel
 **Security controls (described in Chapter 5):**
 - **SC-1** quarantine vault: AES-256-GCM, file format MSVIR (magic, method, flags, length, SHA-256,
   nonce length; the magic is the associated data), atomic write with `os.replace`, mode 0600.
-- **SC-2** `exec_guard`: no shell, binary allow-list, scrubbed environment, timeouts.
+- **SC-2** `exec_guard`: no shell, binary allow-list, scrubbed environment, timeouts, and on Linux a
+  per-tool memory ceiling (`prlimit`, 6 GB, `MALSIGHT_TOOL_MEMORY_MB`; Ghidra exempt).
 - **SC-3** path containment for every file path.
 - The container runs as uid 10001 (`malsight`). There is **no login and no CSRF token**; the app is
   protected by binding to 127.0.0.1 only. (A CSRF test for an Origin / Sec-Fetch-Site check was drafted
@@ -75,9 +77,11 @@ with tabs incl. VirusTotal and live trace), `/run/{id}/trace`, `/agent`, `/intel
   `tools.sha256`), then `docker compose up -d --build`; open `http://localhost:8000`.
   Services: `db` (postgres:16-alpine), `app` (image `malsight:1.0`, port bound to 127.0.0.1:8000),
   `app-sqlite` (alternative profile). Volumes `pgdata`, `malsight-data`.
-- Quick rebuild after code changes (Windows practice): `docker build -q -f Dockerfile.update -t malsight:1.0 .`
+- Quick rebuild after code changes: `docker build -q -f Dockerfile.update -t malsight:1.0 .`
   then `docker compose up -d`.
-- Local dev server: `python main.py serve --host 127.0.0.1 --port 8001`.
+- Local dev server: `python main.py serve --host 127.0.0.1 --port 8001`. On Ubuntu: Python 3.12 venv via
+  `uv venv --python 3.12 .venv`, native tools via `python3 tools_fetch.py --install-linux`
+  (Detect It Easy runs from the `malsight:1.0` image: Ubuntu 26.04 has no Qt 5). Full guide: `docs/UBUNTU.md`.
 - Tests: `python tests/make_fixtures.py` then `python -m pytest -q`.
 - Static acceptance (in Docker): `docker exec malsight python tests/static_corpus/evaluate.py /data/inbox/static-testset.zip`.
   Last results: 124/124, 134/134, 175/175, 195/195 on the different corpora.
@@ -238,13 +242,18 @@ measure this. Metrics: detection rate, false alarms, **time to detect**, **files
 | 12 | Update Chapters 1, 3, 4, 5, 6 |
 | 13-14 | Freeze, rehearse, record a backup demo video |
 Cut-line if late: FIM + ransomware are the must-have core; fileless second; Volatility third; Wazuh as future work.
-Status at hand-over: **not started** (waiting for the supervisor's confirmation of the scope; a one-page
+Status (8 Dec 2026): **FIM + ransomware engines built and tested on Ubuntu** (Mode B, inotify sensor,
+signed baseline + server digest check, decoys, weighted ransomware score, Monitor / Alert pages, sensor API
+with token `MALSIGHT_SENSOR_TOKEN`, hand-off of dropped files to the agent, harmless simulator, `monitor-eval`).
+Evaluation (5 repeats): 35/35 ransomware runs detected, 0/40 benign runs alerted (entropy-only baseline: 30/40
+false alarms), median time to detect 0.29-1.09 s (2.24 s for a slow attack); report in docs/MONITORING.md. Not built yet: fileless engine (needs Sysmon / Windows events), Sigma export, Wazuh, Windows-VM
+sensor run. Scope still to be confirmed with the supervisor in writing.
 scope proposal with an architecture diagram was offered).
 
 ## 9. The Ubuntu machine
 
 - Laptop: Intel i7-10850H (6 cores / 12 threads), 32 GB RAM, NVIDIA Quadro T1000, 1 TB NVMe (GPT).
-- Dual boot: Windows 11 (kept as the defence fallback) + **Ubuntu 24.04 LTS on a 200 GB ext4 partition**.
+- Dual boot: Windows 11 (kept as the defence fallback) + **Ubuntu 26.04.1 LTS on a 200 GB ext4 partition** (system Python 3.14; MalSight uses a 3.12 venv).
   Windows partitions: C: 170 GB, D: 400 GB, E: 179 GB (NTFS), two recovery partitions, a 2 GB S:.
   Do not touch them.
 - Mount E: at `/mnt/e` with `ntfs3` via `/etc/fstab` (needs Windows Fast Startup off: `powercfg /h off`).

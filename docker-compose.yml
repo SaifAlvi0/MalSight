@@ -55,6 +55,10 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Optional: enables the VirusTotal comparison tab (hash lookups only).
       MALSIGHT_VT_API_KEY: ${MALSIGHT_VT_API_KEY:-}
+      # Behaviour monitoring: sensors authenticate with this shared token.
+      # Empty switches the sensor API off.
+      MALSIGHT_SENSOR_TOKEN: ${MALSIGHT_SENSOR_TOKEN:-}
+      MALSIGHT_MONITOR_HANDOFF: ${MALSIGHT_MONITOR_HANDOFF:-1}
     ports:
       # Bound to localhost by default. MalSight ships without authentication,
       # so do not expose it on 0.0.0.0 without an authenticating proxy in front.

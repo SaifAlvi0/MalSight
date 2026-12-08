@@ -33,6 +33,15 @@ def test_tools_not_listed_stay_on_the_host(container):
     assert not exec_guard.resolve("diec").available
 
 
+def test_detect_it_easy_can_run_from_the_container(container, monkeypatch):
+    """Ubuntu 26.04 has no Qt 5 for DIE's Linux build; the image carries it."""
+    monkeypatch.setattr(settings, "CONTAINER_TOOLS", frozenset({"capa", "floss", "diec"}))
+    exec_guard.clear_resolution_cache()
+    found = exec_guard.resolve("diec")
+    assert found.available and found.source == "container"
+    assert found.path == "malsight:1.0:/usr/bin/diec"
+
+
 def test_reason_given_when_docker_is_unavailable(container, monkeypatch):
     monkeypatch.setattr(exec_guard, "container_runtime",
                         lambda **_: (False, None, "Docker is not running"))

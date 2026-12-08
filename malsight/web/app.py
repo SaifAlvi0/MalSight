@@ -54,6 +54,7 @@ from malsight.reporting.renderers import available_formats
 from malsight.router.analysis_router import describe_pipelines
 from malsight.tools.base import tool_catalog
 from malsight import presentation, specimen
+from malsight.web.monitor_routes import register_routes as register_monitor_routes
 
 log = get_logger("malsight.web")
 
@@ -661,6 +662,9 @@ def create_app() -> FastAPI:
     @app.get("/api/intel/attack")
     def api_attack(session: Session = Depends(get_session)):
         return repo.attack_coverage(session)
+
+    # Monitoring console and sensor API (FIM, ransomware, alerts).
+    register_monitor_routes(app, templates, actor=_actor, client_ip=_client_ip)
 
     return app
 

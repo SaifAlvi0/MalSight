@@ -1075,8 +1075,122 @@ class ExternalLookup(Base, TimestampMixin):
         }
 
 
+# ==========================================================================
+# Behaviour monitoring (Mode B): sensors, their events, and alerts
+# ==========================================================================
+class MonitorSensor(Base, TimestampMixin):
+    """A machine running the MalSight sensor (FIM + ransomware detection)."""
+
+    __tablename__ = "monitor_sensors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sensor_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    platform: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    roots: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    baseline_digest: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    baseline_files: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    decoys: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_seen: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="online", nullable=False)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+
+    def to_dict(self) -> dict:
+        return {
+            "sensor_id": self.sensor_id, "hostname": self.hostname, "platform": self.platform,
+            "roots": self.roots or [], "baseline_digest": self.baseline_digest,
+            "baseline_files": self.baseline_files, "decoys": self.decoys,
+            "status": self.status, "detail": self.detail or {},
+            "first_seen": self.created_at.isoformat() if self.created_at else None,
+            "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+        }
+
+
+class MonitorEvent(Base):
+    """One normalised event from a sensor (ECS-style; the raw document is
+    kept in ``raw``). Append-only, like evidence."""
+
+    __tablename__ = "monitor_events"
+    __table_args__ = (Index("ix_monitor_events_sensor_time", "sensor_pk", "event_time"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sensor_pk: Mapped[int] = mapped_column(
+        ForeignKey("monitor_sensors.id", ondelete="CASCADE"), nullable=False)
+    alert_pk: Mapped[int | None] = mapped_column(
+        ForeignKey("monitor_alerts.id", ondelete="SET NULL"), index=True)
+    event_time: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)    # file | process
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    path: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    old_path: Mapped[str | None] = mapped_column(Text)
+    sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    real_type: Mapped[str | None] = mapped_column(String(16))
+    entropy_before: Mapped[float | None] = mapped_column(Float)
+    entropy_after: Mapped[float | None] = mapped_column(Float)
+    decoy: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    attack: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    raw: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+
+    sensor: Mapped["MonitorSensor"] = relationship()
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id, "category": self.category, "action": self.action, "path": self.path,
+            "old_path": self.old_path, "sha256": self.sha256, "real_type": self.real_type,
+            "entropy_before": self.entropy_before, "entropy_after": self.entropy_after,
+            "decoy": self.decoy, "attack": self.attack or [], "score": self.score,
+            "event_time": self.event_time.isoformat() if self.event_time else None,
+            "sensor_id": self.sensor.sensor_id if self.sensor else None,
+            "alert_id": None,
+        }
+
+
+class MonitorAlert(Base, TimestampMixin):
+    """A detection raised by one of MalSight's own engines."""
+
+    __tablename__ = "monitor_alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alert_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    sensor_pk: Mapped[int] = mapped_column(
+        ForeignKey("monitor_sensors.id", ondelete="CASCADE"), index=True, nullable=False)
+    engine: Mapped[str] = mapped_column(String(24), nullable=False)   # ransomware | fim | baseline
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True, nullable=False)
+    attack: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    signals: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    incident: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    handoffs: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    first_event_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    detected_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    sensor: Mapped["MonitorSensor"] = relationship()
+
+    def to_dict(self) -> dict:
+        return {
+            "alert_id": self.alert_id, "engine": self.engine, "title": self.title,
+            "severity": self.severity, "score": self.score, "status": self.status,
+            "attack": self.attack or [], "signals": self.signals or {},
+            "incident": self.incident or {}, "handoffs": self.handoffs or [],
+            "summary": self.summary,
+            "sensor_id": self.sensor.sensor_id if self.sensor else None,
+            "hostname": self.sensor.hostname if self.sensor else None,
+            "first_event_at": self.first_event_at.isoformat() if self.first_event_at else None,
+            "detected_at": self.detected_at.isoformat() if self.detected_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
 ALL_MODELS = (
     Sample, AnalysisRun, AgentStep, ToolExecution, Evidence, FeatureVector,
     Classification, ShapValue, AssessmentSnapshot, DynamicRun, DynamicEvent,
     AttackMapping, Ioc, SimilarSample, AiInsight, Report, AuditLog, ExternalLookup,
+    MonitorSensor, MonitorEvent, MonitorAlert,
 )

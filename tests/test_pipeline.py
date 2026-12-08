@@ -10,6 +10,7 @@ failure mode that makes an analysis platform useless in practice.
 """
 from __future__ import annotations
 
+import os
 import random
 from pathlib import Path
 
@@ -31,7 +32,12 @@ from malsight.tools import base as tool_base
 from malsight.tools.pe_structure import parse_pe
 
 FIXTURE_DIR = Path(__file__).resolve().parent.parent / "samples"
-SYSTEM_BINARY = Path(r"C:\Windows\System32\notepad.exe")
+# Real, signed Microsoft binaries used as false-positive regression guards.
+# On Windows they are read from System32. Elsewhere (Linux, CI) point
+# MALSIGHT_WIN_SYSTEM32 at a folder holding copies of notepad.exe,
+# kernel32.dll, advapi32.dll and ws2_32.dll; without them these tests skip.
+WIN_SYSTEM32 = Path(os.environ.get("MALSIGHT_WIN_SYSTEM32", r"C:\Windows\System32"))
+SYSTEM_BINARY = WIN_SYSTEM32 / "notepad.exe"
 
 
 def _fixture(name: str) -> bytes:
@@ -320,11 +326,7 @@ class TestDetectionOutcomes:
         assert result.malware_family is None
 
 
-SYSTEM_DLLS = [
-    Path(r"C:\Windows\System32\kernel32.dll"),
-    Path(r"C:\Windows\System32\advapi32.dll"),
-    Path(r"C:\Windows\System32\ws2_32.dll"),
-]
+SYSTEM_DLLS = [WIN_SYSTEM32 / name for name in ("kernel32.dll", "advapi32.dll", "ws2_32.dll")]
 
 
 class TestApiProviderFalsePositive:

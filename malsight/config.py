@@ -136,6 +136,14 @@ class Settings:
     # analysis itself concludes about trusted files (evaluation only).
     REPUTATION_ENABLED: bool = _env_bool("MALSIGHT_REPUTATION_ENABLED", True)
     FLOSS_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_FLOSS_TIMEOUT", 600)
+    # Address-space ceiling (MB) for each native tool on Linux/macOS, applied
+    # with prlimit. FLOSS took 27 GB in 28 s on a PE with a corrupted section
+    # table and was killed by the kernel - on a 32 GB machine that can take
+    # the database or the web app down with it. Past the ceiling the tool
+    # fails, and the internal parser answers instead. Ghidra is exempt: the
+    # JVM reserves address space up front and caps its own heap (MAXMEM).
+    # 0 disables. Containerised tools use TOOL_CONTAINER_MEMORY instead.
+    TOOL_MEMORY_LIMIT_MB: int = _env_int("MALSIGHT_TOOL_MEMORY_MB", 6144)
 
     # Explicit allowlist of binaries the wrapper layer may ever invoke.
     TOOL_BINARY_ALLOWLIST: frozenset = frozenset(
@@ -164,13 +172,14 @@ class Settings:
 
     # Containerised tool execution. Tools named here that cannot run on the
     # host - on Windows, Smart App Control blocks the unsigned capa and FLOSS
-    # builds - run instead from TOOL_CONTAINER_IMAGE: the same pinned Linux
+    # builds; on Ubuntu 26.04 Detect It Easy lacks its Qt 5 libraries - run
+    # instead from TOOL_CONTAINER_IMAGE: the same pinned Linux
     # binaries the Docker deployment uses, in a throwaway container with no
     # network, a read-only root filesystem, no capabilities, and the sample
     # mounted read-only. Empty disables it.
     TOOL_CONTAINER_IMAGE: str = _env("MALSIGHT_TOOL_CONTAINER_IMAGE", "")
     CONTAINER_TOOLS: frozenset = frozenset(
-        t.strip().lower() for t in _env("MALSIGHT_CONTAINER_TOOLS", "capa,floss,upx").split(",")
+        t.strip().lower() for t in _env("MALSIGHT_CONTAINER_TOOLS", "capa,floss,upx,diec").split(",")
         if t.strip()
     )
     TOOL_CONTAINER_MEMORY: str = _env("MALSIGHT_TOOL_CONTAINER_MEMORY", "4g")
@@ -231,6 +240,17 @@ class Settings:
     VT_API_KEY: str = _env("MALSIGHT_VT_API_KEY", "")
     VT_TIMEOUT: float = _env_float("MALSIGHT_VT_TIMEOUT", 20.0)
 
+    # ---------------- Behaviour monitoring (Mode B) ----------------
+    # Shared secret a sensor presents to the server (X-MalSight-Sensor-Token).
+    # Monitoring endpoints refuse every request while it is unset.
+    SENSOR_TOKEN: str = _env("MALSIGHT_SENSOR_TOKEN", "")
+    # Hand executables and scripts that appear in a monitored folder to the
+    # agent for a full static investigation.
+    MONITOR_HANDOFF: bool = _env_bool("MALSIGHT_MONITOR_HANDOFF", True)
+    MONITOR_HANDOFF_MAX_BYTES: int = _env_int("MALSIGHT_MONITOR_HANDOFF_MAX_BYTES", 32 * 1024 * 1024)
+    MONITOR_ALERT_THRESHOLD: float = _env_float("MALSIGHT_MONITOR_THRESHOLD", 0.60)
+    MONITOR_WINDOW_SECONDS: float = _env_float("MALSIGHT_MONITOR_WINDOW", 10.0)
+
     # ---------------- Scoring thresholds ----------------
     SEVERITY_BANDS: tuple = (
         ("critical", 85.0),
@@ -286,6 +306,7 @@ class Settings:
             "dynamic_requires_approval": self.DYNAMIC_REQUIRE_APPROVAL,
             "ai_backend": self.AI_BACKEND,
             "feature_schema": self.FEATURE_SCHEMA_VERSION,
+            "monitoring": bool(self.SENSOR_TOKEN),
         }
 
 

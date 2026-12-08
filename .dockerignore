@@ -9,6 +9,9 @@ samples/
 __pycache__/
 **/__pycache__/
 .pytest_cache/
+.pytest_tmp/
+# Local Python environment (uv venv --python 3.12 .venv)
+.venv/
 *.bin.vir
 .defang.key
 # In-progress tool downloads (tools_fetch.py pieces)

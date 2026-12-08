@@ -7,6 +7,19 @@ Windows program, Office document, PDF or script. Its agent runs real analysis
 tools, decides what to look at next, and gives a verdict that names the tool
 behind every finding. Nothing is executed.
 
+**Behaviour monitoring (Mode B).** A MalSight sensor watches folders on a
+machine in real time. MalSight's own engines then do three jobs:
+
+- **file integrity monitoring**, with an HMAC-signed baseline, decoy files and
+  ATT&CK-mapped persistence locations;
+- **ransomware detection**, with a weighted score of header loss and entropy,
+  mass changes, extension clusters, ransom notes, shadow-copy deletion and
+  decoys;
+- raising alerts in a SIEM-style console, and handing every dropped program
+  to the agent.
+
+The monitor detects, the agent explains. See [docs/MONITORING.md](docs/MONITORING.md).
+
 ![An investigation: the verdict, the decisive finding under the highlighter, and a map of the file's own bytes](docs/images/case.png)
 
 | | |
@@ -35,7 +48,8 @@ contains, not from MalSight's output.
 | Office documents | 134 / 134 checks |
 | PDF documents | 175 / 175 checks |
 | Scripts | 195 / 195 checks |
-| Unit and integration tests | 350 passed, 1 skipped |
+| Unit and integration tests | 410 passed, 6 skipped on Linux (the 6 need real Windows System32 files) |
+| Ransomware engine (harmless simulator, real sensor) | 35/35 attack runs detected, 0/40 benign runs alerted (an entropy-only detector: 30/40 false alarms); median time to detect 0.3-1.1 s. See [docs/MONITORING.md](docs/MONITORING.md) |
 | False alarms on real files | 1 of 57 Windows programs, 0 of 30 documents and 0 of 933 scripts (reputation list off; triage rules alone for documents and scripts) |
 
 How to repeat them, and what to check by hand: [docs/TESTING_STATIC.md](docs/TESTING_STATIC.md).
@@ -534,7 +548,8 @@ rather than skipping them silently.)
 | Investigations | `/samples`, `/run/{run_id}` | Every sample; the full case file for one run |
 | Agent | `/agent` | Live work, each run's decision path, tool choices (baseline vs escalation), stop reasons |
 | Intelligence | `/intel` | Indicators across samples, ATT&CK coverage matrix, similar samples, families |
-| Audit | `/audit` | Uploads, re-analyses, labels, exports and dynamic-analysis approvals |
+| Monitor | `/monitor`, `/alert/{alert_id}` | Sensors, ransomware / FIM / baseline-tamper alerts with score breakdown, time to detect and files lost, the live event timeline, hand-offs to the agent |
+| Audit | `/audit` | Uploads, re-analyses, labels, exports, dynamic-analysis approvals, sensor registrations and alerts |
 | System | `/system` | Tools, native binaries, pipelines, sandbox backends, model card, configuration |
 
 The search box in the top bar (press `/`) takes a sample id, an MD5/SHA-1/SHA-256,
@@ -553,6 +568,11 @@ GET  /api/agent               GET  /api/audit
 GET  /api/intel/indicators    GET  /api/intel/attack
 POST /upload                  (Accept: application/json)
 POST /model/retrain
+
+GET  /api/monitor/summary     GET  /api/monitor/alerts
+GET  /api/monitor/events      GET  /api/alert/{alert_id}
+POST /api/monitor/register    POST /api/monitor/events      (sensor token)
+POST /api/monitor/handoff     (sensor token)
 ```
 
 Interactive docs at `/api/docs`.

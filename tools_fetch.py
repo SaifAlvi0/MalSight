@@ -6,7 +6,9 @@ whose digest does not match is deleted, never used. Downloads are split into
 parallel byte ranges because GitHub release traffic is often throttled per
 connection, and partial pieces resume across runs.
 
-    .python312\\python.exe tools_fetch.py                    # Docker set (Linux)
+    python3 tools_fetch.py                      # Docker set (+ YARA-Forge rules)
+    python3 tools_fetch.py --install-rules      # YARA-Forge rules only
+    python3 tools_fetch.py --install-linux      # local run on Linux, outside Docker
     .python312\\python.exe tools_fetch.py --install-windows  # local Windows run
 """
 from __future__ import annotations
@@ -283,11 +285,141 @@ def install_windows() -> None:
         print("[env] {0}={1}".format(key, value))
 
 
+LINUX_DIR = Path(__file__).resolve().parent / ".tools" / "linux"
+_LINUX_ENV_KEYS = _ENV_KEYS + ("MALSIGHT_UPX_PATH",)
+
+
+def _unzip_keeping_modes(archive: Path, dest: Path) -> None:
+    """Extract a zip and restore the Unix permission bits it records.
+
+    ``zipfile`` drops them, which would leave Ghidra's launch scripts and the
+    capa / FLOSS binaries non-executable.
+    """
+    import zipfile
+
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            target = Path(zf.extract(info, dest))
+            mode = (info.external_attr >> 16) & 0o777
+            if mode and not info.is_dir():
+                target.chmod(mode)
+
+
+def install_linux() -> None:
+    """Set up every native tool for running MalSight directly on Linux.
+
+    * capa, FLOSS and UPX: the pinned Linux release binaries, unpacked into
+      .tools/linux/bin and run natively.
+    * Ghidra: unpacked into .tools/linux/ghidra; it runs on the host's JDK 21
+      (Ubuntu: openjdk-21-jdk-headless - it needs javac, not only java).
+    * Detect It Easy: its Linux build needs Qt 5, which Ubuntu 26.04 no longer
+      ships, so it runs from the MalSight Docker image instead
+      (MALSIGHT_TOOL_CONTAINER_IMAGE) in the same isolated throwaway container
+      used for capa and FLOSS on Windows. Build the image first
+      (docker compose build). A host that has `diec` on PATH uses that instead.
+
+    Every archive is checked against its pinned SHA-256 before use. Only
+    MalSight's tool keys are rewritten in .env; other lines are kept, and
+    Windows line endings are normalised.
+    """
+    import os
+    import shutil
+    import subprocess
+    import tarfile
+
+    bin_dir = LINUX_DIR / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+
+    for name, binary in (("capa", "capa"), ("floss", "floss")):
+        target = bin_dir / binary
+        archive = fetch(name)
+        if not target.is_file():
+            _unzip_keeping_modes(archive, bin_dir)
+        target.chmod(0o755)
+        print("[ok]   {0} -> {1}".format(name, target))
+
+    upx = bin_dir / "upx"
+    archive = fetch("upx")
+    if not upx.is_file():
+        with tarfile.open(archive) as tf:
+            member = next(m for m in tf.getmembers() if m.name.endswith("/upx") and m.isfile())
+            with tf.extractfile(member) as src, open(upx, "wb") as out:
+                shutil.copyfileobj(src, out)
+    upx.chmod(0o755)
+    print("[ok]   upx -> {0}".format(upx))
+
+    ghidra_dir = LINUX_DIR / "ghidra"
+    archive = fetch("ghidra")
+    if not any(ghidra_dir.rglob("analyzeHeadless")):
+        _unzip_keeping_modes(archive, ghidra_dir)
+        print("[unpacked] {0} -> {1}".format(archive.name, ghidra_dir))
+    headless = sorted(p for p in ghidra_dir.rglob("analyzeHeadless") if p.parent.name == "support")[0]
+
+    javac = shutil.which("javac")
+    java_home = Path(os.path.realpath(javac)).parent.parent if javac else None
+    if java_home is None:
+        print("[warn] no JDK found (javac). Ghidra needs JDK 21:")
+        print("       sudo apt install openjdk-21-jdk-headless   then rerun this command")
+
+    settings = {
+        "MALSIGHT_CAPA_PATH": bin_dir / "capa",
+        "MALSIGHT_FLOSS_PATH": bin_dir / "floss",
+        "MALSIGHT_UPX_PATH": upx,
+        "MALSIGHT_GHIDRA_HEADLESS": headless,
+    }
+    if java_home is not None:
+        settings["MALSIGHT_JAVA_HOME"] = java_home
+    if not shutil.which("diec"):
+        settings["MALSIGHT_TOOL_CONTAINER_IMAGE"] = CONTAINER_IMAGE
+
+    checks = [("capa", [str(bin_dir / "capa"), "--version"]),
+              ("FLOSS", [str(bin_dir / "floss"), "--version"]),
+              ("UPX", [str(upx), "--version"])]
+    if java_home is not None:
+        checks.append(("Java", [str(java_home / "bin" / "java"), "-version"]))
+    for label, argv in checks:
+        try:
+            ok = subprocess.run(argv, capture_output=True, timeout=120, shell=False).returncode == 0
+        except OSError:
+            ok = False
+        print("[{0}] {1} {2} on this host".format("ok" if ok else "warn", label,
+                                                  "runs" if ok else "does NOT run"))
+
+    if "MALSIGHT_TOOL_CONTAINER_IMAGE" in settings:
+        try:
+            image = subprocess.run(["docker", "image", "inspect", CONTAINER_IMAGE],
+                                   capture_output=True, timeout=60, shell=False).returncode == 0
+        except OSError:
+            image = False
+        print("[{0}] Detect It Easy will run from {1}{2}".format(
+            "ok" if image else "warn", CONTAINER_IMAGE,
+            "" if image else " - run `docker compose build` first"))
+
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    lines = [line.rstrip("\r") for line in lines
+             if line.split("=", 1)[0].strip() not in _LINUX_ENV_KEYS]
+    lines += ["{0}={1}".format(key, value) for key, value in settings.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ENV_FILE.chmod(0o600)
+    for key, value in settings.items():
+        print("[env] {0}={1}".format(key, value))
+
+
 if __name__ == "__main__":
     CACHE.mkdir(exist_ok=True)
+    if sys.argv[1:] and sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        raise SystemExit(0)
     if sys.argv[1:] == ["--install-windows"]:
         install_windows()
         raise SystemExit(0)
+    if sys.argv[1:] == ["--install-linux"]:
+        install_linux()
+        raise SystemExit(0)
+    unknown = [name for name in sys.argv[1:] if name not in TOOLS]
+    if unknown:
+        raise SystemExit("unknown tool(s): {0}. Known: {1}. See --help.".format(
+            ", ".join(unknown), ", ".join(TOOLS)))
     if sys.argv[1:] == ["--install-rules"]:
         install_yara_rules()
         raise SystemExit(0)
