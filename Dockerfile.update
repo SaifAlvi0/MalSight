@@ -29,8 +29,13 @@ RUN pip install --no-cache-dir oletools==0.60.2 msoffcrypto-tool==6.1.0 olefile=
  && python -c "import oletools.olevba, oletools.rtfobj, msoffcrypto, pypdf; print('document tools ok')"
 # The EMBER2024 model's feature extractor reads Authenticode signatures with
 # signify (pure Python), pinned as in requirements.txt.
+# oscrypto comes from an upstream commit: the 1.3.0 release cannot read some
+# OpenSSL 3 version strings. Same version number, so the reinstall is forced.
 RUN pip install --no-cache-dir signify==0.7.1 certvalidator==0.11.1 asn1crypto==1.5.1 \
-        oscrypto==1.3.0 mscerts==2026.11.17 \
+        mscerts==2026.11.17 \
+ && pip install --no-cache-dir --force-reinstall --no-deps \
+        "oscrypto @ https://github.com/wbond/oscrypto/archive/d5f3437ed24257895ae1edd9e503cfb352e635a8.zip" \
+ && grep -q 'd+' /usr/local/lib/python3.12/site-packages/oscrypto/_openssl/_libcrypto_cffi.py \
  && python -c "import signify.authenticode; print('signify ok')"
 USER malsight
 

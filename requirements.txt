@@ -51,7 +51,9 @@ xgboost==3.4.1
 signify==0.7.1
 certvalidator==0.11.1
 asn1crypto==1.5.1
-oscrypto==1.3.0
+# 1.3.0 (latest PyPI release) cannot read some OpenSSL 3 version strings
+# ("Error detecting the version of libcrypto"); this upstream commit fixes it.
+oscrypto @ https://github.com/wbond/oscrypto/archive/d5f3437ed24257895ae1edd9e503cfb352e635a8.zip
 mscerts==2026.11.17
 
 # ---- Reporting (Component 14) --------------------------------------------
