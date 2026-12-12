@@ -436,10 +436,22 @@ class CapaTool(StaticTool):
     # ------------------------------------------------------------------
     def _run_native(self, ctx: ToolContext) -> StaticToolResult:
         resolution = resolve("capa", settings.CAPA_PATH)
+        # capa's default (vivisect) backend disassembles every function. On a
+        # large Go / Rust / Delphi binary that takes longer than the tool
+        # budget, and the analyst would wait 15 minutes for a timeout. Above
+        # the size limit capa runs with its pefile backend instead: the same
+        # capa rules, evaluated at file scope only (imports, strings,
+        # sections), which finishes in seconds. .NET keeps capa's own
+        # dotnet backend, which is fast at any size.
+        pe = ctx.remember("pe_structure", lambda: parse_pe(ctx.data))
+        limit = settings.CAPA_FULL_ANALYSIS_MAX_MB * 1024 * 1024
+        file_scope_only = (ctx.size > limit and not getattr(pe, "is_dotnet", False))
         with ctx.materialize(suffix=".bin") as path:
+            argv = (["-b", "pefile", "-j", str(path)] if file_scope_only
+                    else ["-j", str(path)])
             outcome = run_tool(
-                "capa", ["-j", str(path)],
-                explicit_path=settings.CAPA_PATH, path_args=(1,),
+                "capa", argv,
+                explicit_path=settings.CAPA_PATH, path_args=(len(argv) - 1,),
                 timeout=settings.CAPA_TIMEOUT_SECONDS,
                 # capa's result document lists every match location; on a large
                 # binary it runs to tens of MB and must not be cut mid-JSON.
@@ -534,8 +546,22 @@ class CapaTool(StaticTool):
                 item["weight"] = round(item["weight"] * scale, 3)
                 item.setdefault("context", {})["weight_scaled"] = round(scale, 3)
 
+        if file_scope_only:
+            result.add(evidence(
+                "tooling", "capa.file_scope_only", "file-scoped",
+                description=("The sample is {0:.1f} MB, above the {1} MB limit for capa's "
+                             "full disassembly, so capa ran its rules at file scope only "
+                             "(imports, strings, sections). Function-level capabilities "
+                             "are not reported for this sample.").format(
+                    ctx.size / 1048576, settings.CAPA_FULL_ANALYSIS_MAX_MB),
+                confidence=1.0, weight=0.0, direction=Direction.NEUTRAL,
+                severity="informational",
+                source_tool=self.name, implementation=ToolImplementation.NATIVE,
+            ))
+
         result.summary = {
-            "backend": "capa",
+            "backend": "capa (pefile, file scope)" if file_scope_only else "capa",
+            "file_scope_only": file_scope_only,
             "capability_count": len(capabilities),
             "weighted_capability_count": len(weighted),
             "capabilities": capabilities,

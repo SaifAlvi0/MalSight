@@ -119,6 +119,39 @@ class TestCapaParser:
         total = sum(e["weight"] for e in result.evidence if e["weight"] > 0)
         assert total == pytest.approx(capa_tool._NATIVE_WEIGHT_CEILING, rel=0.01)
 
+    def _capture(self, monkeypatch):
+        seen = {}
+        monkeypatch.setattr(capa_tool, "resolve", lambda *a, **k: ToolResolution(
+            "capa", True, "/opt/tools/bin/capa", "path"))
+
+        def fake_run(name, args, **kwargs):
+            seen["argv"], seen["path_args"] = list(args), kwargs.get("path_args")
+            return ToolResult(name=name, argv=list(args), returncode=0,
+                              stdout=json.dumps(CAPA_V9), stderr="", duration_ms=5)
+        monkeypatch.setattr(capa_tool, "run_tool", fake_run)
+        return seen
+
+    def test_small_binary_gets_full_disassembly(self, monkeypatch):
+        seen = self._capture(monkeypatch)
+        result = capa_tool.CapaTool()._run_native(_ctx())
+        assert seen["argv"][0] == "-j" and "-b" not in seen["argv"]
+        assert result.summary["file_scope_only"] is False
+
+    def test_large_binary_runs_at_file_scope_and_says_so(self, monkeypatch):
+        """A 10 MB Go trojan made capa hit its 15-minute budget; above the
+        size limit the pefile backend answers in seconds, and the report must
+        say function-level capabilities were not analysed."""
+        seen = self._capture(monkeypatch)
+        monkeypatch.setattr(capa_tool.settings, "CAPA_FULL_ANALYSIS_MAX_MB", 0)
+        result = capa_tool.CapaTool()._run_native(_ctx())
+        assert seen["argv"][:2] == ["-b", "pefile"]
+        assert seen["path_args"] == (len(seen["argv"]) - 1,)
+        assert result.summary["file_scope_only"] is True
+        notice = next(e for e in result.evidence if e["key"] == "capa.file_scope_only")
+        assert notice["weight"] == 0
+        # The capabilities themselves are still reported.
+        assert any(e["key"] == "capa.inject thread" for e in result.evidence)
+
     def test_pe_parsing_is_context_and_string_references_are_halved(self, monkeypatch):
         def rule(name, namespace):
             return {"meta": {"name": name, "namespace": namespace, "lib": False,

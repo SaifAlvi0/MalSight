@@ -114,24 +114,29 @@ them; do not run dataset downloads or training unless the students ask for it in
   0.9858, XGBoost 0.9860-0.9890, LightGBM 0.9880, neural network 0.9769 ROC AUC. Deployed model:
   `malsight_xgboost_v1-ember`.
 - EMBER2024 (Hugging Face `joyce8/EMBER2024`, package `thrember`, feature version 3, 2,568 features,
-  weekly time split, separate challenge set). A first .NET run (229,588 learned, 29,920 validation,
-  60,072 test) gave: logistic 0.9878 / 78.5% caught at 1% FPR, random forest 0.9939 / 87.4%,
-  **XGBoost 0.9976 / 95.1%**, LightGBM 0.9974 / 94.6%, neural network 0.9906 / 84.1%. These are the
-  numbers in Chapter 6 now.
-- On Windows the Win64 and .NET parts and the Win32 test part were downloaded; Win32 train was partial
-  and the challenge set was not downloaded. **The students are now re-downloading and training
-  everything themselves on Ubuntu** (Win32 + Win64 + .NET + challenge), following
-  `docs/TRAINING_ML.md` Part 7b: venv `~/mlenv` (scikit-learn 1.6.0, xgboost 3.4.1, lightgbm 4.7.0,
-  matplotlib, huggingface_hub, thrember from git, `signify==0.7.1`), data in `~/ember2024` (about
-  105 GB unpacked; the Ubuntu partition is 200 GB), tables in `~/tables`, results in `~/runs`,
-  `--workers 10`, `--max-train 400000 --max-test 150000`. Results are copied to
-  `/mnt/e/Malsight/data/ml_lab/runs/pe_mine` and Chapter 6 is rebuilt from them.
+  weekly time split, separate challenge set). **Final runs, trained by the students on Ubuntu on
+  9 Dec 2026** (venv `~/mlenv` made with `uv venv --python 3.12`; data `~/ember2024`, tables `~/tables`,
+  results `~/runs/dotnet` and `~/runs/pe`, copies in `/mnt/e/Malsight/data/ml_lab/runs/dotnet_mine` and
+  `pe_mine`). ROC AUC / caught at 1% FPR / challenge caught:
+  - .NET (353,660 learned, 120,000 test): XGBoost 0.9978 / 96.0%, LightGBM 0.9976 / 95.4%.
+  - **Win32 + Win64 + .NET** (352,464 learned, 150,356 test, 6,315 challenge): logistic 0.9832 / 77.8% /
+    23.3%, forest 0.9932 / 88.0% / 34.2%, **XGBoost 0.9968 / 94.3% (actual FPR 0.88%) / 54.0%**,
+    LightGBM 0.9965 / 92.9% / 41.1%, neural 0.9904 / 84.2% / 47.7% (logistic and neural learn from a
+    100,000-row sample).
+  - Chapter 6 reads these from `MALSIGHT_RUNS`; `data/report-runs/` links `ember2018`, `dotnet` and `pe`.
 - Honest-evaluation rules for the thesis: split by time, never shuffle; thresholds from validation,
   never from test; test once; never quote a `--quick` run; headline metric = malware caught at 1%
   false alarms, plus the false alarms actually seen.
-- **Not done yet:** using an EMBER2024 model inside the web app ("Part 6": extract the 2,568-feature
-  vector from each upload with thrember, load model + threshold, SHAP, rerun acceptance tests, replace
-  the old model only if better). About one day of work.
+- **EMBER2024 in the web app (Part 6, done 11 Dec 2026):** `malsight/ml/ember2024.py` scores every PE
+  upload with `~/runs/pe/xgboost.joblib` + `results.json` copied to `/data/models/ember2024/`; extractor
+  vendored from thrember (`malsight/ml/vendor/thrember`, Apache-2.0, identical vectors), threshold
+  0.8504 = 1% false alarms on validation, XGBoost TreeSHAP. `MALSIGHT_ML_ENGINE=auto|ember2024|ember2018`.
+  The students chose it as the main model. Comparison on 32 files (same container setup): 13/13 real
+  signed Windows binaries benign (ML <= 0.002); malware-like test programs scored 0.93-1.00 (old model
+  0.02-0.98); **known limitation:** small unsigned MinGW-built benign programs score high
+  (t_benign.exe 0.96, benign_tool.exe 0.94), so the negative control t_benign.exe becomes
+  "suspicious" (acceptance loses that one check). Likely dataset bias (EMBER2024 benign = mostly
+  mainstream signed software); report it, do not tune the threshold to hide it.
 
 ## 6. Dynamic analysis
 

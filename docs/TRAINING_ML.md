@@ -2,6 +2,7 @@
 
 Run every command in **PowerShell**, in `E:\Malsight`, in order, unless it says
 otherwise. Nothing here changes the website's model until Part 6.
+The steps below were first written for Windows; on Ubuntu use Part 7b.
 
 ## Which computer does what
 
@@ -94,11 +95,37 @@ Rules for an honest thesis: rows are split by time, never shuffled together;
 thresholds come from validation, not the test set; tune on validation, then run
 the test once; never quote a `--quick` result.
 
-## Part 6 - Putting the winner into MalSight
+## Part 6 - Putting the winner into MalSight (done, Dec 2026)
 
-Done in code, once Part 4 has a clear winner: extract the same feature vector
-from every uploaded file, load the model and its threshold, add SHAP, rerun all
-acceptance tests, and replace the old model only if the new one is better.
+The app scores every uploaded PE file with the EMBER2024 model once its two
+files are in the models folder. The code is `malsight/ml/ember2024.py`; it uses
+the same feature extractor as the training data (vendored from thrember, in
+`malsight/ml/vendor/thrember`), the 1% false-alarm threshold from
+`results.json`, and XGBoost's own TreeSHAP values for the explanation.
+Training stays on Ubuntu; the model file is simply copied into the server.
+
+Install the model in the Docker app (Ubuntu terminal, in `~/MalSight`):
+
+1. `docker build -q -f Dockerfile.update -t malsight:1.0 .` (adds the small
+   `signify` package the extractor needs), then `docker compose up -d`.
+2. `docker exec malsight mkdir -p /data/models/ember2024`
+3. `docker cp ~/runs/pe/xgboost.joblib malsight:/data/models/ember2024/`
+4. `docker cp ~/runs/pe/results.json malsight:/data/models/ember2024/`
+5. `docker restart malsight`, then open **System**: the model card says
+   `xgboost-ember2024`, 2,568 features, threshold 0.8504.
+
+`MALSIGHT_ML_ENGINE` chooses the model: `auto` (default) uses EMBER2024 when
+the files are there, `ember2018` goes back to the old 51-feature model without
+deleting anything. Non-PE files are never scored (no MZ header = no score).
+Live demo: `docker exec -i malsight python - < training/ml_live.py`.
+
+Measured before switching (11 Dec 2026, 32 files, same container setup): all
+13 real signed Windows binaries benign (scores <= 0.002); the inert malware-like
+test programs scored 0.93-1.00 (old model 0.02-0.98). Known limitation: small
+unsigned benign programs built with MinGW score high (t_benign.exe 0.96,
+benign_tool.exe 0.94), so the acceptance negative control `t_benign.exe` turns
+"suspicious". EMBER2024's benign files are mostly mainstream signed software;
+treat this as a dataset bias to report, not something to tune away.
 
 ## Part 7 - Training in the Ubuntu VM (only if Windows blocks a library)
 

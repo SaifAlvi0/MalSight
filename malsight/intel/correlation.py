@@ -35,7 +35,7 @@ log = get_logger("malsight.intel.correlation")
 
 #: Model sources trained on a large external corpus and validated on held-out
 #: data, as opposed to the synthetic bootstrap or analyst-labelled samples.
-REAL_CORPUS_SOURCES = frozenset({"ember"})
+REAL_CORPUS_SOURCES = frozenset({"ember", "ember2024"})
 
 # Capability profiles used for a best-effort family-class guess. Each entry is
 # (label, required markers, supporting markers, description). A required
@@ -315,7 +315,7 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
     # with real tooling behind it.
     if model_source in REAL_CORPUS_SOURCES:
         # Trained on hundreds of thousands of real samples and measured on a
-        # held-out later period (EMBER: ROC AUC 0.981). The heuristic evidence
+        # held-out later period (EMBER 2018: ROC AUC 0.981; EMBER2024: 0.997). The heuristic evidence
         # weights have no such measurement behind them.
         model_trust = 0.5
     elif model_source == "corpus":
@@ -465,6 +465,16 @@ _DECISIVE_COMBINATIONS = (
      "a hidden Windows program carried inside the script"),
     (frozenset({"script.mass_encryption", "script.exfiltration"}),
      "bulk file encryption together with data exfiltration"),
+    # Emerging (2025-26). An AI shell assistant also runs model-written
+    # commands, so that alone is only suspicious; hiding the prompts or
+    # sending data out is what LAMEHUG / PROMPTSTEAL does and an assistant
+    # does not.
+    (frozenset({"script.llm_runtime", "script.execute", "script.obfuscation"}),
+     "commands written by an AI model from hidden prompts, then run (LLM-enabled malware)"),
+    (frozenset({"script.llm_runtime", "script.exfiltration"}),
+     "an AI model asked for commands, with the results sent out (LLM-enabled malware)"),
+    (frozenset({"script.clickfix"}),
+     "a ClickFix lure that makes the user paste and run a command"),
 )
 # Document and script findings that make a file suspicious - worth an analyst's look -
 # though not proof of malice: legitimate templates do carry AutoOpen macros.
@@ -500,6 +510,8 @@ _SUSPICIOUS_COMBINATIONS = (
      "a hidden scheduled task"),
     (frozenset({"pdf.flash"}),
      "embedded Flash, which inside a PDF is almost only an exploit vector"),
+    (frozenset({"script.llm_runtime"}),
+     "a script that asks an AI language model to write commands or code for it"),
 )
 # Tools that read the same data count once: LIEF and pefile both parse the
 # PE headers and import table.

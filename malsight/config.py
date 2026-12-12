@@ -97,7 +97,9 @@ class Settings:
     # ---------------- Ingestion limits ----------------
     MAX_UPLOAD_BYTES: int = _env_int("MALSIGHT_MAX_UPLOAD_BYTES", 128 * 1024 * 1024)
     MIN_UPLOAD_BYTES: int = 64
-    PE_EXTENSIONS: frozenset = frozenset({".exe", ".dll", ".sys", ".scr", ".cpl"})
+    # .ocx (ActiveX control) and .pyd (Python extension) are DLLs under another name.
+    PE_EXTENSIONS: frozenset = frozenset({".exe", ".dll", ".sys", ".scr", ".cpl", ".ocx",
+                                          ".pyd"})
     # Office documents: OLE2, OOXML (macro-enabled and not) and RTF.
     OFFICE_EXTENSIONS: frozenset = frozenset({
         ".doc", ".dot", ".docx", ".docm", ".dotm",
@@ -108,6 +110,9 @@ class Settings:
     PDF_EXTENSIONS: frozenset = frozenset({".pdf"})
     SCRIPT_EXTENSIONS: frozenset = frozenset({
         ".ps1", ".psm1", ".js", ".jse", ".vbs", ".vbe", ".bat", ".cmd", ".hta", ".wsf",
+        # The script analyser also reads HTML lure pages (ClickFix) and Python
+        # (LLM-enabled malware such as LAMEHUG was shipped as Python).
+        ".html", ".htm", ".py", ".pyw",
     })
     ALLOWED_EXTENSIONS: frozenset = (PE_EXTENSIONS | OFFICE_EXTENSIONS | PDF_EXTENSIONS
                                      | SCRIPT_EXTENSIONS)
@@ -132,6 +137,8 @@ class Settings:
     # took 274 s on kernel32.dll in Docker). Past the budget the run falls
     # back to the internal parser, so these are deliberately generous.
     CAPA_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_CAPA_TIMEOUT", 900)
+    # Above this size capa runs at file scope only (pefile backend), see capa_tool.
+    CAPA_FULL_ANALYSIS_MAX_MB: int = _env_int("MALSIGHT_CAPA_FULL_MAX_MB", 6)
     # Known-good hash lists in rules/reputation/. Turn off to measure what the
     # analysis itself concludes about trusted files (evaluation only).
     REPUTATION_ENABLED: bool = _env_bool("MALSIGHT_REPUTATION_ENABLED", True)
@@ -218,6 +225,14 @@ class Settings:
     ML_DECISION_THRESHOLD: float = _env_float("MALSIGHT_ML_THRESHOLD", 0.5)
     ML_CALIBRATION: str = _env("MALSIGHT_ML_CALIBRATION", "isotonic")
     SHAP_TOP_K: int = _env_int("MALSIGHT_SHAP_TOP_K", 5)
+    # Which model scores PE files. "auto" uses the EMBER2024 model (2,568
+    # features from the raw bytes, trained with training/train_compare.py) when
+    # its files are in EMBER2024_DIR, else the EMBER 2018 model above;
+    # "ember2024" asks for it explicitly; "ember2018" never uses it.
+    ML_ENGINE: str = _env("MALSIGHT_ML_ENGINE", "auto")
+    # Empty means <MODEL_DIR>/ember2024, resolved when the model is loaded.
+    EMBER2024_DIR: str = _env("MALSIGHT_EMBER2024_DIR", "")
+    EMBER2024_MODEL: str = _env("MALSIGHT_EMBER2024_MODEL", "xgboost")
 
     # ---------------- Similarity (TLSH / ssdeep) ----------------
     TLSH_MATCH_DISTANCE: int = _env_int("MALSIGHT_TLSH_DISTANCE", 80)

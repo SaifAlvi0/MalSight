@@ -102,6 +102,8 @@ _EXPECTED_SHAPE = {
     ".scr": "executable",   # screensaver - a plain PE EXE with a different ext
     ".cpl": "library",      # control panel applet - a DLL
     ".dll": "library",
+    ".ocx": "library",      # ActiveX control
+    ".pyd": "library",      # Python extension module
     ".sys": "driver",
 }
 
@@ -288,12 +290,15 @@ def _refine_zip(data: bytes, ident: FileIdentification) -> None:
 SCRIPT_LANGUAGES = {
     ".ps1": "powershell", ".psm1": "powershell", ".js": "javascript", ".jse": "javascript",
     ".vbs": "vbscript", ".vbe": "vbscript", ".bat": "batch", ".cmd": "batch",
-    ".hta": "hta", ".wsf": "wsf",
+    ".hta": "hta", ".wsf": "wsf", ".html": "html", ".htm": "html",
+    ".py": "python", ".pyw": "python",
 }
 SCRIPT_LABELS = {
     "powershell": "PowerShell script", "javascript": "JScript / JavaScript file",
     "vbscript": "VBScript file", "batch": "Windows batch file",
     "hta": "HTML application (HTA)", "wsf": "Windows Script File",
+    "html": "HTML page (scripts and lures read, nothing rendered)",
+    "python": "Python script",
 }
 
 

@@ -126,10 +126,18 @@
       <button id="retrainBtn" class="btn btn-sm">Retrain from labelled samples</button>
     </div>
     <div class="panel-body stack-sm">
+      {% if model_card.get('training_source') == 'ember2024' %}
+      <p class="small muted">
+        Active model for PE files: <span class="mono">{{ model_card.model_name }}</span>
+        ({{ model_card.estimator }}), {{ '{:,}'.format(model_card.feature_count) }} EMBER2024
+        features read from the file's bytes. Label threshold: 1% false alarms on validation weeks.
+      </p>
+      {% else %}
       <p class="small muted">
         Feature schema <span class="mono">{{ schema.version }}</span>:
         {{ schema.feature_count }} features in {{ schema.groups|length }} groups.
       </p>
+      {% endif %}
 
       {% if not sklearn %}
       <div class="notice notice-amber">
@@ -159,8 +167,16 @@
             ('Training source', model_card.get('training_source')),
             ('Training rows', model_card.metrics.get('training_rows')),
             ('Test rows', model_card.metrics.get('test_rows')),
-            ('Trained at', (model_card.get('trained_at') or '')[:19])] %}
+            ('Trained at', (model_card.get('trained_at') or '')[:19]),
+            ('Dataset', model_card.metrics.get('dataset')),
+            ('Evaluation', model_card.metrics.get('evaluation')),
+            ('Decision threshold', model_card.metrics.get('threshold_1pct')),
+            ('Malware caught at 1% false alarms', model_card.metrics.get('recall_at_1pct')),
+            ('False alarms seen on test', model_card.metrics.get('false_alarms_at_1pct_on_test')),
+            ('Challenge set caught', model_card.metrics.get('challenge_caught_at_1pct'))] %}
+        {% if value not in (none, '') %}
         <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endif %}
         {% endfor %}
       </dl>
 

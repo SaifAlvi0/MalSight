@@ -177,3 +177,38 @@ def test_certificate_tail_is_trimmed_from_urls():
     ocsp = found[("url", "http://ocsp.digicert.com")]
     assert ocsp.known_benign
     assert ("url", "http://evil.example.org/gate.php") in found
+
+
+# --------------------------------------------------------------------------
+# Cross-site request forgery: another website must not drive MalSight
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("headers", [
+    {"Origin": "http://evil.example"},
+    {"Origin": "null"},
+    {"Sec-Fetch-Site": "cross-site"},
+    {"Sec-Fetch-Site": "same-site"},           # another port on localhost
+    {"Origin": "http://testserver:8001", "Sec-Fetch-Site": "same-site"},
+])
+def test_cross_site_post_is_refused(client, headers):
+    response = client.post("/model/retrain", headers=headers)
+    assert response.status_code == 403
+    assert "Cross-site request refused" in response.json()["detail"]
+
+
+def test_same_origin_and_non_browser_posts_are_allowed(client):
+    from malsight.web.app import cross_site_reason
+
+    assert cross_site_reason({"origin": "http://testserver", "host": "testserver",
+                              "sec-fetch-site": "same-origin"}) is None
+    assert cross_site_reason({"host": "localhost:8000"}) is None          # curl, sensor
+    assert cross_site_reason({"sec-fetch-site": "none", "host": "x"}) is None  # typed URL
+    # A real same-origin POST reaches the route (whatever the route answers).
+    response = client.post("/alert/does-not-exist/status",
+                           headers={"Origin": "http://testserver",
+                                    "Sec-Fetch-Site": "same-origin"},
+                           data={"status": "closed"})
+    assert response.status_code != 403
+
+
+def test_cross_site_get_still_works(client):
+    assert client.get("/", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200

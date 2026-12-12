@@ -50,9 +50,11 @@ LANGUAGES = {
     ".ps1": "powershell", ".psm1": "powershell", ".psd1": "powershell",
     ".js": "javascript", ".jse": "javascript", ".vbs": "vbscript", ".vbe": "vbscript",
     ".bat": "batch", ".cmd": "batch", ".hta": "hta", ".wsf": "wsf",
+    ".html": "html", ".htm": "html", ".py": "python", ".pyw": "python",
 }
 _TECHNIQUE = {"powershell": "T1059.001", "javascript": "T1059.007", "vbscript": "T1059.005",
-              "batch": "T1059.003", "hta": "T1218.005", "wsf": "T1059.005"}
+              "batch": "T1059.003", "hta": "T1218.005", "wsf": "T1059.005",
+              "html": "T1059.007", "python": "T1059.006"}
 
 _I = re.IGNORECASE
 _B64 = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])")
@@ -85,7 +87,7 @@ _BEHAVIOURS = (
         r"URLDownloadToFile|\bbitsadmin\b[^\n]{0,200}/transfer|\bcertutil\b[^\n]{0,200}-urlcache|\b(?:curl|wget)(?:\.exe)?\s[^\n]{0,300}https?:", _I)),
     ("script.execute", "medium", 1.0, None, "runs a program or a string as code", re.compile(
         r"\bInvoke-Expression\b|(?:^|[|;({\s&\"'=])iex\b|\bStart-Process\b|\.ShellExecute\b|WScript\.Shell[\s\S]{0,6000}?\.(?:Run|Exec)\b|"
-        r"\bExecuteGlobal\b|\beval\s*\(|\bnew\s+Function\s*\(|\bcmd(?:\.exe)?\s+/[ck]\b|\b(?:mshta|rundll32|regsvr32)(?:\.exe)?\s", _I | re.M)),
+        r"\bsubprocess\.(?:run|Popen|call|check_output)\b|\bos\.(?:system|popen)\s*\(|\bExecuteGlobal\b|\beval\s*\(|\bnew\s+Function\s*\(|\bcmd(?:\.exe)?\s+/[ck]\b|\b(?:mshta|rundll32|regsvr32)(?:\.exe)?\s", _I | re.M)),
     ("script.encoded_command", "high", 2.0, "T1027.010", "passes PowerShell an encoded command", re.compile(
         r"powershell(?:\.exe)?[^\n]{0,200}?\s-e(?:nc|ncodedcommand|c)?\s+[\"']?[A-Za-z0-9+/=]{16,}", _I)),
     ("script.hidden_window", "medium", 1.4, "T1564.003", "runs with a hidden window", re.compile(
@@ -123,6 +125,26 @@ _BEHAVIOURS = (
         r"Get-ChildItem[^\n]{0,200}-Recurse|EnumerateFiles|GetFiles\s*\(", r"WriteAllBytes|Set-Content|CryptoStream")),
     ("script.wmi_process", "high", 1.8, "T1047", "starts a process through WMI", re.compile(
         r"Win32_Process[\"'\s)]*\)?\s*\.?\s*(?:\.Create\b|-Name\s+Create)|wmic[^\n]{0,200}process\s+call\s+create|Invoke-WmiMethod[^\n]{0,200}Win32_Process", _I)),
+    # Emerging (2025-26): malware that asks a large language model for its
+    # commands or code at run time (LAMEHUG / PROMPTSTEAL queried Qwen on
+    # Hugging Face, PROMPTFLUX asks Gemini to rewrite its VBScript, PromptLock
+    # has a local model write Lua). The model endpoint alone is ordinary in AI
+    # software; together with a prompt that asks for commands, code or evasion
+    # it is the behaviour itself.
+    ("script.llm_runtime", "high", 2.6, "T1059", "asks an AI language model to write commands or code for it at run time", _AllOf(
+        r"api-inference\.huggingface\.co|router\.huggingface\.co|huggingface\.co/api/|generativelanguage\.googleapis\.com|"
+        r"api\.openai\.com/v1|api\.anthropic\.com|api\.deepseek\.com|openrouter\.ai/api|api\.groq\.com|"
+        r"(?:localhost|127\.0\.0\.1):11434/api|/v1/chat/completions",
+        r"(?:return|respond|reply|output)\s+(?:with\s+)?only\s+(?:the\s+)?(?:command|code|script)|without\s+(?:any\s+)?(?:markdown|explanation)|"
+        r"(?:windows|cmd|powershell|shell|lua|vbscript)\s+(?:command|commands|script|code)\s+(?:to|that)|"
+        r"obfuscat\w*[^\n]{0,120}(?:antivirus|detection|evade)|evade\s+(?:antivirus|detection|av\b)")),
+    # ClickFix / fake CAPTCHA (2024-26): a page copies a command to the
+    # clipboard and tells the visitor to paste it into Win+R. The user runs
+    # the payload, so nothing is downloaded that a mail filter could catch.
+    ("script.clickfix", "critical", 3.2, "T1204.004", "puts a command on the clipboard and tells the user to paste and run it (ClickFix lure)", _AllOf(
+        r"navigator\.clipboard\.writeText|execCommand\s*\(\s*[\"']copy|clipboardData\.setData",
+        r"powershell|mshta|cmd(?:\.exe)?\s+/c|\bcurl\b|\biwr\b|\birm\b|-enc\b",
+        r"Win(?:dows)?\s*(?:key)?\s*\+\s*R|Ctrl\s*\+\s*V|CTRL\s*\+\s*V|not\s+a\s+robot|verify\s+(?:you\s+are|that\s+you\s+are)\s+human|Verification\s+ID|press\s+Enter")),
     ("script.discovery", "low", 0.6, "T1082", "collects information about the system", re.compile(
         r"\bsysteminfo\b|\bwhoami\b\s*/all|Win32_ComputerSystem\b|Win32_OperatingSystem\b|ipconfig\s+/all", _I)),
 )
@@ -132,8 +154,8 @@ class ScriptTool(StaticTool):
     name = "script"
     label = "Script analyser (decoder + behaviour rules)"
     component = "static"
-    description = ("Decodes hidden layers in PowerShell, JScript, VBScript, batch, HTA and WSF files "
-                   "and reads what they do.")
+    description = ("Decodes hidden layers in PowerShell, JScript, VBScript, batch, HTA, WSF and "
+                   "HTML lure pages and reads what they do.")
     cost = 1
 
     def is_available(self) -> bool:
@@ -193,8 +215,13 @@ class ScriptTool(StaticTool):
     def _behaviours(self, body, layers, language, result, summary) -> None:
         sources = [("the script as written", body)] + [
             ("a decoded layer ({0})".format(m), t) for m, _d, t in layers]
+        # LLM-enabled malware keeps the endpoint in plain sight and hides the
+        # prompt (LAMEHUG base64-encodes it), so that rule also reads the
+        # script and its decoded layers as one text.
+        combined = [("the script together with its decoded layers",
+                     "\n".join(t for _w, t in sources))] if layers else []
         for key, severity, weight, technique, meaning, pattern in _BEHAVIOURS:
-            for where, text in sources:
+            for where, text in sources + (combined if key == "script.llm_runtime" else []):
                 match = pattern.search(text)
                 if not match:
                     continue
@@ -297,6 +324,8 @@ def strip_comments(text: str, language: str) -> str:
         return re.sub(r"^\s*(?:'|REM\b).*$", "", text, flags=re.M | re.I)
     if language == "batch":
         return re.sub(r"^\s*@?(?:REM\b|::).*$", "", text, flags=re.M | re.I)
+    if language == "python":
+        return re.sub(r"^\s*#.*$", "", text, flags=re.M)
     return re.sub(r"<!--.*?-->", "", text, flags=re.S)
 
 

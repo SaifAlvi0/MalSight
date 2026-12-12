@@ -360,6 +360,9 @@ def _evaluate_rule(rule, data: bytes):
 
     if rule.require and not set(rule.require).issubset(matched_ids):
         return None
+    for prefix in getattr(rule, "groups", ()):
+        if not any(i.startswith(prefix) for i in matched_ids):
+            return None
     if len(matched_ids) < rule.min_matches:
         return None
     return matched

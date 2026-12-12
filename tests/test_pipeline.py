@@ -79,6 +79,14 @@ class TestValidation:
         for ext in (".exe", ".dll", ".sys", ".scr", ".cpl"):
             assert validate_upload("sample" + ext, 4096) == ext
 
+    def test_every_file_type_the_analysers_read_can_be_uploaded(self):
+        # The script analyser reads HTML lure pages and Python; .ocx/.pyd are
+        # DLLs. An analyser that the upload check never lets a file reach is
+        # dead code (found in the Dec 2026 audit: .html/.py were rejected).
+        from malsight.ingest.magic import SCRIPT_LANGUAGES
+        for ext in list(SCRIPT_LANGUAGES) + [".ocx", ".pyd"]:
+            assert validate_upload("sample" + ext, 4096) == ext
+
     def test_rejects_unknown_extension(self):
         with pytest.raises(UnsupportedFileTypeError):
             validate_upload("notes.txt", 4096)

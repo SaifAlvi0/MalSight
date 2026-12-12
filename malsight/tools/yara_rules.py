@@ -117,6 +117,10 @@ class Rule:
     strings: list = field(default_factory=list)
     min_matches: int = 1               # "N of them"
     require: tuple = ()                # identifiers that must all match
+    # Identifier prefixes: at least one string of each group must match
+    # ("any of ($api*) and any of ($ask*)"). Expresses "an LLM endpoint AND
+    # a prompt asking for commands" without listing every combination.
+    groups: tuple = ()
     author: str = "MalSight"
 
     def to_yara(self) -> str:
@@ -142,6 +146,8 @@ class Rule:
         conditions = []
         if self.require:
             conditions.append(" and ".join("${0}".format(r) for r in self.require))
+        for prefix in self.groups:
+            conditions.append("any of (${0}*)".format(prefix))
         if self.min_matches >= len(self.strings):
             conditions.append("all of them")
         elif self.min_matches > 1:
@@ -487,6 +493,52 @@ RULES: tuple[Rule, ...] = (
             _t("e", "wallet.dat", nocase=True, wide=True),
         ],
         min_matches=2,
+    ),
+    # ---- Emerging threats (2025-26) -----------------------------------
+    Rule(
+        name="MalSight_AI_LLM_Runtime_Malware",
+        description=("Asks a large language model for commands or code at run time "
+                     "(LAMEHUG / PROMPTSTEAL, PROMPTFLUX, PromptLock style)"),
+        severity="high", weight=3.0, tags=("execution", "ai-enabled"), technique="T1059",
+        strings=[_t("api1", "api-inference.huggingface.co", nocase=True, wide=True),
+                 _t("api2", "router.huggingface.co", nocase=True, wide=True),
+                 _t("api3", "generativelanguage.googleapis.com", nocase=True, wide=True),
+                 _t("api4", "api.openai.com/v1", nocase=True, wide=True),
+                 _t("api5", "api.anthropic.com", nocase=True, wide=True),
+                 _t("api6", "api.deepseek.com", nocase=True, wide=True),
+                 _t("api7", "openrouter.ai/api", nocase=True, wide=True),
+                 _t("api8", ":11434/api/generate", nocase=True, wide=True),
+                 _t("api9", "/v1/chat/completions", nocase=True, wide=True),
+                 _t("ask1", "return only the command", nocase=True, wide=True),
+                 _t("ask2", "only the command", nocase=True, wide=True),
+                 _t("ask3", "without markdown", nocase=True, wide=True),
+                 _t("ask4", "no explanation", nocase=True, wide=True),
+                 _t("ask5", "evade antivirus", nocase=True, wide=True),
+                 _t("ask6", "obfuscated code", nocase=True, wide=True),
+                 _t("ask7", "windows command", nocase=True, wide=True),
+                 _t("ask8", "lua script", nocase=True, wide=True)],
+        groups=("api", "ask"),
+        min_matches=2,
+    ),
+    Rule(
+        name="MalSight_ClickFix_Lure",
+        description="Fake verification page that copies a command for the user to paste into Win+R",
+        severity="critical", weight=3.5, tags=("initial-access", "execution"),
+        technique="T1204.004",
+        strings=[_t("clip1", "navigator.clipboard.writeText", nocase=True, wide=True),
+                 _t("clip2", "execCommand(\"copy\")", nocase=True, wide=True),
+                 _t("clip3", "execCommand('copy')", nocase=True, wide=True),
+                 _t("cmd1", "powershell", nocase=True, wide=True),
+                 _t("cmd2", "mshta", nocase=True, wide=True),
+                 _t("cmd3", "cmd /c", nocase=True, wide=True),
+                 _t("lure1", "Windows + R", nocase=True, wide=True),
+                 _t("lure2", "Win+R", nocase=True, wide=True),
+                 _t("lure3", "CTRL + V", nocase=True, wide=True),
+                 _t("lure4", "I'm not a robot", nocase=True, wide=True),
+                 _t("lure5", "verify you are human", nocase=True, wide=True),
+                 _t("lure6", "Verification ID", nocase=True, wide=True)],
+        groups=("clip", "cmd", "lure"),
+        min_matches=3,
     ),
 )
 

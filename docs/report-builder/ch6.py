@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 D = str(__import__("pathlib").Path(__file__).resolve().parent / "diagrams")
-IMG = r"E:\Malsight\docs\images"
+IMG = __import__("os").environ.get("MALSIGHT_IMAGES", r"E:\Malsight\docs\images")
 SHOTS = str(__import__("pathlib").Path(__file__).resolve().parent / "shots")
 RUNS = Path(__import__("os").environ.get("MALSIGHT_RUNS", r"E:\Malsight\data\ml_lab\runs"))
 NAMES = {"logistic": "Logistic regression", "forest": "Random forest", "xgboost": "XGBoost",
@@ -127,9 +127,11 @@ def ml_blocks():
               "September 2023 and December 2024, split by week: 52 weeks for training and the 12 following weeks for "
               "testing, plus a challenge set of malware that antivirus engines initially missed. Its feature version "
               "3 (2,568 features) is computed with pefile, which MalSight already uses."),
-        ("p", "The training scripts are in the `training/` folder of the repository. They run in a separate Docker "
-              "image (`fyp-lab`) with scikit-learn 1.6.0 and XGBoost 3.4.1, the same versions as MalSight, so that "
-              "trained models remain compatible. The method follows the evaluation guidance in [13], [14]:"),
+        ("p", "The training scripts are in the `training/` folder of the repository. The final EMBER2024 runs were "
+              "made natively on Ubuntu 26.04 (Intel Core i7-10850H, 12 threads, 32 GB RAM) in a separate Python 3.12 "
+              "environment with scikit-learn 1.6.0, XGBoost 3.4.1 and LightGBM 4.7.0, the same library versions as "
+              "MalSight, so that trained models remain compatible. The method follows the evaluation guidance in "
+              "[13], [14]:"),
         ("numbers", [
             "**Prepare.** `download_ember2024.py` fetches the feature files; `prepare_ember2024.py` converts each "
             "record into the 2,568-value vector with the dataset's own extractor and keeps an even share of every "
@@ -137,14 +139,18 @@ def ml_blocks():
             "**Split by time.** The newest training weeks (at least 10% of rows) form the validation set; models learn "
             "only from older weeks; the test set is the later 12-week period, used once.",
             "**Train five models.** Logistic regression and a multilayer perceptron (with a signed-log transform and "
-            "standardisation), Random Forest, XGBoost and LightGBM (with early stopping on the validation set).",
+            "standardisation), Random Forest, XGBoost and LightGBM (with early stopping on the validation set). "
+            "Scaling copies the table, so on the 2,568-feature tables the two scaled models learn from a 100,000-row "
+            "sample; the tree models learn from every training row.",
             "**Choose thresholds on validation data.** For each model the threshold giving at most 1% and 0.1% false "
             "alarms on validation benign files is fixed before the test set is scored.",
             "**Report.** ROC AUC, accuracy, precision, recall, F1, Brier score, the malware caught at the fixed "
             "false-alarm rate and the false-alarm rate actually observed on the test set, plus ROC curves and "
-            "confusion matrices.",
+            "confusion matrices. Where the challenge set is available, the share of it caught at the 1% "
+            "threshold is reported for every model.",
         ]),
     ]
+    runs = {}
     e18 = _load("ember2018")
     if e18:
         b += [
@@ -160,12 +166,14 @@ def ml_blocks():
         run = _load(name)
         if not run:
             continue
+        runs[name] = run
         b += [
             ("p", "**EMBER2024, {0}.** {1:,} rows learned, {2:,} validation rows (newest training weeks), {3:,} test "
                   "rows from the 12 later weeks, {4:,} features.".format(label, run["rows"]["learn"],
                                                                      run["rows"]["validate"], run["rows"]["test"],
                                                                      run["features"])),
             _results_table(run, "Model comparison on EMBER2024, {0}, later test period".format(label)),
+            _strict_table(run, "Strict operating point and evasive malware, EMBER2024, {0}".format(label)),
         ]
         roc = RUNS / name / "roc.png"
         if roc.is_file():
@@ -176,19 +184,56 @@ def ml_blocks():
         if cm.is_file():
             b.append(("figure", str(cm), "Confusion matrix of the best model ({0}) at threshold 0.5".format(
                 NAMES.get(best, best)), 3.3))
-        r = run["results"][best]
-        if "challenge_caught_at_1pct" in r:
-            b.append(("p", "On the EMBER2024 challenge set (malware that antivirus engines initially missed), the "
-                           "{0} model catches {1:.1%} at the 1% false-alarm threshold.".format(
-                               NAMES.get(best, best), r["challenge_caught_at_1pct"])))
     b.append(("p", "**Interpretation.** Gradient-boosted trees (XGBoost and LightGBM) perform best on every dataset, "
                    "consistent with the literature [1], [10], [11]; the linear model is clearly weakest, which shows the "
                    "relationships are non-linear. Detection at a fixed 1% false-alarm rate is the figure that matters "
-                   "for a SOC, and it is lower than accuracy suggests. The deployed MalSight model remains the EMBER "
-                   "2018 XGBoost model on MalSight's own features; the EMBER2024 models are trained and evaluated in the "
-                   "lab, and integrating one requires MalSight to compute feature version 3 at analysis time, which is "
-                   "planned as the next increment."))
+                   "for a SOC, and it is lower than accuracy suggests."))
+    b += _comparison(runs)
+    b.append(("p", "The deployed MalSight model remains the EMBER 2018 XGBoost model on MalSight's own features; the "
+                   "EMBER2024 models are trained and evaluated in the lab, and integrating one requires MalSight to "
+                   "compute feature version 3 at analysis time, which is planned as the next increment."))
     return b
+
+
+def _strict_table(run, caption):
+    rows = []
+    for key, r in run["results"].items():
+        challenge = r.get("challenge_caught_at_1pct")
+        rows.append([NAMES.get(key, key), "{0:,}".format(r["rows_learned"]),
+                     "{0:.1%}".format(r["recall_at_0.1pct"]), "{0:.2%}".format(r["real_false_alarms_0.1pct"]),
+                     "{0:,}".format(r["false_pos"]), "{0:,}".format(r["false_neg"]),
+                     "{0:.1%}".format(challenge) if challenge is not None else "-"])
+    return ("table", caption, ["Model", "Rows learned", "Caught at 0.1% FPR", "Actual FPR",
+                               "False alarms (0.5)", "Missed (0.5)", "Challenge caught (1% FPR)"],
+            rows, [1.25, 0.8, 0.8, 0.65, 0.8, 0.75, 0.95])
+
+
+def _comparison(runs):
+    """Sentences that compare the runs, computed from the result files."""
+    out = []
+    pe, dotnet = runs.get("pe"), runs.get("dotnet")
+    if pe:
+        res = pe["results"]
+        best = max(res, key=lambda k: res[k]["recall_at_1pct"])
+        r = res[best]
+        text = ("On the combined Windows PE run the best model at the 1% operating point is {0}: it catches "
+                "{1:.1%} of the later test malware while the false-alarm rate actually observed is {2:.2%}, so the "
+                "threshold chosen on validation data held on the later weeks. At 0.1% false alarms it still "
+                "catches {3:.1%}.".format(NAMES.get(best, best), r["recall_at_1pct"],
+                                          r["real_false_alarms_1pct"], r["recall_at_0.1pct"]))
+        if dotnet and best in dotnet["results"]:
+            text += (" The same model reaches {0:.1%} on the .NET subset alone; mixing Win32, Win64 and .NET "
+                     "files makes the task harder, so the combined run is the headline result.".format(
+                         dotnet["results"][best]["recall_at_1pct"]))
+        out.append(("p", text))
+        if "challenge_caught_at_1pct" in r:
+            out.append(("p", "**Limitation and design consequence.** On the challenge set the best model catches "
+                             "only {0:.1%}, against {1:.1%} of the ordinary test malware. Malware chosen because "
+                             "antivirus engines missed it is also hard for a static feature model. This is the "
+                             "reason MalSight never decides on the ML score alone: the score is one evidence item "
+                             "next to rules, capability analysis, the agent's investigation and behaviour-based "
+                             "detection.".format(r["challenge_caught_at_1pct"], r["recall_at_1pct"])))
+    return out
 
 
 def ch6_blocks():
@@ -249,8 +294,8 @@ def ch6_blocks():
               "and receives only the SHA-256. The Claude API is optional and receives only stored evidence. The "
               "Hugging Face Hub provides the EMBER2024 dataset for training. No service is needed for analysis itself, "
               "which runs fully offline."),
-        ("figure", IMG + r"\case.png", "Investigation page: verdict, decisive finding and specimen map", 6.3),
-        ("figure", IMG + r"\overview.png", "Overview dashboard", 6.3),
+        ("figure", str(Path(IMG) / "case.png"), "Investigation page: verdict, decisive finding and specimen map", 6.3),
+        ("figure", str(Path(IMG) / "overview.png"), "Overview dashboard", 6.3),
     ]
     path_shot = Path(SHOTS) / "decision_path.png"
     if path_shot.is_file():
@@ -265,12 +310,15 @@ def ch6_blocks():
     b += [
         ("h2", "6.3 Deployment Environment"),
         ("table", "Development and deployment environment", ["Item", "Specification"], [
-            ["Workstation", "Windows 11 Pro, Intel Core i7-10850H (6 cores, 12 threads), 32 GB RAM, NVIDIA Quadro T1000"],
-            ["Containers", "Docker Desktop 29 (WSL 2): malsight:1.0 (application and native tools), postgres:16-alpine"],
+            ["Workstation", "Ubuntu 26.04 LTS and Windows 11 Pro (dual boot), Intel Core i7-10850H (6 cores, 12 threads), 32 GB RAM, NVIDIA Quadro T1000"],
+            ["Containers", "Docker Engine on Ubuntu (Docker Desktop 29 with WSL 2 on Windows): malsight:1.0 (application and native tools), postgres:16-alpine"],
             ["Network exposure", "127.0.0.1:8000 only (Docker); local development run on 127.0.0.1:8001"],
             ["Storage", "Named volume malsight-data for vault, reports and models; ./inbox mounted read-only; data kept off C:"],
-            ["Dynamic analysis", "VMware Workstation: Windows 10 x64 VM with Sysmon and snapshot clean-baseline; Kali VM with INetSim; isolated VMnet3"],
-            ["Training lab", "fyp-lab Docker image (Python 3.12, thrember, LightGBM 4.7, XGBoost 3.4.1, scikit-learn 1.6.0)"],
+            ["Dynamic analysis", "Default: projection backend (forecast from static findings, zero weight, labelled). "
+                                 "Implemented, not yet demonstrated: VMware Workstation detonation of a Windows 10 x64 VM "
+                                 "with Sysmon, gated by an isolation preflight of the .vmx, a clean snapshot and per-sample "
+                                 "approval; Kali VM with INetSim planned as the fake internet"],
+            ["Training lab", "Ubuntu 26.04, Python 3.12 environment (thrember, LightGBM 4.7.0, XGBoost 3.4.1, scikit-learn 1.6.0); fyp-lab Docker image on Windows"],
             ["Start-up", "`docker compose up -d`, then http://localhost:8000"],
         ], [1.5, 5.0]),
 
@@ -278,7 +326,7 @@ def ch6_blocks():
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "375 automated unit, integration and security tests"],
+            ["pytest", "424 automated unit, integration and security tests (Ubuntu, Dec 2026)"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
             ["PlantUML, Graphviz", "UML and architecture diagrams"],
             ["MinGW / Alpine build container", "Compiling the inert C test programs"],

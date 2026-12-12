@@ -19,6 +19,7 @@ Needs `python-docx` and `Pillow`. Paths can be changed with environment variable
 | `MALSIGHT_REPORT_TEMPLATE` | `D:\FYP approved\approved\Chapter 01 & 02 for FYP-I.docx` |
 | `MALSIGHT_REPORT_OUT` | `D:\FYP approved\FYP-II` |
 | `MALSIGHT_RUNS` | `E:\Malsight\data\ml_lab\runs` |
+| `MALSIGHT_IMAGES` | `E:\Malsight\docs\images` (screenshots used in Chapter 6) |
 
 On Ubuntu, for example:
 
@@ -26,7 +27,8 @@ On Ubuntu, for example:
 pip install python-docx pillow
 export MALSIGHT_REPORT_TEMPLATE="/mnt/d/FYP approved/approved/Chapter 01 & 02 for FYP-I.docx"
 export MALSIGHT_REPORT_OUT=~/report && mkdir -p ~/report
-export MALSIGHT_RUNS=~/runs
+export MALSIGHT_RUNS=~/MalSight/data/report-runs   # links ember2018, dotnet, pe
+export MALSIGHT_IMAGES=/mnt/e/Malsight/docs/images
 python docs/report-builder/build.py
 ```
 

@@ -45,6 +45,7 @@ from malsight.intel import ioc as ioc_module
 from malsight.ingest.magic import identify
 from malsight.ml import explain as explain_module
 from malsight.ml.classifier import get_classifier
+from malsight.ml.ember2024 import active_engine as active_ember2024
 from malsight.router import analysis_router
 from malsight.tools import base as tool_base
 from malsight.tools.api_intel import capability_api_names
@@ -626,14 +627,14 @@ class OrchestratorAgent:
                        decision="not applicable", iteration=state.iteration)
         else:
             prediction, native_ratio = self._classify(run, sample, ctx, state, pe,
-                                                      string_values)
+                                                      string_values, data)
 
         # ---- correlation (Component 12) ------------------------------
         self._correlate_and_conclude(run, sample, ctx, state, prediction, native_ratio,
                                      string_values, dynamic_events, dynamic_report)
 
     def _classify(self, run, sample, ctx, state: InvestigationState, pe: PEStructure,
-                  string_values: list) -> tuple:
+                  string_values: list, data: bytes = b"") -> tuple:
         """Components 7-9: feature vector, classification and attribution."""
         # ---- features (Component 7) ----------------------------------
         step_start = time.perf_counter()
@@ -665,9 +666,21 @@ class OrchestratorAgent:
                    duration_ms=_ms(step_start))
 
         # ---- classification (Component 8) ----------------------------
+        # The EMBER2024 model, when installed, reads its own 2,568 features
+        # from the file's bytes; the EMBER 2018 model reads the v1 vector above.
         step_start = time.perf_counter()
+        ember2024, ember_vector, fallback_note = active_ember2024(), None, ""
+        prediction = None
+        if ember2024 is not None and data:
+            try:
+                prediction, ember_vector = ember2024.predict(data)
+            except Exception as exc:  # noqa: BLE001 - fall back, and say so
+                fallback_note = (" The EMBER2024 model could not score this file "
+                                 "({0}); the EMBER 2018 model was used.").format(
+                    str(exc)[:120])
         classifier = get_classifier()
-        prediction = classifier.predict(feature_result.values)
+        if prediction is None:
+            prediction = classifier.predict(feature_result.values)
         classification = repo.save_classification(
             self.session, run, vector,
             model_name=prediction.model_name, label=prediction.label,
@@ -680,18 +693,34 @@ class OrchestratorAgent:
             model_source=prediction.model_source,
             training_metrics=prediction.training_metrics,
         )
-        self._step(run, Phase.CLASSIFY, "classify",
-                   rationale=("The {0} model ({1}) returned '{2}' with a calibrated "
-                              "probability of {3:.3f} ({4} confidence).").format(
-                       prediction.model_name, prediction.model_source,
-                       prediction.label, prediction.calibrated_probability,
-                       prediction.confidence_band.replace("_", " ")),
+        if ember_vector is not None:
+            metrics = prediction.training_metrics
+            rationale = ("The EMBER2024 {0} model read {1:,} features from the file's "
+                         "bytes and scored it {2:.4f} against its threshold {3:.4f} "
+                         "(1% false alarms on validation weeks): '{4}' ({5} "
+                         "confidence). Trained on {6:,} PE files, ROC AUC {7} on "
+                         "later test weeks.").format(
+                ember2024.model_key, int(ember_vector.shape[1]),
+                prediction.calibrated_probability, prediction.decision_threshold,
+                prediction.label, prediction.confidence_band.replace("_", " "),
+                metrics.get("training_rows", 0), metrics.get("roc_auc"))
+        else:
+            rationale = ("The {0} model ({1}) returned '{2}' with a calibrated "
+                         "probability of {3:.3f} ({4} confidence).{5}").format(
+                prediction.model_name, prediction.model_source,
+                prediction.label, prediction.calibrated_probability,
+                prediction.confidence_band.replace("_", " "), fallback_note)
+        self._step(run, Phase.CLASSIFY, "classify", rationale=rationale,
                    decision=prediction.label, iteration=state.iteration,
                    duration_ms=_ms(step_start))
 
         # ---- explainability (Component 9) ----------------------------
         step_start = time.perf_counter()
-        explanation = explain_module.explain(classifier, feature_result.values, prediction)
+        if ember_vector is not None:
+            explanation = ember2024.explain(ember_vector, prediction)
+        else:
+            explanation = explain_module.explain(classifier, feature_result.values,
+                                                 prediction)
         if explanation.entries:
             for entry in explanation.entries:
                 entry["base_value"] = explanation.base_value

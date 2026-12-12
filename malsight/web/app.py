@@ -49,6 +49,7 @@ from malsight.ingest.pipeline import ingest_sample, read_upload
 from malsight.intel import virustotal
 from malsight.ml.classifier import get_classifier, sklearn_available
 from malsight.ml.explain import global_importances
+from malsight.ml.ember2024 import active_engine as active_ember2024
 from malsight.reporting import service as report_service
 from malsight.reporting.renderers import available_formats
 from malsight.router.analysis_router import describe_pipelines
@@ -67,6 +68,21 @@ INTEL_VIEWS = ("indicators", "attack", "similar", "families")
 _HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 
 
+def cross_site_reason(headers) -> str | None:
+    """Why a state-changing request looks cross-site, or None if it does not."""
+    fetch_site = (headers.get("sec-fetch-site") or "").lower()
+    # "same-site" is refused too: http://localhost:8001 is the same site as
+    # :8000 although it is a different origin (and a different program).
+    if fetch_site and fetch_site not in ("same-origin", "none"):
+        return "Sec-Fetch-Site is " + fetch_site
+    origin = headers.get("origin")
+    if origin:
+        host = (headers.get("host") or "").lower()
+        if origin.lower() == "null" or origin.split("://", 1)[-1].rstrip("/").lower() != host:
+            return "Origin {0} does not match host {1}".format(origin, host or "(none)")
+    return None
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="{0} - {1}".format(settings.APP_NAME, settings.APP_TAGLINE),
@@ -74,6 +90,28 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
     )
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        """Refuse state-changing requests sent by another website.
+
+        MalSight has no login: it relies on listening on 127.0.0.1 only. That
+        does not stop a page the analyst opens in the same browser from
+        submitting a form to http://localhost:8000 (cross-site request forgery),
+        which could upload a file, approve a detonation or retrain the model.
+        Browsers label every request with Sec-Fetch-Site and, for POSTs, Origin;
+        a request from another site is refused. Clients that are not browsers
+        (the sensor, curl, the test client) send neither header and are let
+        through; the sensor API keeps its own token check.
+        """
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            reason = cross_site_reason(request.headers)
+            if reason:
+                log.warning("Refused cross-site request",
+                            extra={"path": request.url.path, "reason": reason})
+                return JSONResponse({"detail": "Cross-site request refused: " + reason},
+                                    status_code=403)
+        return await call_next(request)
 
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -334,6 +372,13 @@ def create_app() -> FastAPI:
     @app.get("/tools", response_class=HTMLResponse, include_in_schema=False)
     def tools_page(request: Request):
         classifier = get_classifier()
+        ember2024 = active_ember2024()
+        if ember2024 is not None:
+            model_card = ember2024.model_card()
+            importances = ember2024.importances(top_k=15)
+        else:
+            model_card = classifier.model_card()
+            importances = global_importances(classifier, top_k=15)
         return templates.TemplateResponse("tools.html", {
             "request": request,
             "catalog": tool_catalog(),
@@ -342,8 +387,8 @@ def create_app() -> FastAPI:
             "dynamic_backends": backend_status(),
             "settings": settings.describe(),
             "schema": schema_dict(),
-            "model_card": classifier.model_card(),
-            "importances": global_importances(classifier, top_k=15),
+            "model_card": model_card,
+            "importances": importances,
             "sklearn": sklearn_available(),
             "nav": "system",
         })
