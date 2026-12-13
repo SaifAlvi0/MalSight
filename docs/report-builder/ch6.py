@@ -189,9 +189,44 @@ def ml_blocks():
                    "relationships are non-linear. Detection at a fixed 1% false-alarm rate is the figure that matters "
                    "for a SOC, and it is lower than accuracy suggests."))
     b += _comparison(runs)
-    b.append(("p", "The deployed MalSight model remains the EMBER 2018 XGBoost model on MalSight's own features; the "
-                   "EMBER2024 models are trained and evaluated in the lab, and integrating one requires MalSight to "
-                   "compute feature version 3 at analysis time, which is planned as the next increment."))
+    b += _tuning_blocks()
+    return b
+
+
+def _tuning_blocks():
+    """Hyper-parameter tuning of the deployed EMBER2024 XGBoost (training/tune_xgboost.py)."""
+    tuned = _load("pe_tuned")
+    if not tuned or "tuning" not in tuned:
+        return [("p", "MalSight scores every uploaded PE file with the EMBER2024 XGBoost model; the feature "
+                      "version 3 extractor runs inside the application.")]
+    tuning, win = tuned["tuning"], tuned["tuned_setting"]
+    cur = tuning["current"]["validation_caught_at_1pct"]
+    tried = [k for k in tuning if k != "current"]
+    beat = [k for k in tried if tuning[k]["validation_caught_at_1pct"] > cur]
+    old = (_load("pe") or {}).get("results", {}).get("xgboost", {})
+    new = tuned["results"]["xgboost"]
+    rows = [["Comparison model (depth 8, rate 0.1)", "{0:.4f}".format(cur), "1500"]]
+    for k in tried:
+        rows.append([k, "{0:.4f}".format(tuning[k]["validation_caught_at_1pct"]), str(tuning[k].get("trees", ""))])
+    b = [("p", "**Tuning the deployed model.** {0} further XGBoost settings (deeper trees, a lower learning rate "
+               "with early stopping, fewer columns per tree) were trained on the same weeks and compared on the "
+               "validation weeks only; {1} of them beat the comparison model, and the best, {2}, was then scored "
+               "once on the test weeks.".format(len(tried), len(beat), win)),
+         ("table", "XGBoost settings compared on the EMBER2024 validation weeks",
+          ["Setting", "Caught at 1% false alarms (validation)", "Trees"], rows, [2.6, 2.4, 1.0])]
+    if old:
+        b.append(("table", "Comparison and tuned XGBoost on the EMBER2024 test weeks",
+            ["Test weeks", "Comparison model", "Tuned model (deployed)"], [
+            ["ROC AUC", "{0:.4f}".format(old["roc_auc"]), "{0:.4f}".format(new["roc_auc"])],
+            ["Malware caught at 1% false alarms", "{0:.1%}".format(old["recall_at_1pct"]),
+             "{0:.1%}".format(new["recall_at_1pct"])],
+            ["False alarms actually seen", "{0:.2%}".format(old["real_false_alarms_1pct"]),
+             "{0:.2%}".format(new["real_false_alarms_1pct"])],
+            ["Challenge set caught", "{0:.1%}".format(old["challenge_caught_at_1pct"]),
+             "{0:.1%}".format(new["challenge_caught_at_1pct"])]], [2.6, 1.7, 1.7]))
+    b.append(("p", "The gain is small, which indicates the model is close to what these features allow; the tuned "
+                   "model (threshold {0:.4f}, chosen on validation) is the one MalSight uses to score every uploaded "
+                   "PE file.".format(new["threshold_1pct"])))
     return b
 
 

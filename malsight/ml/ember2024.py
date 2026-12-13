@@ -3,7 +3,8 @@ MalSight :: Component 8, EMBER2024 engine.
 
 Scores a Windows PE file with a model the students trained on EMBER2024
 (``training/train_compare.py``: 352,464 Win32 / Win64 / .NET files, weekly time
-split, ROC AUC 0.9968 for XGBoost on the later test weeks).
+split, ROC AUC 0.9968 for XGBoost on the later test weeks; the deployed model is
+the tuned one from ``training/tune_xgboost.py``, ROC AUC 0.9970).
 
 How it differs from the EMBER 2018 model in ``classifier.py``
 ---------------------------------------------------------------

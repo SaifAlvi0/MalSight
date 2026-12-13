@@ -109,10 +109,19 @@ Install the model in the Docker app (Ubuntu terminal, in `~/MalSight`):
 1. `docker build -q -f Dockerfile.update -t malsight:1.0 .` (adds the small
    `signify` package the extractor needs), then `docker compose up -d`.
 2. `docker exec malsight mkdir -p /data/models/ember2024`
-3. `docker cp ~/runs/pe/xgboost.joblib malsight:/data/models/ember2024/`
-4. `docker cp ~/runs/pe/results.json malsight:/data/models/ember2024/`
+3. `docker cp ~/runs/pe_tuned/xgboost.joblib malsight:/data/models/ember2024/`
+4. `docker cp ~/runs/pe_tuned/results.json malsight:/data/models/ember2024/`
 5. `docker restart malsight`, then open **System**: the model card says
-   `xgboost-ember2024`, 2,568 features, threshold 0.8504.
+   `xgboost-ember2024`, 2,568 features, threshold 0.8616.
+
+`~/runs/pe_tuned` is the tuned model (`training/tune_xgboost.py`, run once
+overnight on 12-13 Dec 2026: 4 settings compared on validation only, the best,
+depth 8 / rate 0.05 / colsample 0.5, scored once on test: ROC AUC 0.9970, 94.4%
+caught at 0.84% real false alarms, challenge 53.4%; the first model from
+`~/runs/pe` had 0.9968 / 94.3% / 0.88% / 54.0%). To repeat the tuning:
+`~/mlenv/bin/python training/tune_xgboost.py ~/tables/pe ~/runs/pe ~/runs/pe_tuned`
+(about 5 hours on 12 threads, 11 GB RAM). Use `~/runs/pe` in steps 3-4 to go
+back to the first model.
 
 `MALSIGHT_ML_ENGINE` chooses the model: `auto` (default) uses EMBER2024 when
 the files are there, `ember2018` goes back to the old 51-feature model without

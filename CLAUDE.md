@@ -123,14 +123,20 @@ them; do not run dataset downloads or training unless the students ask for it in
     23.3%, forest 0.9932 / 88.0% / 34.2%, **XGBoost 0.9968 / 94.3% (actual FPR 0.88%) / 54.0%**,
     LightGBM 0.9965 / 92.9% / 41.1%, neural 0.9904 / 84.2% / 47.7% (logistic and neural learn from a
     100,000-row sample).
-  - Chapter 6 reads these from `MALSIGHT_RUNS`; `data/report-runs/` links `ember2018`, `dotnet` and `pe`.
+  - **Tuned XGBoost (13 Dec 2026, `training/tune_xgboost.py`, results `~/runs/pe_tuned`):** 4 settings compared
+    on validation only (bar 0.9399): deep10_lr05 0.9410, deep12_lr05 0.9360, leaves512_lr05 0.9370,
+    **deep8_lr05 0.9415** (depth 8, rate 0.05, colsample 0.5, early stopping, 2,967 trees). Test once:
+    ROC AUC 0.9970 / caught 94.4% (actual FPR 0.84%) / challenge 53.4% (was 0.9968 / 94.3% / 0.88% / 54.0%).
+    Small gain = near the ceiling of these features. **This tuned model is the deployed one.**
+  - Chapter 6 reads these from `MALSIGHT_RUNS`; `data/report-runs/` links `ember2018`, `dotnet`, `pe` and `pe_tuned`.
 - Honest-evaluation rules for the thesis: split by time, never shuffle; thresholds from validation,
   never from test; test once; never quote a `--quick` run; headline metric = malware caught at 1%
   false alarms, plus the false alarms actually seen.
 - **EMBER2024 in the web app (Part 6, done 11 Dec 2026):** `malsight/ml/ember2024.py` scores every PE
-  upload with `~/runs/pe/xgboost.joblib` + `results.json` copied to `/data/models/ember2024/`; extractor
+  upload with `~/runs/pe_tuned/xgboost.joblib` + `results.json` copied to `/data/models/ember2024/` (tuned
+  model since 13 Dec; the earlier `~/runs/pe` model is backed up in `data/model_backups/`); extractor
   vendored from thrember (`malsight/ml/vendor/thrember`, Apache-2.0, identical vectors), threshold
-  0.8504 = 1% false alarms on validation, XGBoost TreeSHAP. `MALSIGHT_ML_ENGINE=auto|ember2024|ember2018`.
+  0.8616 = 1% false alarms on validation (earlier model 0.8504), XGBoost TreeSHAP. `MALSIGHT_ML_ENGINE=auto|ember2024|ember2018`.
   The students chose it as the main model. Comparison on 32 files (same container setup): 13/13 real
   signed Windows binaries benign (ML <= 0.002); malware-like test programs scored 0.93-1.00 (old model
   0.02-0.98); **known limitation:** small unsigned MinGW-built benign programs score high
