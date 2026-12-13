@@ -203,6 +203,9 @@ class Settings:
     DYNAMIC_BACKEND: str = _env("MALSIGHT_DYNAMIC_BACKEND", "projection").lower()
     DYNAMIC_REQUIRE_APPROVAL: bool = _env_bool("MALSIGHT_DYNAMIC_REQUIRE_APPROVAL", True)
     DYNAMIC_TIMEOUT_SECONDS: int = _env_int("MALSIGHT_DYNAMIC_TIMEOUT", 180)
+    # File integrity monitoring + ransomware scoring inside the analysis VM:
+    # seed a lab of office files and decoys, scan before and after the sample.
+    DYNAMIC_GUEST_FIM: bool = _env_bool("MALSIGHT_DYNAMIC_GUEST_FIM", True)
     VMWARE_VMRUN_PATH: str = _env("MALSIGHT_VMRUN_PATH", "")
     VMWARE_VMX_PATH: str = _env("MALSIGHT_VMX_PATH", "")
     VMWARE_SNAPSHOT: str = _env("MALSIGHT_VM_SNAPSHOT", "clean-baseline")

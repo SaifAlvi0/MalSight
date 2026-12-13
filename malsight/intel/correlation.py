@@ -429,6 +429,16 @@ _SELF_EVIDENT_KEYS = frozenset({
 # are the standard maldoc criteria: an auto-run macro that executes and also
 # reaches the network or hides its strings, or a DDE field that runs a command.
 _DECISIVE_COMBINATIONS = (
+    # Observed in a live detonation (simulated events carry no weight, so they
+    # never reach this test): the running sample encrypted the seeded files -
+    # headers destroyed, the ransomware engine's weighted score over its alert
+    # threshold - or destroyed decoys no legitimate program touches.
+    (frozenset({"dynamic.ransomwarebehaviour"}),
+     "ransomware behaviour observed in the sandbox: the running sample encrypted files "
+     "(their headers destroyed) in the analysis VM"),
+    (frozenset({"dynamic.decoyfiletouched"}),
+     "decoy files, which no legitimate program touches, destroyed by the running sample "
+     "in the analysis VM"),
     (frozenset({"office.autoexec_execute", "office.network"}),
      "an auto-run macro that executes code and reaches the network"),
     (frozenset({"office.autoexec_execute", "office.obfuscation"}),

@@ -1,0 +1,39 @@
+title: Ransom Note Dropped Next to User Files
+id: 2c7a9e44-1f3b-4f8f-b4f0-7b8d0c5a1e02
+status: experimental
+description: >
+  A text or HTML file whose name reads like a ransom note is created in a user
+  data folder. One such file is weak; the same name in many folders within
+  seconds is strong - MalSight's ransomware engine counts folders (signal
+  ransom_note, weight 0.15). In a SIEM, correlate this rule by file name over
+  a short window (e.g. 3 or more folders in 60 s).
+references:
+  - https://attack.mitre.org/techniques/T1486/
+  - https://research.splunk.com/endpoint/ada0f478-84a8-4641-a3f1-d82362d6bd71/
+author: MalSight
+date: 2026-12-13
+tags:
+  - attack.impact
+  - attack.t1486
+logsource:
+  category: file_event
+  product: windows
+detection:
+  location:
+    TargetFilename|contains: ['\Users\']
+  note_name:
+    TargetFilename|contains:
+      - 'README'
+      - 'RESTORE'
+      - 'DECRYPT'
+      - 'RECOVER'
+      - 'HOW_TO'
+      - 'HOW-TO'
+      - 'RANSOM'
+      - 'UNLOCK'
+  note_type:
+    TargetFilename|endswith: ['.txt', '.html', '.hta', '.rtf']
+  condition: location and note_name and note_type
+falsepositives:
+  - Software installers and archives that unpack README files
+level: medium

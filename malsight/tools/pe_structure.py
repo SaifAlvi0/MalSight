@@ -900,7 +900,8 @@ def _derive_indicators(data: bytes, pe: PEStructure) -> None:
                 {"name": section.name, "anomalies": section.anomalies}
             )
 
-    if pe.import_count and pe.import_count <= 10:
+    # .NET assemblies import only the CLR loader (mscoree.dll!_CorExeMain).
+    if pe.import_count and pe.import_count <= 10 and not pe.is_dotnet:
         pe.packer_indicators.append(
             {
                 "signal": "minimal_imports",

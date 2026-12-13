@@ -619,7 +619,7 @@ def build_parser() -> argparse.ArgumentParser:
     ransim.add_argument("path")
     ransim.add_argument("--restore", action="store_true", help="decrypt and undo a previous run")
     ransim.add_argument("--rate", type=float, default=20.0, help="files per second (0 = as fast as possible)")
-    ransim.add_argument("--mode", choices=["full", "partial"], default="full")
+    ransim.add_argument("--mode", choices=["full", "partial", "intermittent"], default="full")
     ransim.add_argument("--extension", default=".locked")
     ransim.add_argument("--no-rename", action="store_true", help="encrypt in place")
     ransim.add_argument("--no-notes", action="store_true")

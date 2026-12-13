@@ -43,6 +43,7 @@ from pathlib import Path, PureWindowsPath
 
 from malsight.config import settings
 from malsight.core.exceptions import MalSightError, ToolError
+from malsight.dynamic import guest_fim
 from malsight.core.logging_conf import get_logger
 
 log = get_logger("malsight.dynamic.vmware")
@@ -230,7 +231,7 @@ class Vmrun:
         self.password = password
 
     def _call(self, command: str, *args: str, guest: bool = False, timeout: int = 300,
-              check: bool = True):
+              check: bool = True, leaves_child_running: bool = False):
         from malsight.core.exec_guard import run_tool
 
         argv = ["-T", "ws"]
@@ -242,18 +243,28 @@ class Vmrun:
         return run_tool(
             "vmrun", argv, explicit_path=settings.VMWARE_VMRUN_PATH,
             path_args=tuple(range(len(argv))), secret_args=secret,
-            timeout=timeout, check=check,
+            timeout=timeout, check=check, leaves_child_running=leaves_child_running,
         )
 
     def list_snapshots(self) -> list:
         out = self._call("listSnapshots", check=False)
         return [line.strip() for line in (out.stdout or "").splitlines()[1:] if line.strip()]
 
-    def revert(self, snapshot: str) -> None:
-        self._call("revertToSnapshot", snapshot, timeout=600)
+    def revert(self, snapshot: str, attempts: int = 6, pause: float = 5.0) -> None:
+        # Straight after a hard stop the VM process may still hold its lock
+        # files, and vmrun then refuses the revert; a few seconds later it works.
+        for attempt in range(1, attempts + 1):
+            try:
+                self._call("revertToSnapshot", snapshot, timeout=600)
+                return
+            except ToolError:
+                if attempt == attempts:
+                    raise
+                time.sleep(pause)
 
     def start(self) -> None:
-        self._call("start", "nogui", timeout=600)
+        # vmrun exits once the VM runs; the VM process keeps its output handles.
+        self._call("start", "nogui", timeout=600, leaves_child_running=True)
 
     def stop(self) -> None:
         self._call("stop", "hard", timeout=300, check=False)
@@ -455,8 +466,99 @@ def _offset_ms(first: str, current: str) -> int:
 
 
 # ==========================================================================
-# 4. The detonation itself
+# 4. File integrity monitoring and ransomware detection in the guest
 # ==========================================================================
+_POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+
+def _guest_ps(vm, script: str, *args: str, timeout: int = 300):
+    return vm.run(_POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                  "-File", "{0}\\{1}".format(GUEST_DIR, script), *args, timeout=timeout)
+
+
+def _guest_fim_scan(vm, workdir: str, name: str):
+    """Run the guest scan and bring its result back as a GuestScan."""
+    guest_out = "{0}\\{1}".format(GUEST_DIR, name)
+    result = _guest_ps(vm, guest_fim.SCAN_SCRIPT, "-Out", guest_out)
+    code = getattr(result, "returncode", 0)
+    if code != 0:
+        raise MalSightError("FIM scan failed in the guest (exit {0}): {1}".format(
+            code, (getattr(result, "stdout", "") or "")[-300:]))
+    host_out = Path(workdir) / name
+    vm.copy_out(guest_out, str(host_out))
+    return guest_fim.parse_scan(host_out.read_text(encoding="utf-8", errors="replace"))
+
+
+def _guest_fim_prepare(vm, workdir: str, report):
+    """Seed the lab and take the baseline. Returns the baseline scan, or None
+    when FIM could not run (the detonation then continues without it)."""
+    if not settings.DYNAMIC_GUEST_FIM:
+        return None
+    try:
+        lab = Path(workdir) / guest_fim.LAB_ARCHIVE
+        lab.write_bytes(guest_fim.build_lab_archive())
+        for name, text in ((guest_fim.SEED_SCRIPT, guest_fim.SEED_PS1),
+                           (guest_fim.SCAN_SCRIPT, guest_fim.SCAN_PS1)):
+            (Path(workdir) / name).write_text(text, encoding="utf-8")
+            vm.copy_in(str(Path(workdir) / name), "{0}\\{1}".format(GUEST_DIR, name))
+        guest_lab = "{0}\\{1}".format(GUEST_DIR, guest_fim.LAB_ARCHIVE)
+        vm.copy_in(str(lab), guest_lab)
+        seeded = _guest_ps(vm, guest_fim.SEED_SCRIPT, "-Archive", guest_lab)
+        if getattr(seeded, "returncode", 0) != 0:
+            raise MalSightError("seeding the lab failed (exit {0})".format(seeded.returncode))
+        baseline = _guest_fim_scan(vm, workdir, guest_fim.SCAN_BEFORE)
+        report.artifacts["fim_lab"] = guest_fim.lab_manifest()
+        report.artifacts["fim_baseline_files"] = len(baseline.files)
+        return baseline
+    except (ToolError, MalSightError, OSError) as exc:
+        report.artifacts["fim_error"] = "FIM baseline failed: {0}".format(exc)
+        log.warning("Guest FIM baseline failed", extra={"error": str(exc)})
+        return None
+
+
+def _guest_fim_analyse(before, after, sysmon_events: list, report) -> None:
+    """Compare the scans, replay them with the sample's command lines through
+    the ransomware engine, and add the results to the report."""
+    commands, started = [], None
+    for event in sysmon_events:
+        if event.get("operation") != "ProcessCreate":
+            continue
+        ts = guest_fim.utc_to_epoch((event.get("detail") or {}).get("utc", ""))
+        if ts is None:
+            continue
+        started = ts if started is None else min(started, ts)
+        commands.append((ts, str(event.get("target", ""))))
+    result = guest_fim.analyse(before, after, commands=commands, sample_started=started)
+    report.events.extend(result.dynamic_events)
+    report.artifacts["fim"] = result.summary
+    report.artifacts["ransomware"] = result.ransomware
+    log.info("Guest FIM analysed", extra={
+        "changes": len(result.events), "ransomware": result.ransomware["detected"],
+        "score": result.ransomware["score"]})
+
+
+# ==========================================================================
+# 5. The detonation itself
+# ==========================================================================
+def _boot(vm, snapshot: str, report, attempts: int = 2) -> None:
+    """Revert, start and wait for VMware Tools; if the guest does not come up
+    (seen once: Windows hung after resuming the memory snapshot), power it
+    off, revert and try again before giving up."""
+    for attempt in range(1, attempts + 1):
+        vm.revert(snapshot)
+        vm.start()
+        try:
+            vm.wait_for_tools(timeout=180)
+            if attempt > 1:
+                report.artifacts["boot_retries"] = attempt - 1
+            return
+        except MalSightError:
+            if attempt == attempts:
+                raise
+            log.warning("Guest did not come up; reverting and booting again",
+                        extra={"attempt": attempt})
+            vm.stop()
+
 def detonate(ctx, report) -> None:
     """Run one detonation, filling ``report`` (a DynamicReport) in place."""
     from malsight.core.security import vault
@@ -483,23 +585,27 @@ def detonate(ctx, report) -> None:
     with tempfile.TemporaryDirectory(prefix="malsight_vm_") as workdir:
         host_log = str(Path(workdir) / "sysmon.evtx")
         try:
-            vm.revert(snapshot)
-            vm.start()
-            vm.wait_for_tools()
+            _boot(vm, snapshot, report)
             # Clear what the snapshot recorded before the sample existed, so the
             # export holds only this run.
             vm.run("C:\\Windows\\System32\\wevtutil.exe", "cl", SYSMON_CHANNEL)
             vm.mkdir(GUEST_DIR)
+            # File integrity monitoring: seed the lab and take the baseline
+            # before the sample exists in the guest.
+            fim_ready = _guest_fim_prepare(vm, workdir, report)
             with vault.materialize(ctx.sample_id, suffix=".bin") as host_sample:
                 vm.copy_in(str(host_sample), guest_sample)
             vm.run(guest_sample, wait=False)
             time.sleep(settings.DYNAMIC_TIMEOUT_SECONDS)
+            fim_after = _guest_fim_scan(vm, workdir, guest_fim.SCAN_AFTER) if fim_ready else None
             vm.run("C:\\Windows\\System32\\wevtutil.exe", "epl", SYSMON_CHANNEL, guest_log)
             vm.copy_out(guest_log, host_log)
             records = records_from_evtx(host_log)
             events, stats = sysmon_to_events(records, guest_sample)
             report.events.extend(events)
             report.artifacts["sysmon"] = stats
+            if fim_ready and fim_after is not None:
+                _guest_fim_analyse(fim_ready, fim_after, events, report)
             if not stats["records"]:
                 report.artifacts["warning"] = (
                     "The Sysmon log was empty. Is Sysmon installed and running in the "

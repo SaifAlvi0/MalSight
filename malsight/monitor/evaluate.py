@@ -57,6 +57,10 @@ SCENARIOS = [
     Scenario("ransim-full-20s", "ransomware", "whole-file encryption, 20 files/s", {"rate": 20}),
     Scenario("ransim-partial", "ransomware", "intermittent encryption (first 4 KB only), 20 files/s",
              {"rate": 20, "mode": "partial"}),
+    Scenario("ransim-intermittent16-quiet", "ransomware", "intermittent encryption of every "
+             "other 16-byte block (LockFile), avoids decoys, in place, no notes, 20 files/s",
+             {"rate": 20, "mode": "intermittent", "skip_decoys": True, "extension": "",
+              "notes": False}),
     Scenario("ransim-no-decoys", "ransomware", "avoids the decoy files, 20 files/s",
              {"rate": 20, "skip_decoys": True}),
     Scenario("ransim-in-place-quiet", "ransomware", "avoids decoys, no rename, no notes "

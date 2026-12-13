@@ -296,7 +296,10 @@ def _import_evidence(pe: PEStructure) -> list:
             confidence=0.9, weight=2.2, direction=Direction.SUPPORTING,
             severity="high", attack_technique="T1027",
         ))
-    elif 0 < pe.import_count <= 10:
+    # A .NET assembly imports exactly one function (mscoree.dll!_CorExeMain or
+    # _CorDllMain, the CLR loader); its real dependencies are in the metadata.
+    # A tiny import table means nothing for it, just as an empty one doesn't.
+    elif 0 < pe.import_count <= 10 and not pe.is_dotnet:
         items.append(evidence(
             "import", "pe.minimal_imports", pe.import_count,
             description=(

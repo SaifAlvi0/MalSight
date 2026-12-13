@@ -26,6 +26,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -302,6 +303,7 @@ def run_tool(
     capture_limit: int = MAX_CAPTURE_BYTES,
     secret_args: Sequence[int] = (),
     output_args: Sequence[int] = (),
+    leaves_child_running: bool = False,
 ) -> ToolResult:
     """Execute an allowlisted native tool with sanitised arguments.
 
@@ -325,6 +327,11 @@ def run_tool(
         character-class check - passwords legitimately contain symbols - but
         not the NUL / empty checks, and are replaced by ``***`` in every log
         line and in the returned ``ToolResult.argv``.
+    leaves_child_running:
+        The tool starts a long-lived process and exits (``vmrun start`` starts
+        the VM). Output goes to temporary files instead of pipes and only the
+        tool itself is waited for: the child inherits the output handles, so
+        waiting for the pipes to close would last until the timeout.
     output_args:
         Indices of paths the tool writes (``upx -d -o OUT``). Checked like path
         arguments. In a container, only the parent directory of each one is
@@ -372,13 +379,16 @@ def run_tool(
                "container": settings.TOOL_CONTAINER_IMAGE if container_name else None},
     )
 
+    out_sink = err_sink = subprocess.PIPE
+    if leaves_child_running:
+        out_sink, err_sink = tempfile.TemporaryFile(), tempfile.TemporaryFile()
     try:
         process = subprocess.Popen(  # noqa: S603 - argv is allowlisted + sanitised
             argv,
             shell=False,
             stdin=subprocess.DEVNULL,   # a tool waiting for input (a batch `pause`) would hang
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=out_sink,
+            stderr=err_sink,
             cwd=str(cwd) if cwd else None,
             env=env,
             creationflags=creationflags,
@@ -391,7 +401,11 @@ def run_tool(
         ) from exc
 
     try:
-        raw_out, raw_err = process.communicate(timeout=timeout)
+        if leaves_child_running:
+            process.wait(timeout=timeout)
+            raw_out, raw_err = _read_sink(out_sink), _read_sink(err_sink)
+        else:
+            raw_out, raw_err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         # Kill the whole tree: analyzeHeadless.bat starts java.exe, and killing
         # only the direct child leaves Java running and holding the output
@@ -400,7 +414,11 @@ def run_tool(
         if container_name:
             _remove_container(container_name)
         try:
-            raw_out, raw_err = process.communicate(timeout=30)
+            if leaves_child_running:
+                process.wait(timeout=30)
+                raw_out, raw_err = _read_sink(out_sink), _read_sink(err_sink)
+            else:
+                raw_out, raw_err = process.communicate(timeout=30)
         except subprocess.TimeoutExpired:
             raw_out, raw_err = b"", b""
         duration = int((time.perf_counter() - started) * 1000)
@@ -443,6 +461,15 @@ def run_tool(
     return result
 
 
+def _read_sink(sink) -> bytes:
+    """Read and close a temporary output file used instead of a pipe."""
+    try:
+        sink.seek(0)
+        return sink.read(MAX_CAPTURE_BYTES + 1)
+    finally:
+        sink.close()
+
+
 def _kill_process_tree(process: subprocess.Popen) -> None:
     """End ``process`` and everything it started."""
     if os.name == "nt":
@@ -466,8 +493,11 @@ def _kill_process_tree(process: subprocess.Popen) -> None:
 
 
 # Tools exempt from the address-space ceiling: the JVM behind Ghidra reserves
-# far more virtual memory than it uses and limits its own heap.
-_NO_MEMORY_LIMIT = frozenset({"analyzeheadless"})
+# far more virtual memory than it uses and limits its own heap; vmrun starts the
+# VMware VM process, which maps the guest's whole RAM (4 GB+) and fails under the
+# ceiling with "The operation was canceled". vmrun never parses the sample on the
+# host: it only controls the isolated VM.
+_NO_MEMORY_LIMIT = frozenset({"analyzeheadless", "vmrun"})
 
 
 def _memory_limited(name: str, argv: list[str]) -> list[str]:

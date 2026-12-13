@@ -83,6 +83,7 @@ class InvestigationState:
     tool_implementations: dict = field(default_factory=dict)
     dynamic_done: bool = False
     dynamic_requested: bool = False
+    dynamic_failed: bool = False
     stop_reason: str | None = None
     assessment: AssessmentResult | None = None
 
@@ -264,6 +265,21 @@ class OrchestratorAgent:
             self._collect(run, sample, ctx, state, next_tools, baseline=False,
                           reasons=reasons)
             self.session.commit()
+
+        # An analyst who approved a detonation asked for it: run the sample in
+        # the sandbox even when the static evidence alone was enough to decide.
+        # The sandbox then confirms (or contradicts) the static verdict with
+        # observed behaviour - file encryption, commands, persistence.
+        if self.approved_by and not state.dynamic_done and not state.dynamic_failed \
+                and decision.pipeline is not None and decision.pipeline.name == "pe":
+            self._step(run, Phase.DYNAMIC, "analyst_requested_dynamic",
+                       rationale=("The static evidence was sufficient, but an analyst "
+                                  "approved a live detonation ({0}). Running the sample in "
+                                  "the sandbox to observe its behaviour.").format(
+                           self.approved_by[:200]),
+                       decision="request_dynamic", iteration=state.iteration)
+            if self._maybe_dynamic(run, sample, ctx, state, pe):
+                state.iteration += 1
 
         run.iterations = state.iteration + 1
         run.stop_reason = state.stop_reason
@@ -476,6 +492,8 @@ class OrchestratorAgent:
                        pe: PEStructure) -> bool:
         """Request dynamic analysis. Returns True when telemetry was obtained."""
         step_start = time.perf_counter()
+        if state.dynamic_failed:
+            return False
         state.dynamic_requested = True
         run.dynamic_requested = True
 
@@ -545,6 +563,9 @@ class OrchestratorAgent:
         try:
             report = backend.detonate(detonation)
         except Exception as exc:  # noqa: BLE001
+            # One live attempt per investigation: retrying a failed detonation
+            # every round only repeats the revert-start-run cycle (minutes each).
+            state.dynamic_failed = True
             self._step(run, Phase.DYNAMIC, "dynamic_failed", target=backend.name,
                        rationale="Dynamic analysis failed: {0}".format(exc),
                        decision="failed", status="failed",
@@ -941,6 +962,11 @@ def _behavioural_evidence(report) -> list:
 
 
 def _technique_for_event(event: dict) -> str | None:
+    # Engines that already know the technique (FIM location rules, the
+    # ransomware engine) put it in the event's detail.
+    named = (event.get("detail") or {}).get("attack_technique")
+    if named:
+        return str(named)
     operation = str(event.get("operation", "")).lower()
     target = str(event.get("target", "")).lower()
     if "remotethread" in operation:

@@ -1,0 +1,28 @@
+title: MalSight Decoy (Canary) File Modified, Renamed or Deleted
+id: 9a4e1c3d-5b7f-4e2a-8c6d-3f0b1a2e7c03
+status: experimental
+description: >
+  MalSight seeds decoy files that no legitimate program opens, named to sort
+  first in their folders ("!000_..."), where ransomware enumeration starts.
+  Any change to one is near-certain evidence of ransomware (signal
+  decoy_touched, weight 0.70). Requires Sysmon file-event logging of the decoy
+  paths (events 11, 23, 26) or a FIM agent watching them.
+references:
+  - https://attack.mitre.org/techniques/T1486/
+  - https://arxiv.org/html/2408.16515v1
+author: MalSight
+date: 2026-12-13
+tags:
+  - attack.impact
+  - attack.t1486
+logsource:
+  category: file_event
+  product: windows
+detection:
+  decoy:
+    TargetFilename|contains:
+      - '\MalSightLab\!000_'
+  condition: decoy
+falsepositives:
+  - Backup or antivirus software reading the decoys (reads do not create file events)
+level: critical

@@ -150,7 +150,7 @@ Each scenario runs on a fresh lab, with the real sensor and the real engine. The
 written to `data/reports/monitor_evaluation_<time>.md` and `.json`.
 
 - **Ransomware scenarios:**
-  - whole-file and partial encryption;
+  - whole-file, first-4-KB and every-other-16-byte (LockFile) encryption;
   - fast (no rate limit) and slow (2 files/s, evasive);
   - avoiding the decoys;
   - no rename and no notes (encrypting in place);
@@ -160,23 +160,30 @@ written to `data/reports/monitor_evaluation_<time>.md` and `.json`.
 - **Metrics:** detection rate, false alarms, median and maximum time to detect, files lost before
   the alert. The same metrics are also computed for an entropy-only detector.
 
-Measured on this machine (8 Dec 2026, 5 repeats per scenario, 120-file lab, report
-`data/reports/monitor_evaluation_20261208-132811.md`):
+Measured on this machine (13 Dec 2026, 5 repeats per scenario, 120-file lab, with the
+intermittent-encryption rule, report `data/reports/monitor_evaluation_20261213-092447.md`; the
+8 Dec run without the LockFile scenario gave 35/35 and 0/40 with the same times):
 
 | | MalSight | Entropy only |
 |---|---|---|
-| Ransomware runs detected | 35/35 | 35/35 |
+| Ransomware runs detected | 40/40 | 40/40 |
 | False alarms on benign work | **0/40** | 30/40 |
 
 | Scenario | Median time to detect | Median files lost |
 |---|---|---|
-| Whole-file, 20 files/s (decoy hit) | 0.29 s | 7 |
+| Whole-file, 20 files/s (decoy hit) | 0.30 s | 7 |
 | Intermittent (first 4 KB), 20 files/s | 0.30 s | 7 |
-| Avoids decoys, 20 files/s | 0.54 s | 12 |
-| Avoids decoys, no rename, no notes | 1.09 s | 23 |
+| Every other 16 bytes (LockFile), no decoys, in place, no notes | 1.05 s | 22 |
+| Avoids decoys, 20 files/s | 0.59 s | 13 |
+| Avoids decoys, no rename, no notes | 1.04 s | 22 |
 | Avoids decoys, shadow-copy script + dropper | 0.45 s | 10 |
 | Avoids decoys, slow (2 files/s) | 2.24 s | 5 |
-| Unthrottled (all 132 files in ~0.1 s) | 0.29 s | 132 |
+| Unthrottled (all 132 files in ~0.1 s) | 0.27 s | 132 |
+
+The LockFile scenario is caught in this lab with or without the new rule, because most lab files
+are compressed formats that still look random after intermittent encryption. On text/CSV data the
+rule decides: 60 records encrypted LockFile-style scored 0.20 without it (no alert) and alerted
+after 15 files with it (`docs/DYNAMIC_RANSOMWARE.md`, section 1).
 
 **How the times are measured.** Time to detect runs from the moment the first suspicious file was
 written (its modification time) to the wall-clock moment of the alert, so it includes the operating

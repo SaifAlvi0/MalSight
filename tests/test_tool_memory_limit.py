@@ -36,6 +36,17 @@ def test_ghidra_is_exempt(prlimit):
     assert exec_guard._memory_limited("analyzeHeadless", argv) == argv
 
 
+def test_vmrun_is_exempt(prlimit):
+    # vmrun starts the VM process, which maps the guest's RAM; under the ceiling
+    # VMware cancels the start ("The operation was canceled").
+    argv = ["/home/u/vmware-fix/vmrun", "-T", "ws", "start", "/vm/win10.vmx", "nogui"]
+    assert exec_guard._memory_limited("vmrun", argv) == argv
+
+
+def test_other_tools_keep_the_ceiling_next_to_vmrun(prlimit):
+    assert exec_guard._memory_limited("yara", ["yara", "r", "f"])[0] == "/usr/bin/prlimit"
+
+
 def test_zero_disables_the_ceiling(prlimit, monkeypatch):
     monkeypatch.setattr(settings, "TOOL_MEMORY_LIMIT_MB", 0)
     assert exec_guard._memory_limited("capa", ["capa", "f"]) == ["capa", "f"]

@@ -121,3 +121,46 @@ encrypted `.zip`).
 
 If a revert ever fails, MalSight logs `FAILED TO REVERT THE ANALYSIS VM` and
 the investigation shows `reverted: false`. Revert it by hand immediately.
+
+---
+
+## Ubuntu host (VMware Workstation 17.6.4 for Linux) - set up 13 Dec 2026
+
+The guide above was written on Windows. On the Ubuntu laptop (kernel 7.0) the same VM runs
+under VMware Workstation for Linux. What was different, in order:
+
+1. **Install** (your step, needs sudo): `chmod +x VMware-Workstation-Full-17.6.4-*.bundle`, then
+   `sudo ./VMware-Workstation-Full-17.6.4-*.bundle`. Licence: *Personal Use*.
+2. **Kernel drivers.** `vmnet` builds; `vmmon` 17.6.4 does not build on kernel 7.0 (the kernel no
+   longer reads `EXTRA_CFLAGS`; `del_timer_sync` became `timer_delete_sync` and `rdmsrl_safe`
+   became `rdmsrq_safe`). `sh training/lab/vmware_linux/patch_vmmon.sh` patches a copy of VMware's own vmmon source into `~/vmware-fix/` (and writes the vmrun wrapper of step 3); then
+   `sudo ~/vmware-fix/install-vmmon-fix.sh` (keeps the original as `vmmon.tar.orig`). Run it again
+   after every kernel update.
+3. **vmrun needs `libxml2.so.2`**; Ubuntu 26.04 only has `libxml2.so.16`. VMware ships its own
+   copy, so `~/vmware-fix/vmrun` is a two-line wrapper that points vmrun at it. In `.env`:
+   `MALSIGHT_VMRUN_PATH=/home/deadsec/vmware-fix/vmrun`.
+4. **The VM** was copied (not moved) from `D:\Virtual machines\windows` to
+   `/mnt/e/VMs/win10-sandbox/` (D: stays untouched as the backup). `vm-harden --apply` was run on
+   the copy; the second adapter (VMnet3, which does not exist on Ubuntu) was **removed**, so the
+   guest has no network at all. `vm-check`: **SAFE TO DETONATE IN**.
+5. **Guest preparation** (Sysmon 15.3 with SwiftOnSecurity's config, PowerShell script-block
+   logging on, Windows Firewall off, Defender real-time / tamper / cloud / sample submission off)
+   was done inside the guest; then the snapshot **`clean-baseline`** was taken with Windows running
+   (a revert resumes a running desktop in about 5 s).
+6. **`.env`** (you fill in the login): `MALSIGHT_VMX_PATH=/mnt/e/VMs/win10-sandbox/Windows 10 x64.vmx`,
+   `MALSIGHT_VM_SNAPSHOT=clean-baseline`, `MALSIGHT_VM_USER`, `MALSIGHT_VM_PASSWORD`.
+   `python main.py status` must show `vmware   ready`.
+7. **Run MalSight locally, not in Docker,** for live detonations:
+   `MALSIGHT_DYNAMIC_BACKEND=vmware .venv/bin/python main.py serve --host 127.0.0.1 --port 8001`.
+   The trained models must be in the local `data/models/` too (copied 13 Dec: `ember2024/` from
+   `~/runs/pe_tuned`, the EMBER 2018 model from `/mnt/e/Malsight/data/models`).
+
+Fixes made in MalSight while doing this (all in git): `vmrun` is exempt from the 6 GB per-tool
+memory ceiling (the VM process maps the guest's RAM); `vmrun start` no longer waits on the output
+pipe the VM process keeps open (it hung for the full 10-minute timeout); revert retries for a few
+seconds after a hard stop; a guest that does not come up is reverted and booted once more; a failed
+detonation is not retried every round.
+
+**Ransomware and FIM inside the VM:** see [DYNAMIC_RANSOMWARE.md](DYNAMIC_RANSOMWARE.md).
+Test programs: `.venv/bin/python training/lab/build_dynamic_lab.py` (compiles them inside the VM),
+then `.venv/bin/python training/lab/eval_dynamic_lab.py` (detonates each one live).

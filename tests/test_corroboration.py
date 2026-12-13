@@ -106,3 +106,21 @@ def test_indicator_also_in_plain_text_is_not_concealed():
 
 def test_compiler_stack_noise_is_not_concealed():
     assert _floss_evidence(stack=["F0056514", "Lucida C"], decoded=["kpnJ"]) == []
+
+
+def test_ransomware_observed_in_the_sandbox_is_decisive():
+    """The running sample encrypted the seeded lab in the VM: malicious, whatever
+    the structural model says."""
+    observed = _ev("fim", "T1486", severity="critical", weight=3.0,
+                   key="dynamic.ransomwarebehaviour")
+    result = _correlate([observed], model_probability=0.03)
+    assert result.verdict == "malicious"
+
+
+def test_projected_ransomware_is_not_decisive():
+    """A projection (nothing executed) carries no weight, so it can never decide."""
+    projected = _ev("dynamic", "T1486", severity="informational", weight=0.0,
+                    key="dynamic.ransomwarebehaviour")
+    projected["direction"] = "neutral"
+    result = _correlate([projected], model_probability=0.03)
+    assert result.verdict != "malicious"

@@ -1,0 +1,42 @@
+title: Shadow Copy or Backup Deletion (Ransomware Recovery Inhibition)
+id: 6f1d2b0e-6c2a-4c8e-9d61-2a1f6b6f9a01
+status: experimental
+description: >
+  Command lines that destroy Volume Shadow Copies, the backup catalog or the
+  Windows recovery environment - what ransomware runs before or while it
+  encrypts (T1490). MalSight raises the same signal (weight 0.30) from the
+  sample's Sysmon process tree during a detonation and from scripts dropped
+  into a monitored folder.
+references:
+  - https://attack.mitre.org/techniques/T1490/
+  - https://www.nccoe.nist.gov/publication/1800-26/
+author: MalSight
+date: 2026-12-13
+tags:
+  - attack.impact
+  - attack.t1490
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  vssadmin:
+    CommandLine|contains|all: ['vssadmin', 'delete', 'shadows']
+  vssadmin_resize:
+    CommandLine|contains|all: ['vssadmin', 'resize', 'shadowstorage']
+  wmic:
+    CommandLine|contains|all: ['wmic', 'shadowcopy', 'delete']
+  powershell_wmi:
+    CommandLine|contains|all: ['Win32_ShadowCopy']
+    CommandLine|contains: ['Delete', 'Remove-']
+  bcdedit:
+    CommandLine|contains|all: ['bcdedit', '/set']
+    CommandLine|contains: ['recoveryenabled no', 'bootstatuspolicy ignoreallfailures']
+  wbadmin:
+    CommandLine|contains|all: ['wbadmin', 'delete']
+    CommandLine|contains: ['catalog', 'systemstatebackup', 'backup']
+  reagentc:
+    CommandLine|contains|all: ['reagentc', '/disable']
+  condition: 1 of them
+falsepositives:
+  - Administrators resizing shadow storage or rebuilding the backup catalog (rare, scheduled)
+level: high

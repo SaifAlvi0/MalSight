@@ -416,6 +416,89 @@
 <!-- ---------- behaviour ---------- -->
 <section data-panel="behaviour" class="stack-sm" hidden>
   {% if dynamic %}
+  {% set art = dynamic.artifacts or {} %}
+  {% set rw = art.get('ransomware') %}
+  {% set fim = art.get('fim') %}
+  {% if rw or fim or art.get('fim_error') %}
+  {% set signal_label = {
+    'encrypted_content': 'Files became encrypted (header lost, entropy up)',
+    'mass_modification': 'Many files changed in a short window',
+    'extension_cluster': 'Files renamed to one new extension',
+    'ransom_note': 'The same note dropped in many folders',
+    'recovery_inhibition': 'Backups / shadow copies destroyed (T1490)',
+    'decoy_touched': 'A decoy file was touched'} %}
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Ransomware &amp; file integrity <span class="muted">inside the VM</span></h3>
+      {% if rw and rw.detected %}<span class="tag is-danger">ransomware behaviour detected</span>
+      {% elif rw %}<span class="tag">no ransomware behaviour</span>{% endif %}
+    </div>
+    <div class="panel-body stack-sm">
+      {% if art.get('fim_error') %}
+      <div class="notice notice-amber"><strong>File integrity monitoring did not run.</strong> {{ art.get('fim_error') }}</div>
+      {% endif %}
+      {% if rw %}
+      <div class="figures">
+        <div class="figure lead {{ 'tone-red' if rw.detected else 'tone-none' }}">
+          <div class="figure-label">Ransomware score</div>
+          <div class="figure-value">{{ '%.2f'|format(rw.score) }}</div>
+          <div class="figure-foot">alert at {{ '%.2f'|format(rw.threshold) }}; peak {{ '%.2f'|format(rw.peak_score) }}</div>
+        </div>
+        <div class="figure {{ 'tone-red' if rw.detected else 'tone-none' }}">
+          <div class="figure-label"><i aria-hidden="true"></i>Time to detect</div>
+          <div class="figure-value">{% if rw.time_to_detect_s is not none %}{{ '%.2f'|format(rw.time_to_detect_s) }}<small> s</small>{% else %}—{% endif %}</div>
+          <div class="figure-foot">first suspicious change → alert</div>
+        </div>
+        <div class="figure {{ 'tone-red' if rw.detected else 'tone-none' }}">
+          <div class="figure-label"><i aria-hidden="true"></i>Files lost before the alert</div>
+          <div class="figure-value">{{ rw.files_lost_before_alert if rw.files_lost_before_alert is not none else '—' }}</div>
+          <div class="figure-foot">of {{ fim.encrypted if fim else 0 }} encrypted in total</div>
+        </div>
+        <div class="figure tone-none">
+          <div class="figure-label"><i aria-hidden="true"></i>Entropy-only detector</div>
+          <div class="figure-value">{{ rw.entropy_only_would_flag }}</div>
+          <div class="figure-foot">files it would flag (header ignored)</div>
+        </div>
+      </div>
+      {% endif %}
+      {% if fim %}
+      <dl class="kv kv-cols">
+        <div><dt>Files watched</dt><dd class="num">{{ fim.files_before }} → {{ fim.files_after }}</dd></div>
+        <div><dt>Created / modified</dt><dd class="num">{{ fim.created }} / {{ fim.modified }}</dd></div>
+        <div><dt>Renamed / deleted</dt><dd class="num">{{ fim.renamed }} / {{ fim.deleted }}</dd></div>
+        <div><dt>Encrypted (headers lost)</dt><dd class="num">{{ fim.encrypted }} ({{ fim.headers_lost }})</dd></div>
+        <div><dt>Mean entropy of encrypted files</dt><dd class="num">{% if fim.entropy_before_mean is not none %}{{ fim.entropy_before_mean }} → {{ fim.entropy_after_mean }} bits/byte{% else %}—{% endif %}</dd></div>
+        <div><dt>Changes spread over</dt><dd class="num">{{ fim.change_span_s }} s</dd></div>
+        <div><dt>New extensions</dt><dd class="mono xsmall">{{ fim.new_extensions|join(', ') or '—' }}</dd></div>
+        <div><dt>Decoys touched</dt><dd class="{{ 'text-red' if fim.decoys_touched }}">{{ fim.decoys_touched|length }}</dd></div>
+        <div><dt>ATT&amp;CK locations changed</dt><dd>{{ fim.attack_locations|join(', ') or '—' }}</dd></div>
+        {% if rw and rw.first_suspicious_after_start_s is not none %}<div><dt>First suspicious change</dt><dd class="num">+{{ rw.first_suspicious_after_start_s }} s after start</dd></div>{% endif %}
+      </dl>
+      {% endif %}
+      {% if rw and rw.signals %}
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Signal</th><th>Contribution</th><th>Evidence</th></tr></thead>
+          <tbody>
+          {% for name, s in rw.signals.items()|sort(attribute='1.value', reverse=True) %}
+            <tr>
+              <td><strong>{{ signal_label.get(name, name) }}</strong><div class="xsmall muted">weight {{ s.weight }}</div></td>
+              <td class="nowrap" style="min-width: 140px">
+                <div class="num">{{ '%.2f'|format(s.value) }}</div>
+                <div class="meter v-malicious"><span style="width: {{ (100 * s.value / s.weight)|round(0) if s.weight else 0 }}%"></span></div>
+              </td>
+              <td>{{ s.summary }}
+                {% if s.examples %}<div class="mono xsmall muted mt-4">{% for x in s.examples[:3] %}<div class="truncate">{{ x }}</div>{% endfor %}</div>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if rw %}<p class="xsmall muted">Method: {{ rw.method }}. MalSight seeded {{ (art.get('fim_lab') or {}).get('files', 0) }} office files and {{ ((art.get('fim_lab') or {}).get('decoys') or [])|length }} decoys into the guest before the sample ran, and scanned them before and after.</p>{% endif %}
+    </div>
+  </div>
+  {% endif %}
   <div class="panel">
     <div class="panel-head">
       <h3>{{ 'Behavioural projection' if dynamic.simulated else 'Behavioural analysis' }} <span class="muted">{{ dynamic.backend }}</span></h3>
@@ -451,7 +534,7 @@
             <td><span class="tag">{{ e.source }}</span></td>
             <td class="small">{{ e.operation }}</td>
             <td class="mono xsmall break">{{ e.target }}</td>
-            <td class="xsmall muted">{{ (e.detail or {}).get('derived_from', '') }}</td>
+            <td class="xsmall muted">{{ (e.detail or {}).get('derived_from', '') or (e.detail or {}).get('attack_technique', '') }}</td>
             <td>{{ severity_badge(e.severity) }}</td>
           </tr>
           {% endfor %}

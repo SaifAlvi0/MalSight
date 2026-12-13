@@ -61,6 +61,12 @@ WINDOW_SECONDS = 10.0
 QUIET_SECONDS = 30.0
 
 HIGH_ENTROPY = 7.2
+# Intermittent encryption (LockFile encrypts every other 16 bytes; BlackCat's
+# "dot pattern" modes) keeps the whole-file entropy below HIGH_ENTROPY on
+# purpose: a 30 KB text file measured 3.96 -> 6.79 bits/byte. What it cannot
+# avoid is destroying the file's header and raising its entropy sharply, so
+# that pair counts as encryption too.
+INTERMITTENT_JUMP = 1.5
 MIN_ENCRYPTED_SIZE = 256
 NOTE_MAX_BYTES = 64 * 1024
 
@@ -100,7 +106,9 @@ def encryption_strength(event: FimEvent) -> float:
     """How strongly one change looks like encryption: 1.0, 0.5 or 0.0.
 
     1.0 - an existing file of a known type lost its header and became random
-          (whole file or its first 4 KB): what ransomware does.
+          (whole file or its first 4 KB): what ransomware does. Also when it
+          lost its header and its entropy rose by INTERMITTENT_JUMP or more
+          without reaching HIGH_ENTROPY: intermittent encryption.
     0.5 - a new or untyped file that is random and has no known format: what
           ransomware that writes a new file and deletes the original does, but
           also what other encryption tools produce.
@@ -110,10 +118,15 @@ def encryption_strength(event: FimEvent) -> float:
     after = event.after
     if event.action == "deleted" or after is None or after.size < MIN_ENCRYPTED_SIZE:
         return 0.0
-    random_looking = max(after.entropy, after.head_entropy) >= HIGH_ENTROPY
-    if not random_looking or after.real_type != "data":
-        return 0.0
     before = event.before
+    random_looking = max(after.entropy, after.head_entropy) >= HIGH_ENTROPY
+    if after.real_type != "data":
+        return 0.0
+    if not random_looking:
+        if before is not None and before.real_type not in ("data", "empty") \
+                and after.entropy - before.entropy >= INTERMITTENT_JUMP:
+            return 1.0
+        return 0.0
     if before is not None and before.real_type not in ("data", "empty"):
         return 1.0
     if before is not None and before.real_type == "data" \

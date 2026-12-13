@@ -34,6 +34,8 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/intel/virustotal.py` | VirusTotal comparison: hash only, on request, audited, **never changes MalSight's verdict** |
 | `malsight/ml/` | Classifier, datasets (EMBER loader), synthetic data, SHAP explainer |
 | `malsight/dynamic/vmware.py` | VMware backend: `vmrun` revert/start/copy/run, Sysmon log export (`wevtutil epl`), `.evtx` -> events (process, network, file, registry, DNS); `vm-check` / `vm-harden` isolation checks of the `.vmx` |
+| `malsight/dynamic/guest_fim.py` | **Mode A FIM + ransomware in the VM (13 Dec 2026):** seeds a lab (55 office files + 3 decoys) into the guest, PowerShell/C# scan before and after the sample (SHA-256, entropy, first-4-KB entropy, chi-square, header), diff + rename pairing, replay through the ransomware engine with Sysmon command lines; evidence `RansomwareBehaviour` (T1486, decisive), `DecoyFileTouched`, `RansomNoteDropped`. Guide: `docs/DYNAMIC_RANSOMWARE.md` |
+| `malsight/intel/sigma.py`, `rules/sigma/` | Three Sigma rules (T1490 recovery inhibition, ransom note, decoy touched) and a small matcher used by `tests/test_sigma_rules.py` |
 | `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
 | `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
 | `malsight/core/` | `security.py` (SC-1 vault), `exec_guard.py` (SC-2), path containment (SC-3), exceptions |
@@ -149,15 +151,20 @@ them; do not run dataset downloads or training unless the students ask for it in
 - Current design: MalSight's own VMware backend (`vmrun` + Sysmon), approval required per sample
   (`MALSIGHT_DYNAMIC_REQUIRE_APPROVAL`), settings `MALSIGHT_VMRUN_PATH`, `MALSIGHT_VMX_PATH`,
   `MALSIGHT_VM_SNAPSHOT`, `MALSIGHT_VM_USER`, `MALSIGHT_VM_PASSWORD` (user fills in `.env`).
-- VMs on the laptop (VMware Workstation 17.6.4): Windows 10 (analysis guest), Kali (INetSim fake
-  internet + Wireshark), Ubuntu. The Windows 10 VM **failed `vm-check`**: NAT on ethernet0 plus VMnet3
-  on ethernet1, shared folder on, copy-paste / drag-and-drop not disabled, USB controller, no snapshot.
-  `vm-harden --apply` is the student's own step. Guest needs VMware Tools, Sysmon with a full config,
-  auto-logon of the analysis account, Defender off inside the guest only, a clean snapshot.
+- **Working on Ubuntu since 13 Dec 2026** (VMware Workstation 17.6.4 for Linux, chosen by the students).
+  vmmon patched for kernel 7.0 (`training/lab/vmware_linux/patch_vmmon.sh` -> `~/vmware-fix/`, install
+  with sudo), vmrun wrapper `~/vmware-fix/vmrun` (libxml2.so.2). Win10 VM **copied** from
+  `D:\Virtual machines\windows` to `/mnt/e/VMs/win10-sandbox/` (D: original untouched); `vm-harden --apply`
+  run by the student on the copy, network adapter removed (no network at all), Sysmon 15.3
+  (SwiftOnSecurity config), PowerShell script-block logging, firewall off, Defender off inside the guest,
+  snapshot `clean-baseline` (taken running). `vm-check`: SAFE TO DETONATE IN; `status`: vmware ready.
+  Guest login only in `.env`. Live runs need the **local** server (Docker cannot reach VMware) and the
+  models in local `data/models/` (copied 13 Dec). Kali/INetSim not set up on Ubuntu (future work).
+  Ubuntu steps: `docs/VM_SETUP.md` (last section). E: has about 21 GB free; the VM disk can grow to 107 GB.
 - The supervisor considers CAPEv2 "just another tool". **Decision: drop CAPE for the defence** and build
   the new detection engines on our own VMware + Sysmon backend. CAPE / KVM on Ubuntu is post-defence.
-- On Ubuntu the VMs need VMware Workstation for Linux or a move to KVM; check which the students choose
-  before changing `vmware.py`.
+- Live evaluation (13 Dec 2026, `training/lab/eval_dynamic_lab.py`, 3 repeats, harmless programs compiled
+  inside the VM by `training/lab/build_dynamic_lab.py`): see `docs/DYNAMIC_RANSOMWARE.md` section 4.
 
 ## 7. FYP-II report
 
@@ -259,6 +266,10 @@ with token `MALSIGHT_SENSOR_TOKEN`, hand-off of dropped files to the agent, harm
 Evaluation (5 repeats): 35/35 ransomware runs detected, 0/40 benign runs alerted (entropy-only baseline: 30/40
 false alarms), median time to detect 0.29-1.09 s (2.24 s for a slow attack); report in docs/MONITORING.md. Not built yet: fileless engine (needs Sysmon / Windows events), Sigma export, Wazuh, Windows-VM
 sensor run. Scope still to be confirmed with the supervisor in writing.
+Status (13 Dec 2026): **ransomware + FIM inside the analysis VM (Mode A) built and measured live**; new
+intermittent-encryption rule (header lost + entropy +1.5 bits; LockFile-style encryption of text/CSV
+evaded the old engine); Mode B re-evaluated with it: 40/40 detected, still 0/40 false alarms; Sigma
+rules for the three detections. Fileless engine, Wazuh and PromptLock integration still not built.
 scope proposal with an architecture diagram was offered).
 
 ## 9. The Ubuntu machine

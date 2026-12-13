@@ -180,13 +180,27 @@ def _ctr(key: bytes, nonce: bytes, data: bytes) -> bytes:
     return encryptor.update(data) + encryptor.finalize()
 
 
+def _transform(key: bytes, nonce: bytes, data: bytes, mode: str) -> bytes:
+    """Encrypt (or, being a stream cipher, decrypt) according to ``mode``."""
+    if mode == "full":
+        return _ctr(key, nonce, data)
+    if mode == "partial":
+        return _ctr(key, nonce, data[:4096]) + data[4096:]
+    # "intermittent": every other 16-byte block, as LockFile does.
+    stream = _ctr(key, nonce, bytes(len(data)))
+    return bytes((b ^ k) if (i // 16) % 2 == 0 else b
+                 for i, (b, k) in enumerate(zip(data, stream)))
+
+
 def ransim(path: Path, *, rate: float = 20.0, mode: str = "full", extension: str = ".locked",
            notes: bool = True, inhibit: bool = False, payload: bool = False,
            skip_decoys: bool = False, limit: int = 0, log=print) -> dict:
     """Encrypt the lab's files the way ransomware does. Reversible with :func:`restore`.
 
     mode "full" encrypts whole files; "partial" only the first 4 KB
-    (intermittent encryption, as LockBit / BlackCat do to be fast).
+    (intermittent encryption, as LockBit / BlackCat do to be fast);
+    "intermittent" every other 16-byte block (LockFile), which keeps a text
+    file's entropy below the usual "random" threshold.
     ``skip_decoys`` makes the simulator avoid the decoy files - smarter
     ransomware - to measure detection without them.
     """
@@ -194,8 +208,8 @@ def ransim(path: Path, *, rate: float = 20.0, mode: str = "full", extension: str
     state_file = lab / STATE
     if state_file.exists():
         raise LabError("The lab is already encrypted; run --restore first")
-    if mode not in ("full", "partial"):
-        raise LabError("mode must be full or partial")
+    if mode not in ("full", "partial", "intermittent"):
+        raise LabError("mode must be full, partial or intermittent")
     key = os.urandom(32)
     manifest = {"key": key.hex(), "mode": mode, "files": [], "notes": [], "dropped": []}
     started_wall, started = time.time(), time.monotonic()
@@ -221,11 +235,7 @@ def ransim(path: Path, *, rate: float = 20.0, mode: str = "full", extension: str
     for done, target in enumerate(targets):
         _pace(rate, started, done)
         nonce = os.urandom(16)
-        data = target.read_bytes()
-        if mode == "full":
-            data = _ctr(key, nonce, data)
-        else:
-            data = _ctr(key, nonce, data[:4096]) + data[4096:]
+        data = _transform(key, nonce, target.read_bytes(), mode)
         target.write_bytes(data)
         locked = target.with_name(target.name + extension) if extension else target
         if locked != target:
@@ -260,11 +270,8 @@ def restore(path: Path, *, log=print) -> dict:
         locked_path, original_path = Path(locked), Path(original)
         if not locked_path.exists() or lab not in locked_path.resolve().parents:
             continue
-        data = locked_path.read_bytes()
-        if manifest["mode"] == "full":
-            data = _ctr(key, bytes.fromhex(nonce), data)
-        else:
-            data = _ctr(key, bytes.fromhex(nonce), data[:4096]) + data[4096:]
+        data = _transform(key, bytes.fromhex(nonce), locked_path.read_bytes(),
+                          manifest["mode"])
         if locked_path != original_path:
             locked_path.unlink()
         original_path.write_bytes(data)
