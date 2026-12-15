@@ -40,6 +40,13 @@ def _vmx(tmp_path, text, name="vm.vmx"):
 
 
 # --------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _no_desktop(monkeypatch):
+    """Never open the real VMware Workstation window from a test."""
+    monkeypatch.setattr(vmware.settings, "VMWARE_OPEN_WINDOW", False)
+
+
 class TestIsolationPreflight:
     def test_isolated_vm_passes(self, tmp_path):
         report = vmware.inspect_vmx(_vmx(tmp_path, ISOLATED), host_adapters=set())
@@ -182,7 +189,7 @@ class _RecordingVmrun:
     def start(self): self._rec("start")
     def stop(self): self._rec("stop")
     def wait_for_tools(self, timeout=300): self._rec("wait_for_tools")
-    def mkdir(self, path): self._rec("mkdir", path)
+    def mkdir(self, path, **_): self._rec("mkdir", path)
     def copy_in(self, host, guest): self._rec("copy_in", guest)
     def copy_out(self, guest, host): self._rec("copy_out", guest)
 
@@ -241,6 +248,32 @@ class TestDetonationSequence:
         names = [c[0] for c in _RecordingVmrun.calls]
         assert names[-2:] == ["stop", "revert"]
         assert report.reverted is True
+
+    def test_a_guest_that_freezes_mid_run_is_run_again(self, configured, monkeypatch):
+        """Seen live on 15 Dec 2026: the VM answered at boot and froze later."""
+        runs = []
+        original = vmware._detonate_once
+
+        def freezes_once(*args):
+            runs.append(1)
+            if len(runs) == 1:
+                args[3].reverted = True
+                args[3].events.append({"operation": "half a run"})
+                raise vmware.GuestLost("the guest stopped answering")
+            return original(*args)
+        monkeypatch.setattr(vmware, "_detonate_once", freezes_once)
+        report = sandbox.DynamicReport(backend="vmware", simulated=False)
+        vmware.detonate(_ctx(), report)
+        assert len(runs) == 2 and report.artifacts["run_restarts"] == 1
+        assert not any(e["operation"] == "half a run" for e in report.events)
+
+    def test_a_guest_that_keeps_freezing_is_an_error_not_a_result(self, configured, monkeypatch):
+        def frozen(*args):
+            args[3].reverted = True
+            raise vmware.GuestLost("the guest stopped answering")
+        monkeypatch.setattr(vmware, "_detonate_once", frozen)
+        with pytest.raises(MalSightError, match="stopped answering"):
+            vmware.detonate(_ctx(), sandbox.DynamicReport(backend="vmware", simulated=False))
 
     def test_unisolated_vm_is_refused_before_anything_runs(self, configured):
         configured.write_text(UNSAFE, encoding="utf-8")

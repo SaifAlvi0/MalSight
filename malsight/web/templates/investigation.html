@@ -419,6 +419,103 @@
   {% set art = dynamic.artifacts or {} %}
   {% set rw = art.get('ransomware') %}
   {% set fim = art.get('fim') %}
+  {% set bh = art.get('behaviour') %}
+  {% if art.get('behaviour_error') or art.get('warning') %}
+  <div class="notice notice-amber">{{ art.get('behaviour_error') or '' }} {{ art.get('warning') or '' }}</div>
+  {% endif %}
+  {% if bh %}
+  {% set bad = bh.verdict == 'Ransomware' %}
+  <div class="panel">
+    <div class="panel-head">
+      <h3>Ransomware risk score <span class="muted">MalSight behaviour engine</span></h3>
+      <span class="tag {{ 'is-danger' if bad else 'is-warn' if bh.verdict in ('Suspicious', 'Inconclusive') else '' }}">{{ bh.verdict }}</span>
+    </div>
+    <div class="panel-body stack-sm">
+      <p>{{ bh.summary }}</p>
+      <div class="figures">
+        <div class="figure lead {{ 'tone-red' if bad else 'tone-none' }}">
+          <div class="figure-label">Risk score</div>
+          <div class="figure-value">{{ bh.score }}<small> / 100</small></div>
+          <div class="figure-foot">confidence {{ '%.2f'|format(bh.confidence) }}; 75 and above is ransomware</div>
+        </div>
+        <div class="figure {{ 'tone-red' if bh.encryption_class else 'tone-none' }}">
+          <div class="figure-label"><i aria-hidden="true"></i>Encryption pattern</div>
+          <div class="figure-value">{{ bh.encryption_class or '—' }}</div>
+          <div class="figure-foot">{{ {'A': 'overwrites files in place', 'B': 'moves, encrypts, moves back', 'C': 'encrypted copy, original deleted'}.get(bh.encryption_class, 'no encryption seen') }}</div>
+        </div>
+        <div class="figure {{ 'tone-red' if bad else 'tone-none' }}">
+          <div class="figure-label"><i aria-hidden="true"></i>Files hit before the verdict</div>
+          <div class="figure-value">{{ bh.timing.files_hit_before_verdict if bh.timing.files_hit_before_verdict is not none else '—' }}</div>
+          <div class="figure-foot">of {{ bh.totals.transformed }} in total{% if bh.timing.time_to_verdict_s is not none %}; verdict after {{ '%.2f'|format(bh.timing.time_to_verdict_s) }} s{% endif %}</div>
+        </div>
+        <div class="figure {{ 'tone-red' if bh.alerts else 'tone-none' }}">
+          <div class="figure-label"><i aria-hidden="true"></i>Rules fired</div>
+          <div class="figure-value">{{ bh.alerts|length }}</div>
+          <div class="figure-foot">{{ bh.indicators|length }} indicators</div>
+        </div>
+      </div>
+      {% if bh.breakdown %}
+      <div class="table-scroll"><table class="table">
+        <thead><tr><th>Where the score comes from</th><th>Evidence</th><th class="r">Points</th><th class="r">Cap</th><th class="r">Share of score</th></tr></thead>
+        <tbody>
+        {% for r in bh.breakdown %}<tr><td><strong>{{ r.label }}</strong></td>
+          <td class="small">{% for i in r['items'] %}{{ i.what }}: {{ i.count }}{{ '; ' if not loop.last }}{% endfor %}</td>
+          <td class="r num">{{ '%.1f'|format(r.points) }}</td><td class="r num muted">{{ r.cap }}</td><td class="r num">{{ r.share }}</td></tr>{% endfor %}
+        <tr><td><strong>Risk score</strong></td><td class="small muted">100 × (1 − e<sup>−points/41</sup>)</td><td class="r num">{{ '%.1f'|format(bh.raw) }}</td><td></td><td class="r num"><strong>{{ bh.score }}</strong></td></tr>
+        </tbody></table></div>
+      {% endif %}
+      {% if bh.activity %}
+      {% set kinds = [('read', 'var(--rule)'), ('changed', '#d99a00'), ('encrypted', '#c62828')] %}
+      {% set last = [bh.activity|map(attribute='s')|max, 10]|max + 1 %}
+      {% set peak = bh.activity|map(attribute='n')|max %}
+      <div>
+        <div class="small muted">Files per second after the sample started: <span style="color:#d99a00">■</span> changed, <span style="color:#c62828">■</span> encrypted, grey read (highest {{ peak }})</div>
+        <svg viewBox="0 0 600 90" width="100%" height="90" preserveAspectRatio="none" role="img" aria-label="File activity over time">
+          {% for k, colour in kinds %}{% for a in bh.activity if a.kind == k and a.s >= 0 %}
+          <rect x="{{ (a.s + {'read': 0, 'changed': 0.3, 'encrypted': 0.6}[k]) * 600 / last }}" y="{{ 88 - 84 * a.n / peak }}" width="{{ 600 / last * 0.28 }}" height="{{ 84 * a.n / peak + 2 }}" fill="{{ colour }}"><title>{{ a.n }} {{ k }} at {{ a.s }} s</title></rect>
+          {% endfor %}{% endfor %}
+          <line x1="0" y1="90" x2="600" y2="90" stroke="var(--rule)"/>
+        </svg>
+        <div class="xsmall muted" style="display:flex;justify-content:space-between"><span>0 s</span><span>{{ last }} s</span></div>
+      </div>
+      {% endif %}
+    </div>
+    {% if bh.alerts %}
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>Rule</th><th>What it found</th><th>ATT&amp;CK</th><th class="r">At</th><th class="r">Hits</th><th>Severity</th></tr></thead>
+      <tbody>
+      {% for a in bh.alerts %}<tr>
+        <td class="nowrap"><span class="mono small">{{ a.rule }}</span><br><strong>{{ a.name }}</strong></td>
+        <td class="small">{{ a.description }}
+          <details class="xsmall muted mt-4"><summary>Evidence and response</summary>
+            {% for k, v in a['values'].items() %}{{ k }} = {{ v }}{{ ', ' if not loop.last }}{% endfor %}<br>
+            Events {{ a.event_ids[:12]|join(', ') }}{{ ' …' if a.event_ids|length > 12 }}<br>
+            Possible false positive: {{ a.false_positives|join('; ') }}<br>Response: {{ a.response }}</details></td>
+        <td class="mono xsmall">{{ a.mitre|join(', ') }}</td><td class="r num nowrap">{{ '%.2f'|format(a.time) }} s</td>
+        <td class="r num">{{ a.hit_count }}</td><td>{{ severity_badge(a.severity) }}</td></tr>{% endfor %}
+      </tbody></table></div>
+    {% endif %}
+    <div class="panel-body stack-sm">
+      {% if bh.processes %}
+      <div><strong class="small">Process tree</strong>
+        {% for p in bh.processes %}<div class="mono xsmall truncate" style="padding-left: {{ p.depth * 20 }}px" title="{{ p.command }}">{{ '└ ' if p.depth }}<strong>{{ p.name }}</strong> <span class="muted">pid {{ p.pid }}{% if p.integrity %}, {{ p.integrity }}{% endif %}</span>{% if p.file_changes %} <span class="text-red">{{ p.file_changes }} file changes</span>{% endif %} <span class="muted">{{ p.command }}</span></div>{% endfor %}
+      </div>{% endif %}
+      <p class="xsmall muted">From {{ '{:,}'.format(bh.telemetry.raw_events) }} kernel events recorded by MalSight's own collector ({{ bh.telemetry.lost }} lost); {{ bh.telemetry.attributed }} of {{ bh.telemetry.file_changes }} file changes attributed to a process.
+        {% if bh.telemetry.interrupted %}<span class="text-red">The collector was interrupted before the run ended.</span>{% endif %}
+        {% for n in bh.not_evaluable %}{{ n.rule }} could not be evaluated ({{ n.missing|join(', ') }} not collected). {% endfor %}{% if art.get('guest_defender') %}Defender in the VM: {{ art.guest_defender }}.{% endif %}</p>
+    </div>
+    {% set enc = bh.files|selectattr('class', 'defined')|list %}
+    {% if enc %}
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>Encrypted file</th><th>Class</th><th>Type</th><th class="r">Entropy</th><th class="r">Random blocks</th><th>Indicators</th></tr></thead>
+      <tbody>{% for f in enc[:12] %}<tr><td class="mono xsmall break">{{ f.file.split('/', 3)[-1] }}</td><td>{{ f['class'] }}</td>
+        <td class="small nowrap">{{ f.type_before or '—' }} → <span class="text-red">{{ f.type_after }}</span></td>
+        <td class="r num nowrap">{{ f.entropy_before if f.entropy_before is defined else '—' }} → {{ f.entropy_after }}</td>
+        <td class="r num">{{ f.random_blocks }} / {{ f.blocks }}</td><td class="mono xsmall">{{ f.flags|join(' ') }}</td></tr>{% endfor %}
+      {% if enc|length > 12 %}<tr><td colspan="6" class="small muted">and {{ enc|length - 12 }} more in the JSON report</td></tr>{% endif %}</tbody></table></div>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if rw or fim or art.get('fim_error') %}
   {% set signal_label = {
     'encrypted_content': 'Files became encrypted (header lost, entropy up)',

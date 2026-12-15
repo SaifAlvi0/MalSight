@@ -1,5 +1,9 @@
 # Ransomware and file integrity monitoring in the analysis VM (Mode A)
 
+> **15 Dec 2026:** the rule-based behaviour engine with process attribution and a 0-100 risk score is
+> described in [RANSOMWARE_ENGINE.md](RANSOMWARE_ENGINE.md). The lab now holds 24 decoys; the numbers
+> below are from 13 Dec with 3 decoys.
+
 This document covers what MalSight does when a sample is detonated in the Windows 10 VM: it
 monitors file integrity inside the guest and scores the changes for ransomware. Mode B (the
 monitoring sensor on a machine) is in [MONITORING.md](MONITORING.md). Both modes use the same

@@ -1,0 +1,22 @@
+id: RDX-014
+name: Mass read before upload
+description: >
+  Many files are read and hardly any changed while data leaves the machine (theft before or instead of encryption).
+conditions:
+  all:
+    - indicator: READ_HEAVY
+    - feature: bytes_out
+      window: 120s
+      op: ">="
+      value: 1000000
+required_telemetry: [file, network_volume]
+severity: medium
+mitre: [T1005, T1041]
+false_positives:
+  - Cloud backup clients
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Block the connection and estimate what was read.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

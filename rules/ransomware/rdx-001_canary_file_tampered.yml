@@ -1,0 +1,18 @@
+id: RDX-001
+name: Canary file tampered
+description: >
+  A process wrote, renamed or deleted a decoy file. Decoys have no legitimate user, so one touch is strong evidence.
+conditions:
+  all:
+    - indicator: CANARY_TOUCHED
+required_telemetry: [file, canary]
+severity: high
+mitre: [T1486]
+false_positives:
+  - A user or clean-up tool deleting whole folders by hand
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Suspend the process tree, isolate the machine, keep the event log and the affected files.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

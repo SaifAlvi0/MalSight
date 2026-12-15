@@ -1,0 +1,19 @@
+id: RDX-009
+name: Broad discovery then writes
+description: >
+  The process walks many folders and then changes files at a high rate.
+conditions:
+  all:
+    - sequence: [BROAD_TRAVERSAL, HIGH_WRITE_RATE]
+      within: ${sequence_s}
+required_telemetry: [file]
+severity: medium
+mitre: [T1083, T1486]
+false_positives:
+  - Backup and sync software
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Compare with the backup schedule; otherwise treat as RDX-002.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

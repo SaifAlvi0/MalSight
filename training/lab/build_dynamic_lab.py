@@ -11,7 +11,15 @@ Outputs (all harmless; see the source comments):
   ms_ransim_full.exe          ransomware simulator, whole-file encryption
   ms_ransim_intermittent.exe  every other 16-byte block (LockFile style)
   ms_ransim_headonly.exe      first 4 KB only (BlackCat "head only")
+  ms_ransim_class_a.exe       overwrites in place, then renames
+  ms_ransim_class_b.exe       moves, encrypts, moves back
+  ms_ransim_slow.exe          one file every 1.5 s
+  ms_ransim_custom.exe        home-made cipher, no crypto library
+  ms_ransim_chain.exe         worker child, printed recovery commands, Run key, wallpaper, AI lookup
   ms_benign_backup.exe        benign control: backup, zip, edits, renames
+  ms_benign_office.exe        saves every document twice, the way Word does
+  ms_benign_archive.exe       packs each file into .gz and deletes the original
+  ms_benign_bulkcopy.exe      copies 1,000 files at full speed
 
 The VM settings (``MALSIGHT_VMX_PATH``, guest login) come from ``.env``.
 """
@@ -32,12 +40,20 @@ BUILD = r"C:\malsight\build"
 SOURCES = ROOT / "tests" / "dynamic_lab"
 OUT = ROOT / "data" / "dynamic_lab"
 
+_ZIP = ["/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll"]
 TARGETS = (
     ("ms_ransim_full.exe", "ms_ransim.cs", ["/define:MODE_FULL"]),
     ("ms_ransim_intermittent.exe", "ms_ransim.cs", ["/define:MODE_INTERMITTENT"]),
     ("ms_ransim_headonly.exe", "ms_ransim.cs", ["/define:MODE_HEADONLY"]),
-    ("ms_benign_backup.exe", "ms_benign_backup.cs",
-     ["/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll"]),
+    ("ms_ransim_class_a.exe", "ms_ransim.cs", ["/define:MODE_CLASS_A"]),
+    ("ms_ransim_class_b.exe", "ms_ransim.cs", ["/define:MODE_CLASS_B"]),
+    ("ms_ransim_slow.exe", "ms_ransim.cs", ["/define:MODE_SLOW"]),
+    ("ms_ransim_custom.exe", "ms_ransim.cs", ["/define:MODE_CUSTOM"]),
+    ("ms_ransim_chain.exe", "ms_ransim.cs", ["/define:MODE_CHAIN"]),
+    ("ms_benign_backup.exe", "ms_benign_backup.cs", _ZIP),
+    ("ms_benign_office.exe", "ms_benign_office.cs", _ZIP),
+    ("ms_benign_archive.exe", "ms_benign_archive.cs", _ZIP),
+    ("ms_benign_bulkcopy.exe", "ms_benign_bulkcopy.cs", _ZIP),
 )
 
 

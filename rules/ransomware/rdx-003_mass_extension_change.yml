@@ -1,0 +1,18 @@
+id: RDX-003
+name: Mass extension change
+description: >
+  Many files get the same new extension that no common application uses.
+conditions:
+  all:
+    - indicator: MASS_EXTENSION_CHANGE
+required_telemetry: [file]
+severity: high
+mitre: [T1486]
+false_positives:
+  - Bulk renaming to a private extension
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Suspend the process tree, isolate the machine, keep the event log and the affected files.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

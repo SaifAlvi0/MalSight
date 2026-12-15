@@ -206,6 +206,13 @@ class Settings:
     # File integrity monitoring + ransomware scoring inside the analysis VM:
     # seed a lab of office files and decoys, scan before and after the sample.
     DYNAMIC_GUEST_FIM: bool = _env_bool("MALSIGHT_DYNAMIC_GUEST_FIM", True)
+    # MalSight's own ETW collector in the guest: every file operation with the
+    # process that did it, for the behaviour engine (rules, 0-100 risk score).
+    # Linux: open VMware Workstation before starting the VM (it freezes without).
+    VMWARE_OPEN_WINDOW: bool = _env_bool("MALSIGHT_VMWARE_OPEN_WINDOW", True)
+    DYNAMIC_GUEST_ETW: bool = _env_bool("MALSIGHT_DYNAMIC_GUEST_ETW", True)
+    # Keep the raw telemetry of each detonation in data/recordings for replay.
+    DYNAMIC_KEEP_RECORDING: bool = _env_bool("MALSIGHT_DYNAMIC_KEEP_RECORDING", True)
     VMWARE_VMRUN_PATH: str = _env("MALSIGHT_VMRUN_PATH", "")
     VMWARE_VMX_PATH: str = _env("MALSIGHT_VMX_PATH", "")
     VMWARE_SNAPSHOT: str = _env("MALSIGHT_VM_SNAPSHOT", "clean-baseline")

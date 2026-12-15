@@ -1,0 +1,18 @@
+id: RDX-007
+name: Recovery disabled
+description: >
+  Windows recovery or boot repair is switched off.
+conditions:
+  all:
+    - indicator: RECOVERY_DISABLED
+required_telemetry: [command_line]
+severity: medium
+mitre: [T1490]
+false_positives:
+  - Kiosk and server images that disable boot repair
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Re-enable recovery with bcdedit and check the boot configuration.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

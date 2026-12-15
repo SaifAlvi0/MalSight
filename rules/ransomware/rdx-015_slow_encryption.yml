@@ -1,0 +1,27 @@
+id: RDX-015
+name: Slow encryption
+description: >
+  Files are encrypted one by one at a rate chosen to stay under burst detection.
+conditions:
+  all:
+    - feature: transformed
+      window: 120s
+      op: ">="
+      value: ${slow_files}
+    - feature: encryption_span_s
+      window: 120s
+      op: ">="
+      value: ${slow_span_s}
+  not:
+    - indicator: HIGH_WRITE_RATE
+required_telemetry: [file, entropy]
+severity: high
+mitre: [T1486]
+false_positives:
+  - Manually encrypting several files
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Suspend the process tree, isolate the machine, keep the event log and the affected files.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

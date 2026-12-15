@@ -1,0 +1,22 @@
+id: RDX-011
+name: Wallpaper change after writes
+description: >
+  The desktop wallpaper is changed by a process that changed many files - how many families announce themselves.
+conditions:
+  all:
+    - indicator: WALLPAPER_CHANGE
+    - feature: files_changed
+      window: 120s
+      op: ">="
+      value: ${high_write_files}
+required_telemetry: [registry, file]
+severity: medium
+mitre: [T1491.001]
+false_positives:
+  - Theme packs
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Keep the image: it usually carries the ransom message.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

@@ -1,0 +1,22 @@
+id: RDX-002
+name: Mass high entropy rewrite
+description: >
+  Many files change within seconds and most of them lose their format and become random.
+conditions:
+  all:
+    - indicator: HIGH_WRITE_RATE
+    - feature: transformed_share
+      window: 30s
+      op: ">="
+      value: ${transformed_share}
+required_telemetry: [file, entropy]
+severity: high
+mitre: [T1486]
+false_positives:
+  - Full-folder encryption tools started by the user
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Suspend the process tree, isolate the machine, keep the event log and the affected files.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

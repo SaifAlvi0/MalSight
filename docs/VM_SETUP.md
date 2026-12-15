@@ -161,6 +161,11 @@ pipe the VM process keeps open (it hung for the full 10-minute timeout); revert 
 seconds after a hard stop; a guest that does not come up is reverted and booted once more; a failed
 detonation is not retried every round.
 
+**Before every demo** (learned 15 Dec 2026): charger plugged in; E: mounted (`ls /mnt/e/VMs`); VMware
+Workstation **window open but the VM's tab closed** (without the window the VM freezes, with the tab
+open the revert is refused); MalSight on port 8001. MalSight opens the window itself if needed and
+restarts a frozen VM.
+
 **Ransomware and FIM inside the VM:** see [DYNAMIC_RANSOMWARE.md](DYNAMIC_RANSOMWARE.md).
 Test programs: `.venv/bin/python training/lab/build_dynamic_lab.py` (compiles them inside the VM),
 then `.venv/bin/python training/lab/eval_dynamic_lab.py` (detonates each one live).

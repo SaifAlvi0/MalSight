@@ -1,0 +1,22 @@
+id: RDX-010
+name: Persistence by Run key
+description: >
+  A process that changes user files also registers itself to start at log-on.
+conditions:
+  all:
+    - indicator: RUN_KEY_WRITE
+    - feature: files_changed
+      window: 120s
+      op: ">="
+      value: 1
+required_telemetry: [registry, file]
+severity: low
+mitre: [T1547.001]
+false_positives:
+  - Installers that also create documents
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Remove the Run value after the process is stopped.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

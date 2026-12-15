@@ -1,0 +1,18 @@
+id: RDX-008
+name: Service stop burst
+description: >
+  Several services or programs are stopped in a row, typically backup and database services whose open files block encryption.
+conditions:
+  all:
+    - indicator: SERVICE_STOP_BURST
+required_telemetry: [command_line]
+severity: medium
+mitre: [T1489]
+false_positives:
+  - Software updates that restart their own services
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Check which services were stopped and restart the backup agents.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

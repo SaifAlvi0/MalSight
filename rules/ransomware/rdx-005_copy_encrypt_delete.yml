@@ -1,0 +1,23 @@
+id: RDX-005
+name: Copy encrypt delete
+description: >
+  The process writes encrypted copies of existing documents and deletes the originals (Class C).
+conditions:
+  all:
+    - feature: class_c
+      window: 30s
+      op: ">="
+      value: ${class_c_pairs}
+    - indicator: CONTENT_ENCRYPTED
+      min_count: 5
+required_telemetry: [file, entropy]
+severity: high
+mitre: [T1486, T1070.004]
+false_positives:
+  - Sync clients that replace files with encrypted versions
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Suspend the process tree, isolate the machine, keep the event log and the affected files.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

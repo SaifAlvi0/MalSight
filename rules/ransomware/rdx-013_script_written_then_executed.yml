@@ -1,0 +1,18 @@
+id: RDX-013
+name: Script written then executed
+description: >
+  A process writes a script file that an interpreter then runs - code produced at run time.
+conditions:
+  all:
+    - indicator: SCRIPT_LINEAGE
+required_telemetry: [file, command_line]
+severity: medium
+mitre: [T1059]
+false_positives:
+  - Installers and build tools
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Keep the script file: with AI-driven malware it differs on every run.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

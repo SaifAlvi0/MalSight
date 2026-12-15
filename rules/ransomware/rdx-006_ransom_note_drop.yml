@@ -1,0 +1,18 @@
+id: RDX-006
+name: Ransom note drop
+description: >
+  The same new text or HTML file appears in many folders.
+conditions:
+  all:
+    - indicator: RANSOM_NOTE_SPREAD
+required_telemetry: [file]
+severity: medium
+mitre: [T1486]
+false_positives:
+  - Installers that unpack a README into every folder
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Keep the note: it identifies the family and the contact channel.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

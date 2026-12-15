@@ -1,0 +1,36 @@
+# Every number the behaviour engine and its rules use. Rules refer to these as
+# ${name}; changing a value here changes behaviour without editing a rule.
+
+# --- indicators (malsight/behaviour/features.py) ---
+high_write_files: 20          # HIGH_WRITE_RATE: unique files changed in 5 s
+ext_changes: 10               # MASS_EXTENSION_CHANGE: in 30 s ...
+ext_uniformity: 0.8           # ... with this share getting the same extension
+broad_dirs: 15                # BROAD_TRAVERSAL: folders listed or changed in 30 s
+class_c_pairs: 5              # CLASS_C_PAIRS: encrypted copy + deleted original in 30 s
+note_dirs: 5                  # RANSOM_NOTE_SPREAD: same new text file in N folders
+service_stops: 3              # SERVICE_STOP_BURST: stop commands in 30 s
+read_heavy_files: 40          # READ_HEAVY: files read in 30 s with few changed
+entropy_jump: 1.5             # ENTROPY_JUMP: rise in bits/byte ...
+entropy_jump_baseline: 6.5    # ... on a file that was below this
+random_margin: 0.07           # "random": entropy within this of true random data of that size
+chi2_low: 180                 # UNIFORM_BYTES: chi-square of random data, 255 degrees of
+chi2_high: 340                # freedom (99.9% of random files fall in this range)
+min_measure_bytes: 512        # smaller files cannot reach high entropy
+transformed_share: 0.6        # RDX-002: share of changed files whose content was encrypted
+slow_files: 8                 # RDX-015: files encrypted in 120 s
+slow_span_s: 10               # ... spread over at least this long
+sequence_s: 60                # RDX-009: discovery followed by writing
+
+# --- risk score (malsight/behaviour/scoring.py) ---
+cap_file_impact: 30
+cap_content: 30
+cap_canary: 25
+cap_recovery: 20
+cap_process: 10
+cap_persistence: 10
+cap_ungated_file_impact: 15   # file impact without content or canary evidence
+correlation_bonus: 10         # three or more categories with evidence
+k: 41                         # R = 100 * (1 - exp(-S / k)); S = 95 gives about 90
+verdict_ransomware: 75
+verdict_suspicious: 50
+min_confidence: 0.6

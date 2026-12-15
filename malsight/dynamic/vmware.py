@@ -32,8 +32,12 @@ isolated host-only/custom segment (optionally with an INetSim/FakeNet sink).
 """
 from __future__ import annotations
 
+import contextlib
+import gzip
+import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -240,11 +244,17 @@ class Vmrun:
             argv += ["-gu", self.user, "-gp", self.password]
             secret = (5,)                       # index of the password in argv
         argv += [command, self.vmx, *args]
-        return run_tool(
+        result = run_tool(
             "vmrun", argv, explicit_path=settings.VMWARE_VMRUN_PATH,
             path_args=tuple(range(len(argv))), secret_args=secret,
-            timeout=timeout, check=check, leaves_child_running=leaves_child_running,
+            timeout=timeout, check=False, leaves_child_running=leaves_child_running,
         )
+        if check and result.returncode != 0:
+            # vmrun reports its errors on stdout ("Error: The file is already in use").
+            raise ToolError("vmrun {0} failed ({1}): {2}".format(
+                command, result.returncode,
+                (result.stdout or result.stderr or "no message").strip()[-300:]))
+        return result
 
     def list_snapshots(self) -> list:
         out = self._call("listSnapshots", check=False)
@@ -257,17 +267,47 @@ class Vmrun:
             try:
                 self._call("revertToSnapshot", snapshot, timeout=600)
                 return
-            except ToolError:
+            except ToolError as exc:
+                log.info("vmrun refused, trying again: %s", exc)
                 if attempt == attempts:
                     raise
                 time.sleep(pause)
 
-    def start(self) -> None:
+    def start(self, attempts: int = 4, pause: float = 5.0) -> None:
+        ensure_workstation_window()
         # vmrun exits once the VM runs; the VM process keeps its output handles.
-        self._call("start", "nogui", timeout=600, leaves_child_running=True)
+        # Right after a revert - most often when the VM is also open in the
+        # VMware window, which reloads it - the first start can be refused.
+        for attempt in range(1, attempts + 1):
+            try:
+                self._call("start", "nogui", timeout=600, leaves_child_running=True)
+                return
+            except ToolError as exc:
+                log.info("vmrun refused, trying again: %s", exc)
+                if attempt == attempts:
+                    raise
+                time.sleep(pause)
 
     def stop(self) -> None:
-        self._call("stop", "hard", timeout=300, check=False)
+        try:
+            self._call("stop", "hard", timeout=15, check=False)
+        except ToolError:
+            # A frozen guest can make even a hard stop hang.
+            self.force_off()
+
+    def force_off(self) -> None:
+        """End the VM's own process (and only that one) when it ignores a stop.
+        The disk state does not matter: a revert always follows."""
+        for entry in Path("/proc").glob("[0-9]*/cmdline"):
+            try:
+                argv = entry.read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if argv[0].endswith(b"/vmware-vmx") and self.vmx.encode() in argv:
+                log.warning("The VM ignored the stop; ending its process", extra={"pid": entry.parent.name})
+                with contextlib.suppress(OSError):
+                    os.kill(int(entry.parent.name), signal.SIGKILL)
+                time.sleep(2)
 
     def wait_for_tools(self, timeout: int = 300) -> None:
         deadline = time.monotonic() + timeout
@@ -278,16 +318,30 @@ class Vmrun:
             time.sleep(5)
         raise MalSightError("VMware Tools did not start in the guest within {0}s".format(timeout))
 
-    def mkdir(self, guest_path: str) -> None:
-        self._call("createDirectoryInGuest", guest_path, guest=True, check=False)
+    def mkdir(self, guest_path: str, timeout: int = 60) -> None:
+        self._call("createDirectoryInGuest", guest_path, guest=True, check=False, timeout=timeout)
+
+    def alive(self) -> bool:
+        """Does the guest still carry out a trivial request?"""
+        try:
+            result = self._call("fileExistsInGuest", "C:\\Windows\\explorer.exe", guest=True,
+                                check=False, timeout=15)
+        except ToolError:
+            return False
+        return result.returncode == 0
 
     def copy_in(self, host_path: str, guest_path: str) -> None:
-        self._call("copyFileFromHostToGuest", host_path, guest_path, guest=True)
+        self._call("copyFileFromHostToGuest", host_path, guest_path, guest=True, timeout=90)
 
     def copy_out(self, guest_path: str, host_path: str) -> None:
-        self._call("copyFileFromGuestToHost", guest_path, host_path, guest=True)
+        self._call("copyFileFromGuestToHost", guest_path, host_path, guest=True, timeout=90)
 
-    def run(self, program: str, *args: str, wait: bool = True, timeout: int = 300):
+    def start_service(self, program: str, *args: str) -> None:
+        """Start a guest program in the background with the account's full
+        rights (no ``-interactive``, which would use the desktop's token)."""
+        self._call("runProgramInGuest", "-noWait", program, *args, guest=True, timeout=60)
+
+    def run(self, program: str, *args: str, wait: bool = True, timeout: int = 60):
         flags = [] if wait else ["-noWait", "-interactive"]
         return self._call("runProgramInGuest", *flags, program, *args, guest=True,
                           timeout=timeout, check=False)
@@ -334,6 +388,35 @@ def _record_fields(xml_text: str) -> tuple:
         for item in event_data.findall(_EVENT_NS + "Data"):
             data[item.get("Name", "")] = (item.text or "").strip()
     return event_id, created, data
+
+
+def sysmon_records(xml_records: list) -> list:
+    """Sysmon's process, registry, DNS and connection records in the form the
+    behaviour engine joins with the collector's events (by process GUID)."""
+    out = []
+    for xml_text in xml_records:
+        try:
+            event_id, created, data = _record_fields(xml_text)
+        except ET.ParseError:
+            continue
+        ts = guest_fim.utc_to_epoch(data.get("UtcTime") or created)
+        if ts is None or event_id not in (1, 3, 13, 22):
+            continue
+        row = {"ts": ts, "pid": _int(data.get("ProcessId")) or 0, "guid": data.get("ProcessGuid", "")}
+        if event_id == 1:
+            row.update(kind="process", ppid=_int(data.get("ParentProcessId")) or 0,
+                       parent_guid=data.get("ParentProcessGuid", ""), image=data.get("Image", ""),
+                       command=data.get("CommandLine", ""), user=data.get("User", ""),
+                       integrity=data.get("IntegrityLevel", ""))
+        elif event_id == 3:
+            row.update(kind="connect", port=_int(data.get("DestinationPort")),
+                       target=data.get("DestinationHostname") or data.get("DestinationIp", ""))
+        elif event_id == 13:
+            row.update(kind="registry", target=data.get("TargetObject", ""))
+        else:
+            row.update(kind="dns", target=data.get("QueryName", ""))
+        out.append(row)
+    return out
 
 
 def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
@@ -471,7 +554,7 @@ def _offset_ms(first: str, current: str) -> int:
 _POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
 
 
-def _guest_ps(vm, script: str, *args: str, timeout: int = 300):
+def _guest_ps(vm, script: str, *args: str, timeout: int = 90):
     return vm.run(_POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                   "-File", "{0}\\{1}".format(GUEST_DIR, script), *args, timeout=timeout)
 
@@ -516,6 +599,157 @@ def _guest_fim_prepare(vm, workdir: str, report):
         return None
 
 
+COLLECTOR_SOURCE = Path(__file__).with_name("guest") / "malsight_etw.cs"
+_CMD = "C:\\Windows\\System32\\cmd.exe"
+# Compiled in the guest with Windows' own C# compiler, then left running; the
+# script returns once the trace is really on, so nothing the sample does is missed.
+_DEFENDER_OFF = r"""@echo off
+cd /d C:\malsight
+del /q defender.txt 2>nul
+powershell -NoProfile -Command "Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue; for($i=0;$i -lt 10 -and (Get-MpComputerStatus).RealTimeProtectionEnabled;$i++){Start-Sleep -Milliseconds 500}; (Get-MpComputerStatus).RealTimeProtectionEnabled" > defender.tmp 2>&1
+ren defender.tmp defender.txt
+"""
+_COLLECTOR_START = r"""@echo off
+cd /d C:\malsight
+del /q etw.* collector.txt 2>nul
+for /l %%i in (1,1,40) do (
+  if exist defender.txt goto ready
+  ping -n 2 127.0.0.1 >nul
+)
+:ready
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize /unsafe /out:malsight_etw.exe malsight_etw.cs > collector.txt 2>&1
+if errorlevel 1 exit /b 5
+exit /b 0
+"""
+_COLLECTOR_READY = r"""@echo off
+cd /d C:\malsight
+for /l %%i in (1,1,20) do (
+  if exist etw.jsonl.ready exit /b 0
+  ping -n 2 127.0.0.1 >nul
+)
+exit /b 6
+"""
+_COLLECTOR_STOP = r"""@echo off
+cd /d C:\malsight
+echo stop> etw.stop
+for /l %%i in (1,1,30) do (
+  if exist etw.jsonl.done exit /b 0
+  ping -n 2 127.0.0.1 >nul
+)
+exit /b 7
+"""
+
+
+def _defender_off(vm, workdir: str) -> None:
+    """Switch Defender's real-time scan off in the guest, in the background
+    while the lab is prepared. Windows turns it back on by itself after a
+    while - also in a snapshot - and it would delete the sample."""
+    if not settings.DYNAMIC_GUEST_ETW:
+        return
+    try:
+        (Path(workdir) / "defender.cmd").write_bytes(_DEFENDER_OFF.replace("\n", "\r\n").encode("ascii"))
+        vm.copy_in(str(Path(workdir) / "defender.cmd"), GUEST_DIR + "\\defender.cmd")
+        vm.start_service(_CMD, "/c", GUEST_DIR + "\\defender.cmd")
+    except (ToolError, MalSightError, OSError, AttributeError) as exc:
+        log.warning("Could not change Defender in the guest", extra={"error": str(exc)})
+
+
+def _collector_start(vm, workdir: str, report) -> bool:
+    """Compile and start the ETW collector. False when it could not start: the
+    run continues without it."""
+    if not settings.DYNAMIC_GUEST_ETW:
+        return False
+    try:
+        vm.copy_in(str(COLLECTOR_SOURCE), GUEST_DIR + "\\malsight_etw.cs")
+        for name, text in (("etw_start.cmd", _COLLECTOR_START), ("etw_ready.cmd", _COLLECTOR_READY),
+                           ("etw_stop.cmd", _COLLECTOR_STOP)):
+            (Path(workdir) / name).write_bytes(text.replace("\n", "\r\n").encode("ascii"))
+            vm.copy_in(str(Path(workdir) / name), "{0}\\{1}".format(GUEST_DIR, name))
+        limit = settings.DYNAMIC_TIMEOUT_SECONDS + 180
+        code = getattr(vm.run(_CMD, "/c", GUEST_DIR + "\\etw_start.cmd", timeout=120), "returncode", 0)
+        if code == 0:
+            # Its own guest program, not a child of the script: VMware ends a
+            # program's children together with it.
+            vm.start_service(GUEST_DIR + "\\malsight_etw.exe", GUEST_DIR + "\\etw.jsonl",
+                             GUEST_DIR + "\\etw.stop", str(limit))
+            code = getattr(vm.run(_CMD, "/c", GUEST_DIR + "\\etw_ready.cmd", timeout=60), "returncode", 0)
+        status = Path(workdir) / "defender.txt"
+        vm.copy_out(GUEST_DIR + "\\defender.txt", str(status))
+        on = "true" in status.read_text(errors="replace").lower()
+        report.artifacts["guest_defender"] = "on" if on else "off"
+        if on:
+            report.artifacts["warning"] = (
+                "Microsoft Defender is active inside the guest and may remove the sample. Turn "
+                "off Tamper Protection in the VM and take the snapshot again.")
+        if code != 0:
+            raise MalSightError("the collector did not start (exit {0})".format(code))
+        return True
+    except (ToolError, MalSightError, OSError) as exc:
+        report.artifacts["behaviour_error"] = str(exc)
+        log.warning("Guest collector not available", extra={"error": str(exc)})
+        return False
+
+
+def _collector_stop(vm, workdir: str, report) -> list | None:
+    from malsight.behaviour import telemetry
+
+    try:
+        vm.run(_CMD, "/c", GUEST_DIR + "\\etw_stop.cmd", timeout=120)
+        host = Path(workdir) / "etw.jsonl"
+        vm.copy_out(GUEST_DIR + "\\etw.jsonl", str(host))
+        return telemetry.parse_collector(host.read_text(encoding="utf-8", errors="replace"))
+    except (ToolError, MalSightError, OSError) as exc:
+        report.artifacts["behaviour_error"] = str(exc)
+        log.warning("Guest collector output not available", extra={"error": str(exc)})
+        return None
+
+
+def _behaviour_analyse(collected: list, sysmon_xml: list, before, guest_sample: str, report) -> None:
+    """Rules, risk score and verdict from the kernel telemetry."""
+    from malsight import behaviour
+    from malsight.behaviour import telemetry
+
+    try:
+        sysmon = sysmon_records(sysmon_xml)
+        run = telemetry.build(collected, sysmon, guest_sample)
+        decoys = {path for path, record in before.files.items() if record.decoy}
+        result = behaviour.analyse(run, before.files, decoys)
+    except Exception as exc:  # noqa: BLE001 - the detonation's other results must survive
+        report.artifacts["behaviour_error"] = "{0}: {1}".format(type(exc).__name__, exc)
+        log.exception("Behaviour engine failed")
+        return
+    report.artifacts["behaviour"] = result
+    if settings.DYNAMIC_KEEP_RECORDING:
+        folder = Path(settings.DATA_DIR) / "recordings"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = "{0}_{1}.json.gz".format(PureWindowsPath(guest_sample).stem, time.strftime("%Y%m%d-%H%M%S"))
+        with gzip.open(folder / name, "wt", encoding="utf-8") as handle:
+            json.dump({"sample": guest_sample, "collector": collected, "sysmon": sysmon,
+                       "decoys": sorted(decoys),
+                       "baseline": [r.to_dict() for r in before.files.values()]}, handle)
+        result["recording"] = name
+    already = any(e.get("operation") == "RansomwareBehaviour" for e in report.events)
+    for alert in result["alerts"]:
+        report.events.append({
+            "source": "behaviour", "event_code": alert["rule"], "category": "other",
+            "process": PureWindowsPath(guest_sample).name, "pid": None, "result": "SUCCESS",
+            "offset_ms": max(0, int(alert["time"] * 1000)), "operation": "RuleAlert",
+            "target": "{0} {1}".format(alert["rule"], alert["name"]),
+            # The verdict below carries the weight; the rules explain it.
+            "severity": "informational",
+            "detail": {"observed": True, "attack_technique": alert["mitre"][0],
+                       "hit_count": alert["hit_count"], "rule_severity": alert["severity"]}})
+    if result["verdict"] == "Ransomware" and not already:
+        report.events.append({
+            "source": "behaviour", "event_code": "verdict", "category": "file",
+            "process": PureWindowsPath(guest_sample).name, "pid": None, "result": "SUCCESS",
+            "offset_ms": int(1000 * (result["timing"]["verdict_s"] or 0)),
+            "operation": "RansomwareBehaviour", "target": result["summary"][:200],
+            "severity": "critical", "detail": {"observed": True, "attack_technique": "T1486"}})
+    log.info("Behaviour analysed", extra={"verdict": result["verdict"], "score": result["score"],
+                                          "alerts": len(result["alerts"])})
+
+
 def _guest_fim_analyse(before, after, sysmon_events: list, report) -> None:
     """Compare the scans, replay them with the sample's command lines through
     the ransomware engine, and add the results to the report."""
@@ -540,19 +774,83 @@ def _guest_fim_analyse(before, after, sysmon_events: list, report) -> None:
 # ==========================================================================
 # 5. The detonation itself
 # ==========================================================================
-def _boot(vm, snapshot: str, report, attempts: int = 2) -> None:
-    """Revert, start and wait for VMware Tools; if the guest does not come up
-    (seen once: Windows hung after resuming the memory snapshot), power it
-    off, revert and try again before giving up."""
+VMWARE_UI = Path("/usr/bin/vmware")
+
+
+def ensure_workstation_window() -> bool:
+    """On Linux, open the VMware Workstation window when it is not running.
+
+    Measured on the Ubuntu host (15 Dec 2026): VMs started by ``vmrun`` froze a
+    second after resuming in 20 of 20 starts without the Workstation program
+    running, and only now and then (2 in about 45) with it. The VM sends its messages to that program
+    (``msgs=ui``) and appears to wait for it. The VM's own tab must stay
+    closed there, see :func:`locked_by`. Returns whether it is running."""
+    if os.name == "nt" or not VMWARE_UI.exists() or not settings.VMWARE_OPEN_WINDOW:
+        return False
+    if _workstation_running():
+        return True
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        log.warning("VMware Workstation is not open and there is no desktop to open it on; "
+                    "the VM may freeze")
+        return False
+    for _ in range(3):
+        log.info("Opening VMware Workstation (VMs freeze without it)")
+        subprocess.Popen([str(VMWARE_UI)], stdin=subprocess.DEVNULL,  # noqa: S603 - fixed path
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(8)
+        # It exits again when an earlier window is still shutting down.
+        if _workstation_running():
+            return True
+    return False
+
+
+def _workstation_running() -> bool:
+    for entry in Path("/proc").glob("[0-9]*/cmdline"):
+        with contextlib.suppress(OSError):
+            if entry.read_bytes().split(b"\0")[0].endswith(b"/lib/vmware/bin/vmware"):
+                return True
+    return False
+
+
+def locked_by(vmx: str) -> str | None:
+    """Name of another live program that has locked the VM's settings file -
+    in practice the VMware Workstation window with the VM's tab open. vmrun
+    then refuses every revert with "The file is already in use"."""
+    try:
+        for entry in Path(vmx + ".lck").glob("M*.lck"):
+            match = re.search(rb"(\d+)-\d+\(([^)]+)\)", entry.read_bytes())
+            if match and match.group(2) != b"vmrun" \
+                    and Path("/proc", match.group(1).decode()).exists():
+                return match.group(2).decode(errors="replace")
+    except OSError:
+        pass
+    return None
+
+
+BOOT_SECONDS = 25            # a healthy resume answers in 5-7 s
+
+
+def _boot(vm, snapshot: str, report, attempts: int = 4) -> None:
+    """Revert, start and wait for VMware Tools. About one resume in ten of the
+    memory snapshot freezes Windows (it sends a heartbeat, then nothing), so a
+    guest that does not answer quickly is powered off, reverted and started
+    again."""
     for attempt in range(1, attempts + 1):
-        vm.revert(snapshot)
+        try:
+            vm.revert(snapshot)
+        except ToolError as exc:
+            if locked_by(settings.VMWARE_VMX_PATH):
+                raise MalSightError("VMware Workstation is holding the VM. Close the VM's tab there "
+                                    "(keep the window open) and start the analysis again.") from exc
+            raise
         vm.start()
         try:
-            vm.wait_for_tools(timeout=180)
+            vm.wait_for_tools(timeout=BOOT_SECONDS)
+            vm.mkdir(GUEST_DIR, timeout=20)        # the guest really executes commands
             if attempt > 1:
                 report.artifacts["boot_retries"] = attempt - 1
             return
-        except MalSightError:
+        except MalSightError:                      # ToolError (a hung command) included
             if attempt == attempts:
                 raise
             log.warning("Guest did not come up; reverting and booting again",
@@ -580,6 +878,34 @@ def detonate(ctx, report) -> None:
     report.snapshot = snapshot
     guest_sample = "{0}\\{1}.exe".format(GUEST_DIR, ctx.sample_id)
     guest_log = "{0}\\sysmon.evtx".format(GUEST_DIR)
+    # A guest that freezes in the middle of a run is reverted and the whole run
+    # repeated: a half-observed sample must not be reported as observed.
+    for attempt in range(1, RUN_ATTEMPTS + 1):
+        try:
+            _detonate_once(vm, vault, ctx, report, snapshot, guest_sample, guest_log)
+            return
+        except GuestLost as exc:
+            if attempt == RUN_ATTEMPTS or not report.reverted:
+                raise
+            log.warning("The guest froze during the run; starting the run again: %s", exc)
+            report.events.clear()
+            report.artifacts = {"isolation": isolation.to_dict(), "run_restarts": attempt}
+
+
+RUN_ATTEMPTS = 3
+
+
+class GuestLost(MalSightError):
+    """The guest stopped answering during a run."""
+
+
+def _require_guest(vm) -> None:
+    """Raise :class:`GuestLost` when the guest no longer executes commands."""
+    if not getattr(vm, "alive", lambda: True)():
+        raise GuestLost("the guest stopped answering")
+
+
+def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, guest_log: str) -> None:
     started = time.monotonic()
 
     with tempfile.TemporaryDirectory(prefix="malsight_vm_") as workdir:
@@ -592,11 +918,18 @@ def detonate(ctx, report) -> None:
             vm.mkdir(GUEST_DIR)
             # File integrity monitoring: seed the lab and take the baseline
             # before the sample exists in the guest.
+            _defender_off(vm, workdir)
             fim_ready = _guest_fim_prepare(vm, workdir, report)
+            tracing = _collector_start(vm, workdir, report) if fim_ready else False
+            if not (fim_ready and tracing):
+                _require_guest(vm)          # did that fail, or is the guest gone?
             with vault.materialize(ctx.sample_id, suffix=".bin") as host_sample:
                 vm.copy_in(str(host_sample), guest_sample)
             vm.run(guest_sample, wait=False)
             time.sleep(settings.DYNAMIC_TIMEOUT_SECONDS)
+            collected = _collector_stop(vm, workdir, report) if tracing else None
+            if not collected:
+                _require_guest(vm)
             fim_after = _guest_fim_scan(vm, workdir, guest_fim.SCAN_AFTER) if fim_ready else None
             vm.run("C:\\Windows\\System32\\wevtutil.exe", "epl", SYSMON_CHANNEL, guest_log)
             vm.copy_out(guest_log, host_log)
@@ -606,6 +939,8 @@ def detonate(ctx, report) -> None:
             report.artifacts["sysmon"] = stats
             if fim_ready and fim_after is not None:
                 _guest_fim_analyse(fim_ready, fim_after, events, report)
+            if collected:
+                _behaviour_analyse(collected, records, fim_ready, guest_sample, report)
             if not stats["records"]:
                 report.artifacts["warning"] = (
                     "The Sysmon log was empty. Is Sysmon installed and running in the "
@@ -615,6 +950,11 @@ def detonate(ctx, report) -> None:
                     "Sysmon logged no process for the sample. It may have failed to "
                     "start (blocked, wrong architecture, missing dependency) or "
                     "exited before logging.")
+        except (ToolError, MalSightError) as exc:
+            if isinstance(exc, GuestLost):
+                raise
+            _require_guest(vm)
+            raise
         finally:
             # Unconditionally: whatever happened above, the infected VM goes away.
             try:

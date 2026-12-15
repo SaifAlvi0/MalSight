@@ -60,11 +60,23 @@ SCAN_AFTER = "fim_after.tsv"
 
 LAB_DIR = "MalSightLab"
 LAB_MARKER = "Documents/{0}/MALSIGHT_LAB.txt".format(LAB_DIR)
-# Decoys sort first in their folders ("!000_"), where enumeration starts.
+# Decoys sort first ("!000_") and last ("zz_") in their folders, because
+# ransomware walks folders in different orders, and some sit in a hidden folder.
+_DECOY_FOLDERS = ("Finance", "HR", "Projects", "Clients")
+_HIDDEN = "Documents/{0}/.vault".format(LAB_DIR)
 DECOYS = (
     "Documents/{0}/!000_Contracts_DO_NOT_DELETE.docx".format(LAB_DIR),
     "Desktop/{0}/!000_backup_codes.txt".format(LAB_DIR),
     "Pictures/{0}/!000_passport_scan.jpg".format(LAB_DIR),
+) + tuple("Documents/{0}/{1}/{2}".format(LAB_DIR, folder, name) for folder in _DECOY_FOLDERS
+          for name in ("!000_{0}_budget.xlsx".format(folder.lower()),
+                       "!000_{0}_salaries.pdf".format(folder.lower()),
+                       "zz_{0}_notes.docx".format(folder.lower()),
+                       "zz_{0}_list.txt".format(folder.lower()))) + (
+    "Desktop/{0}/zz_passwords.txt".format(LAB_DIR),
+    "Pictures/{0}/zz_family.jpg".format(LAB_DIR),
+    _HIDDEN + "/!000_recovery_keys.txt", _HIDDEN + "/wallet_backup.docx",
+    _HIDDEN + "/zz_archive.pdf",
 )
 MAX_SCAN_FILES = 20000
 MAX_FILE_EVENTS = 300
@@ -117,15 +129,22 @@ def _pdf(rng: random.Random, size: int) -> bytes:
     return out.getvalue()
 
 
+def _entry(name: str) -> zipfile.ZipInfo:
+    """A ZIP entry with a fixed date, so the lab is byte-identical every time."""
+    info = zipfile.ZipInfo(name, date_time=(2026, 1, 2, 9, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
 def _ooxml(rng: random.Random, size: int, kind: str) -> bytes:
     """A minimal but well-formed .docx / .xlsx (a ZIP of XML parts)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml",
+        z.writestr(_entry("[Content_Types].xml"),
                    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.'
                    'openxmlformats.org/package/2006/content-types"/>')
         part = "word/document.xml" if kind == "docx" else "xl/worksheets/sheet1.xml"
-        z.writestr(part, "<?xml version=\"1.0\"?><doc>{0}</doc>".format(_text(rng, size)))
+        z.writestr(_entry(part), "<?xml version=\"1.0\"?><doc>{0}</doc>".format(_text(rng, size)))
     return buf.getvalue()
 
 
@@ -152,7 +171,7 @@ def _zip_of(rng: random.Random, names: int) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for i in range(names):
-            z.writestr("notes_{0}.txt".format(i), _text(rng, 6000))
+            z.writestr(_entry("notes_{0}.txt".format(i)), _text(rng, 6000))
     return buf.getvalue()
 
 
@@ -188,6 +207,11 @@ def lab_files(seed: int = 2026) -> dict:
     files[DECOYS[0]] = _ooxml(rng, 12000, "docx")
     files[DECOYS[1]] = _text(rng, 2000).encode()
     files[DECOYS[2]] = _jpeg(rng, 40000)
+    make = {"xlsx": lambda: _ooxml(rng, 9000, "xlsx"), "docx": lambda: _ooxml(rng, 9000, "docx"),
+            "pdf": lambda: _pdf(rng, 7000), "txt": lambda: _text(rng, 3000).encode(),
+            "jpg": lambda: _jpeg(rng, 30000)}
+    for path in DECOYS[3:]:
+        files[path] = make[path.rsplit(".", 1)[-1]]()
     return files
 
 
@@ -208,6 +232,8 @@ SEED_PS1 = r"""
 param([string]$Archive)
 $ErrorActionPreference = 'Stop'
 Expand-Archive -LiteralPath $Archive -DestinationPath $env:USERPROFILE -Force
+$vault = Join-Path $env:USERPROFILE 'Documents\MalSightLab\.vault'
+if (Test-Path -LiteralPath $vault) { (Get-Item -LiteralPath $vault -Force).Attributes = 'Directory, Hidden' }
 """
 
 # The roots mirror the FIM design: user data (what ransomware destroys) and

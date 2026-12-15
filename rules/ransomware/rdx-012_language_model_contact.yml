@@ -1,0 +1,18 @@
+id: RDX-012
+name: Language model contact
+description: >
+  The process looks up or contacts an AI model service, or a local model port. AI-driven malware (PromptLock, PROMPTFLUX, LAMEHUG) writes its payload this way at run time.
+conditions:
+  all:
+    - indicator: LLM_CONTACT
+required_telemetry: [network]
+severity: medium
+mitre: [T1071.001]
+false_positives:
+  - AI assistants and developer tools
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Review the prompts sent, if captured; the behaviour rules decide whether it is ransomware.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s

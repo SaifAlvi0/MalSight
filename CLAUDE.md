@@ -35,6 +35,7 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/ml/` | Classifier, datasets (EMBER loader), synthetic data, SHAP explainer |
 | `malsight/dynamic/vmware.py` | VMware backend: `vmrun` revert/start/copy/run, Sysmon log export (`wevtutil epl`), `.evtx` -> events (process, network, file, registry, DNS); `vm-check` / `vm-harden` isolation checks of the `.vmx` |
 | `malsight/dynamic/guest_fim.py` | **Mode A FIM + ransomware in the VM (13 Dec 2026):** seeds a lab (55 office files + 3 decoys) into the guest, PowerShell/C# scan before and after the sample (SHA-256, entropy, first-4-KB entropy, chi-square, header), diff + rename pairing, replay through the ransomware engine with Sysmon command lines; evidence `RansomwareBehaviour` (T1486, decisive), `DecoyFileTouched`, `RansomNoteDropped`. Guide: `docs/DYNAMIC_RANSOMWARE.md` |
+| `malsight/behaviour/`, `rules/ransomware/`, `malsight/dynamic/guest/malsight_etw.cs` | **Behaviour engine (15 Dec 2026), from the students' implementation guide:** own ETW collector in the guest (who did what to which file, measured on close), features over 5/30/120 s, encryption classes A/B/C, 15 YAML rules RDX-001..015 + `thresholds.yaml`, risk score 0-100 with confidence and breakdown. Recordings in `data/recordings/` replay deterministically. Guide: `docs/RANSOMWARE_ENGINE.md` |
 | `malsight/intel/sigma.py`, `rules/sigma/` | Three Sigma rules (T1490 recovery inhibition, ransom note, decoy touched) and a small matcher used by `tests/test_sigma_rules.py` |
 | `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
 | `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
@@ -161,6 +162,11 @@ them; do not run dataset downloads or training unless the students ask for it in
   Guest login only in `.env`. Live runs need the **local** server (Docker cannot reach VMware) and the
   models in local `data/models/` (copied 13 Dec). Kali/INetSim not set up on Ubuntu (future work).
   Ubuntu steps: `docs/VM_SETUP.md` (last section). E: has about 21 GB free; the VM disk can grow to 107 GB.
+- **VMware on Ubuntu, measured 15 Dec 2026:** VMs started by vmrun freeze when the VMware Workstation
+  window is not open (MalSight now opens it), and an open *VM tab* locks the VM so a revert fails with
+  "The file is already in use": window open, VM tab closed. A frozen start is forced off and retried.
+  Defender turns itself back on in the snapshot; MalSight switches its real-time scan off at each run.
+  The snapshot `clean-bassline-off` is the students' powered-off copy; MalSight uses `clean-baseline`.
 - The supervisor considers CAPEv2 "just another tool". **Decision: drop CAPE for the defence** and build
   the new detection engines on our own VMware + Sysmon backend. CAPE / KVM on Ubuntu is post-defence.
 - Live evaluation (13 Dec 2026, `training/lab/eval_dynamic_lab.py`, 3 repeats, harmless programs compiled
@@ -270,6 +276,9 @@ Status (13 Dec 2026): **ransomware + FIM inside the analysis VM (Mode A) built a
 intermittent-encryption rule (header lost + entropy +1.5 bits; LockFile-style encryption of text/CSV
 evaded the old engine); Mode B re-evaluated with it: 40/40 detected, still 0/40 false alarms; Sigma
 rules for the three detections. Fileless engine, Wazuh and PromptLock integration still not built.
+Status (15 Dec 2026): **behaviour engine built from the students' guide** (priorities 1-7 and A1, A5, A6,
+A8; the ML layer P8 and the network items A2-A4 are future work). Live results in
+`docs/RANSOMWARE_ENGINE.md` section 3.
 scope proposal with an architecture diagram was offered).
 
 ## 9. The Ubuntu machine

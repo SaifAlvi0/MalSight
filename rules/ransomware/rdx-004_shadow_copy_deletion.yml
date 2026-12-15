@@ -1,0 +1,18 @@
+id: RDX-004
+name: Shadow copy deletion
+description: >
+  A command line that destroys Volume Shadow Copies or the backup catalog.
+conditions:
+  all:
+    - indicator: SHADOW_COPY_DELETE
+required_telemetry: [command_line]
+severity: high
+mitre: [T1490]
+false_positives:
+  - An administrator freeing disk space
+evidence: [matched_event_ids, files, process_guid]
+response: >
+  Block the process, verify that shadow copies and backups still exist.
+dedup:
+  key: [rule_id, root_process_guid]
+  suppress_for: 300s
