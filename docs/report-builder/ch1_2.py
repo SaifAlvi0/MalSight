@@ -2,8 +2,8 @@
 as built (agentic orchestration, four file pipelines, transparency, EMBER2024,
 approval-gated dynamic analysis) and given real references."""
 
-TITLE = ("MalSight: Explainable Multi-Source Static Malware Analysis and Classification "
-         "Framework for SOC-Oriented Threat Intelligence")
+TITLE = ("MalSight: An Agentic Platform for Malware Analysis and Behaviour-Based Detection of "
+         "Ransomware and LLM-Powered Malware")
 
 CH1 = [
     ("cover", 1, "Introduction & Background"),
