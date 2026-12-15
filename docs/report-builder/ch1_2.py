@@ -27,8 +27,13 @@ CH1 = [
           "asked the team to build detection capabilities of its own. The scope was therefore revised to the "
           "following statement:"),
     ("p", "*MalSight is an agentic malware analysis and detection platform with its own behaviour-based "
-          "ransomware detection, fileless malware detection and file integrity monitoring, feeding a SIEM-style "
-          "alert and investigation console.*"),
+          "ransomware detection, file integrity monitoring and detection of LLM-enabled malware, feeding a "
+          "SIEM-style alert and investigation console.*"),
+    ("p", "The scope proposal of December 2026 also listed fileless malware detection. It was ranked below "
+          "file integrity monitoring and ransomware detection in the plan and was not completed in the time "
+          "available, so it is reported as future work (Section 1.5). Analysis of malware that obtains its "
+          "commands from a large language model (LLM) was added instead, because such malware appeared in the "
+          "wild during the project [49], [50]."),
     ("p", "External tools such as YARA, capa, Ghidra and Sysmon remain sources of evidence. The detection "
           "engines, their rules, the agent that decides what to run, and the evaluation of all of them are the "
           "project's own design and code."),
@@ -39,7 +44,9 @@ CH1 = [
           "first stage of an attack through documents and scripts rather than plain executables, use "
           "living-off-the-land binaries (LOLBins) such as PowerShell, mshta and regsvr32 so that no malicious "
           "file ever touches the disk, and finish with ransomware that encrypts data and deletes the backups "
-          "that could restore it [18], [34]."),
+          "that could restore it [18], [34]. Since 2025 a further class has appeared: malware that sends a "
+          "prompt to an AI service and runs the code it receives in reply, so that the malicious logic is not "
+          "in the file at all [49], [50]."),
     ("p", "Two families of defence respond to this. **Static analysis and machine learning** examine a file "
           "before it runs; models trained on benchmark datasets such as EMBER [1], [2] and BODMAS [3] reach high "
           "accuracy, but they degrade as malware changes over time [13], [14] and cannot see behaviour that only "
@@ -55,7 +62,7 @@ CH1 = [
           "the analyst receives one investigation that explains what happened and why."),
     ("h3", "1.1.1 Problem Domain and Motivation"),
     ("p", "The problem domain covers static malware analysis, explainable machine learning, behaviour-based "
-          "ransomware and fileless detection, file integrity monitoring and SIEM-style alerting. Each area has "
+          "behaviour-based ransomware detection, file integrity monitoring, SIEM-style alerting and LLM-enabled malware. Each area has "
           "its own difficulty. Static models suffer from concept drift [13]. Simple behavioural signals give "
           "false alarms: a file with high entropy may be encrypted, but it may equally be a ZIP archive, a JPEG "
           "photograph or a modern Office document, all of which are compressed. And a SIEM alert on its own says "
@@ -74,7 +81,7 @@ CH1 = [
           "workflow, while analysis tools such as Ghidra, YARA and capa must still be operated and correlated by "
           "hand. This increases triage time, false positives and analyst fatigue."),
     ("p", "There is a need for a platform that (i) analyses the file types attackers actually use and explains "
-          "every verdict with traceable evidence; (ii) detects ransomware, fileless techniques and unauthorised "
+          "every verdict with traceable evidence; (ii) detects ransomware and unauthorised "
           "file changes from behaviour, combining several signals so that no single signal causes a false alarm; "
           "(iii) links each behavioural alert to an automatic investigation of the responsible file; and (iv) is "
           "evaluated honestly, with detection rate, false alarms, time to detect and files lost reported as "
@@ -86,9 +93,9 @@ CH1 = [
           "platform with its own behaviour-based detection engines. The specific objectives are:"),
     ("numbers", [
         "**Secure multi-format static analysis.** Seal every sample in an encrypted quarantine vault and analyse "
-        "Windows PE files, Office documents, PDF files and scripts without executing them, using LIEF, pefile, "
-        "YARA, capa, FLOSS, Detect It Easy, Ghidra, oletools, a PDF analyser and a script de-obfuscator as "
-        "evidence sources.",
+        "Windows PE files, Office documents, PDF files and scripts without executing them, using 14 tools "
+        "(among them LIEF, pefile, YARA, capa, FLOSS, Detect It Easy, Ghidra, oletools, a PDF analyser, a script "
+        "de-obfuscator and an AI-service finder) as evidence sources.",
         "**Agentic orchestration.** Implement an orchestrator agent that runs a baseline tool set, measures "
         "whether the evidence is sufficient, chooses further tools only to close named gaps, and records the "
         "reason, command and result of every step so the analyst can follow it live.",
@@ -101,12 +108,13 @@ CH1 = [
         "files changed by one process, entropy rise together with loss of the file header, mass renaming, "
         "ransom notes, decoy files touched, recovery-inhibition commands) so that compressed files and normal "
         "work do not cause false alarms.",
-        "**Fileless malware detection.** Detect fileless techniques from Windows event data: encoded and "
-        "downloaded PowerShell, abuse of LOLBins, WMI subscription persistence, script payloads in the "
-        "registry, process injection and LSASS access.",
-        "**SIEM-style alert and investigation console.** Store events in one normalised format, express "
-        "detections as ATT&CK-mapped Sigma rules [46], show alerts in the web console, and hand each alert "
-        "automatically to the agent for investigation.",
+        "**LLM-enabled malware analysis.** Find the AI services, models and prompts that a file names and, "
+        "for an approved sample, imitate that AI service inside the virtual machine, so that MalSight records "
+        "what the sample asks, what it is answered and what it does next, without connecting the machine to a "
+        "network.",
+        "**SIEM-style alert and investigation console.** Show file-integrity and ransomware alerts in the web "
+        "console, express the main detections as ATT&CK-mapped Sigma rules [46], and hand suspicious files "
+        "found by an alert to the agent for investigation.",
         "**Controlled dynamic analysis.** Run an approved sample in an isolated VMware virtual machine with no "
         "network, record its behaviour with Sysmon [31] and MalSight's own collector, feed it to the engines, "
         "and revert to a clean snapshot after every run.",
@@ -143,10 +151,11 @@ CH1 = [
           "quarantine vault; agentic tool orchestration; XGBoost, Random Forest and LightGBM models on EMBER "
           "2018 and EMBER2024 with SHAP explanations; correlation, ATT&CK mapping and IOC extraction; the FIM "
           "engine with a signed baseline and decoy files; the ransomware engines for monitoring and for the "
-          "analysis VM; fileless detection rules on Sysmon and PowerShell events; Sigma rules, an alert console "
-          "and alert-to-agent hand-off; approval-gated dynamic analysis in VMware; VirusTotal comparison by hash "
+          "analysis VM; analysis of LLM-enabled malware with a stand-in AI service in the VM; Sigma rules, an "
+          "alert console and alert-to-agent hand-off; approval-gated dynamic analysis in VMware; VirusTotal comparison by hash "
           "only; PDF, HTML and JSON reports; a web console and REST API, deployed with Docker."),
-    ("p", "**Out of scope.** A full SIEM product (forwarding alerts to Wazuh is future work); the CAPEv2 sandbox; "
+    ("p", "**Out of scope (future work).** Fileless malware detection from PowerShell, WMI and Sysmon events "
+          "and memory analysis with Volatility 3; a full SIEM product (forwarding alerts to Wazuh); the CAPEv2 sandbox; "
           "a production endpoint agent, kernel driver or automatic blocking of processes; Android, macOS and "
           "Linux malware; network traffic analysis (the analysis VM has no network); and any live malware "
           "outside the isolated VM."),
@@ -157,7 +166,9 @@ CH1 = [
           "files before the alert, and this loss is measured and reported. SHAP gives statistical attribution, "
           "not causal proof. The EMBER2024 model scores small unsigned benign programs high, which is reported "
           "as a known limitation rather than hidden by moving the threshold. Samples that detect the virtual "
-          "machine, wait for a network server or wait longer than the observation time may show no behaviour."),
+          "machine, wait for a network server or wait longer than the observation time may show no behaviour. "
+          "Only Windows executables are run in the virtual machine, and the monitoring sensor has so far been "
+          "measured on Linux folders, not yet on a Windows machine."),
 
     ("h2", "1.6 Methodology Overview"),
     ("p", "The project follows an incremental, iterative development model (Chapter 3). Each increment was "
@@ -169,10 +180,10 @@ CH1 = [
           "feedback, the revised scope added: (9) the event store and FIM engine; (10) the ransomware engine and "
           "harmless simulator in monitoring mode; (11) FIM and ransomware detection inside the analysis VM; "
           "(12) a behaviour engine with its own kernel event collector, YAML rules and a risk score; (13) Sigma "
-          "rules and the alert console; and (14) fileless detection."),
+          "rules and the alert console; and (14) analysis of LLM-enabled malware."),
     ("p", "Evaluation uses only harmless material: inert test programs compiled from source, crafted documents "
-          "and scripts, a ransomware simulator that encrypts copies of dummy files in a test folder, and "
-          "Atomic Red Team style fileless tests [48]. False alarms are measured on real benign software and on "
+          "and scripts, a ransomware simulator that encrypts copies of dummy files in a test folder, and test "
+          "programs that ask a stand-in AI service for harmless commands. False alarms are measured on real benign software and on "
           "normal workloads such as archiving, saving Office files, photo imports, backups and installations. "
           "All behavioural tests run in the isolated virtual machine, which is reverted to a clean snapshot after "
           "every run. Metrics are ROC AUC and the detection rate at 1% false alarms for the models, and detection "
@@ -180,8 +191,8 @@ CH1 = [
 
     ("h2", "1.7 Structure of the Report"),
     ("p", "This report is organised into six chapters. **Chapter 1** introduces the problem, objectives, scope and "
-          "methodology. **Chapter 2** reviews the literature on static analysis, machine learning, ransomware and "
-          "fileless detection, file integrity monitoring and SIEM, and existing systems. **Chapter 3** analyses "
+          "methodology. **Chapter 2** reviews the literature on static analysis, machine learning, ransomware "
+          "detection, file integrity monitoring, SIEM, LLM-enabled malware, and existing systems. **Chapter 3** analyses "
           "the stakeholders and the functional and non-functional requirements of both modes. **Chapter 4** "
           "presents the system design: architecture, detection engines, database design, and UML and data-flow "
           "diagrams. **Chapter 5** presents the threat model of the platform itself, including the monitoring "
@@ -191,8 +202,8 @@ CH1 = [
     ("h2", "1.8 Chapter Summary"),
     ("p", "This chapter introduced MalSight, an agentic malware analysis and detection platform. It explained "
           "why static analysis and behavioural monitoring are each insufficient alone, how the scope was revised "
-          "after the supervisor's feedback to include the project's own ransomware, fileless and file integrity "
-          "detection engines and a SIEM-style console, and set out the objectives, significance, scope, "
+          "after the supervisor's feedback to include the project's own ransomware and file integrity detection "
+          "engines, analysis of LLM-enabled malware and a SIEM-style console, and set out the objectives, significance, scope, "
           "limitations and methodology. The next chapter reviews the research and the systems on which MalSight "
           "builds."),
 ]
@@ -417,6 +428,8 @@ REFERENCES = [
     'SigmaHQ, "Sigma: Generic signature format for SIEM systems." [Online]. Available: https://github.com/SigmaHQ/sigma',
     'K. Kent and M. Souppaya, "Guide to computer security log management," NIST SP 800-92, 2006.',
     'Red Canary, "Atomic Red Team: Small and highly portable detection tests based on MITRE ATT&CK." [Online]. Available: https://github.com/redcanaryco/atomic-red-team',
+    'ESET Research, "ESET discovers PromptLock, the first AI-powered ransomware," ESET, Aug. 2025. [Online]. Available: https://www.eset.com/us/about/newsroom/research/eset-discovers-promptlock-the-first-ai-powered-ransomware',
+    'Google Threat Intelligence Group, "GTIG AI threat tracker: Advances in threat actor usage of AI tools," Google Cloud, Nov. 2025. [Online]. Available: https://cloud.google.com/blog/topics/threat-intelligence/threat-actor-usage-of-ai-tools',
 ]
 
 
