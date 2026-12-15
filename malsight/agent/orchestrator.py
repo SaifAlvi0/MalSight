@@ -37,7 +37,7 @@ from malsight.config import settings
 from malsight.core.logging_conf import get_logger
 from malsight.db import repository as repo
 from malsight.db.models import AnalysisRun, RunStatus, Sample, SampleStatus
-from malsight.dynamic import sandbox
+from malsight.dynamic import llm_lab, sandbox
 from malsight.features.engineering import FeatureInput, build_features
 from malsight.features.schema import SCHEMA_VERSION
 from malsight.intel import correlation as correlation_module
@@ -558,6 +558,7 @@ class OrchestratorAgent:
             is_packed=bool(pe.packer_indicators),
             is_api_provider=bool(capability_api_names(pe)[1]["is_api_provider"]),
             approved_by=self.approved_by,
+            ai_endpoints=llm_lab.endpoints(string_values, state.tool_summaries.get("ai_service")),
         )
 
         try:

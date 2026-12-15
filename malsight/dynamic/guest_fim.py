@@ -38,6 +38,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import struct
 import zipfile
 import zlib
@@ -247,6 +248,7 @@ Add-Type -Language CSharp -TypeDefinition @'
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 public static class MalSightFim {
     static double Entropy(byte[] b, int n) {
@@ -267,6 +269,30 @@ public static class MalSightFim {
     }
     static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     static int count = 0;
+    // A scheduled task: hash of what it runs and as whom, and the command as
+    // text. Empty when it is not a readable task; the host then assumes the worst.
+    static string Task(string path) {
+        if (path.IndexOf("\\System32\\Tasks\\", StringComparison.OrdinalIgnoreCase) < 0) return "\t";
+        try {
+            string xml;
+            using (FileStream s = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                                 FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader r = new StreamReader(s, true)) {
+                if (s.Length > 1048576) return "\t";
+                xml = r.ReadToEnd();
+            }
+            MatchCollection actions = Regex.Matches(xml, "<Actions[\\s>].*?</Actions>", RegexOptions.Singleline);
+            if (actions.Count != 1) return "\t";
+            Match who = Regex.Match(xml, "<Principals[\\s>].*?</Principals>", RegexOptions.Singleline);
+            string does_ = Regex.Replace(actions[0].Value, "\\s+", " ");
+            string hash;
+            using (SHA256 h = SHA256.Create())
+                hash = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(
+                    does_ + "|" + Regex.Replace(who.Value, "\\s+", " ")))).Replace("-", "").ToLowerInvariant();
+            string text = Regex.Replace(Regex.Replace(does_, "<[^>]*>", " "), "\\s+", " ").Trim();
+            return hash + "\t" + (text.Length > 300 ? text.Substring(0, 300) : text);
+        } catch (Exception) { return "\t"; }
+    }
     static void One(FileInfo f, StreamWriter w) {
         if (count >= __MAX__) return;
         try {
@@ -300,7 +326,7 @@ public static class MalSightFim {
                 Entropy(sample, n).ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
                 Entropy(sample, head).ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
                 ChiSquare(sample, n).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
-                hex }));
+                hex, Task(f.FullName) }));
             count++;
         } catch (Exception) { }
     }
@@ -345,6 +371,7 @@ class GuestScan:
     scanned_at: float = 0.0
     files: dict = field(default_factory=dict)        # path -> FileRecord
     chi2: dict = field(default_factory=dict)         # path -> chi-square
+    tasks: dict = field(default_factory=dict)        # path -> (hash of action + account, command)
 
 
 def parse_scan(text: str, decoys: set | None = None) -> GuestScan:
@@ -358,9 +385,11 @@ def parse_scan(text: str, decoys: set | None = None) -> GuestScan:
             scan.scanned_at = float(line.split("\t", 1)[1])
             continue
         parts = line.rstrip("\r").split("\t")
-        if len(parts) != 8:
+        if len(parts) not in (8, 10):
             continue
-        path, size, mtime, sha, ent, head_ent, chi, header_hex = parts
+        path, size, mtime, sha, ent, head_ent, chi, header_hex = parts[:8]
+        if len(parts) == 10 and parts[8]:
+            scan.tasks[path] = (parts[8], parts[9])
         try:
             header = bytes.fromhex(header_hex)
             record = FileRecord(
@@ -457,6 +486,39 @@ def utc_to_epoch(value: str) -> float | None:
     return None
 
 
+_TASK_FOLDER = "/windows/system32/tasks/"
+_TASK_COMMAND = re.compile(r"schtasks|scheduledtask|schedule\.service|taskschd|\\system32\\tasks", re.IGNORECASE)
+
+
+def task_change(event, before: GuestScan, after: GuestScan, commands: list | None) -> dict | None:
+    """What happened to a scheduled task, or None when ``event`` is not one.
+
+    Windows updates its own tasks at any time (dates, triggers), and a scan
+    cannot see who did it: the Task Scheduler service writes the file even when
+    malware asked for it. So the content decides. ``routine`` is True only when
+    a task that already existed still runs the same command under the same
+    account and the sample ran nothing that manages tasks. Anything new,
+    unreadable or different is never routine."""
+    if _TASK_FOLDER not in event.path.replace("\\", "/").lower():
+        return None
+    if event.action != "modified":
+        return {"routine": False, "why": "a scheduled task was {0} during the run".format(event.action),
+                "command": after.tasks.get(event.path, before.tasks.get(event.path, ("", "")))[1]}
+    old, new = before.tasks.get(event.path), after.tasks.get(event.path)
+    if old is None or new is None:
+        return {"routine": False, "why": "a scheduled task changed and its content could not be compared",
+                "command": ""}
+    if old[0] != new[0]:
+        return {"routine": False, "why": "the scheduled task now runs something else or under another account",
+                "command": new[1], "command_before": old[1]}
+    if any(_TASK_COMMAND.search(str(command)) for _ts, command in commands or []):
+        return {"routine": False, "why": "the sample ran a command that manages scheduled tasks",
+                "command": new[1]}
+    return {"routine": True, "command": new[1],
+            "why": "an existing task still runs the same command under the same account; "
+                   "Windows updates its own tasks this way, so it adds no weight"}
+
+
 # ==========================================================================
 # 4. Ransomware replay and the report
 # ==========================================================================
@@ -493,6 +555,8 @@ def analyse(before: GuestScan, after: GuestScan, commands: list | None = None,
     incident = alerted[0] if alerted else (max(incidents, key=lambda i: i.peak_score)
                                            if incidents else None)
 
+    tasks = {id(e): change for e in events for change in [task_change(e, before, after, commands)] if change}
+    routine = {key for key, change in tasks.items() if change["routine"]}
     origin = sample_started or before.scanned_at
     encrypted = [e for e in events if encryption_strength(e) >= 1.0]
     ransomware = {
@@ -532,12 +596,13 @@ def analyse(before: GuestScan, after: GuestScan, commands: list | None = None,
                             if e.before and e.before.real_type not in ("data", "empty")),
         "change_span_s": round(max(times) - min(times), 3) if len(times) > 1 else 0.0,
         "new_extensions": new_extensions[:10],
-        "attack_locations": sorted({a["technique_id"] for e in events for a in e.attack}),
+        "attack_locations": sorted({a["technique_id"] for e in events if id(e) not in routine for a in e.attack}),
+        "routine_task_updates": len(routine),
         "chi2_after_mean_encrypted": round(mean(after.chi2.get(e.path, 0.0) for e in encrypted), 1)
         if encrypted else None,
     }
     return GuestFimResult(events=events, summary=summary, ransomware=ransomware,
-                          dynamic_events=_to_dynamic_events(events, summary, ransomware, origin))
+                          dynamic_events=_to_dynamic_events(events, summary, ransomware, origin, tasks))
 
 
 def _short(path: str) -> str:
@@ -545,7 +610,8 @@ def _short(path: str) -> str:
     return rel if rel != path else path
 
 
-def _to_dynamic_events(events: list, summary: dict, ransomware: dict, origin: float) -> list:
+def _to_dynamic_events(events: list, summary: dict, ransomware: dict, origin: float,
+                       tasks: dict | None = None) -> list:
     """Normalise to DynamicReport events. Each file change goes on the
     timeline as context (informational); the evidential weight sits in a few
     summary events, so fifty encrypted files are one finding, not fifty."""
@@ -565,6 +631,11 @@ def _to_dynamic_events(events: list, summary: dict, ransomware: dict, origin: fl
         detail = {"observed": True, "action": event.action, "decoy": event.decoy,
                   "old_path": event.old_path,
                   "before": _brief(event.before), "after": _brief(event.after)}
+        task = (tasks or {}).get(id(event))
+        if task:
+            detail["task"] = task
+            if task["routine"]:
+                attack = None
         if attack:
             detail["attack_technique"] = attack
             detail["attack_why"] = event.attack[0]["why"]

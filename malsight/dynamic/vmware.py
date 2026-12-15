@@ -47,7 +47,7 @@ from pathlib import Path, PureWindowsPath
 
 from malsight.config import settings
 from malsight.core.exceptions import MalSightError, ToolError
-from malsight.dynamic import guest_fim
+from malsight.dynamic import guest_fim, llm_lab
 from malsight.core.logging_conf import get_logger
 
 log = get_logger("malsight.dynamic.vmware")
@@ -154,10 +154,17 @@ def inspect_vmx(path: str | Path, *, host_adapters: set | None = None) -> Isolat
     return report
 
 
+NET_INTERFACES = Path("/sys/class/net")
+
+
 def host_vmnet_adapters() -> set:
-    """Names of VMnets this Windows host has a virtual adapter on (e.g. vmnet1)."""
+    """Names of VMnets this host has a virtual adapter on (e.g. vmnet1)."""
     if os.name != "nt":
-        return set()
+        # Linux: one network interface per host adapter, named after the VMnet.
+        try:
+            return {p.name for p in NET_INTERFACES.iterdir() if re.fullmatch(r"vmnet\d+", p.name)}
+        except OSError:
+            return set()
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv
             ["netsh", "interface", "show", "interface"],
@@ -771,6 +778,21 @@ def _guest_fim_analyse(before, after, sysmon_events: list, report) -> None:
         "score": result.ransomware["score"]})
 
 
+def _llm_analyse(vm, vault, workdir: str, result, records: list, collected, ctx, guest_sample: str, report) -> None:
+    """Link the AI prompts and replies to what the sample did."""
+    try:
+        owners = llm_lab.read_owners(result / "owners.jsonl")
+        pids = {r["pid"] for r in sysmon_records(records) if r["kind"] == "process"}
+        files = llm_lab.hash_files(vm, workdir, llm_lab.written_files(collected, pids))
+        bundle = llm_lab.build_bundle(records, collected, owners, files, guest_sample)
+        case_id = "{0}_{1}".format(ctx.sample_id[:40], time.strftime("%Y%m%d-%H%M%S"))
+        with vault.materialize(ctx.sample_id, suffix=".bin") as sample:
+            llm_lab.analyse(result, bundle, case_id, owners, report, guest_sample, sample)
+    except Exception as exc:  # noqa: BLE001 - the detonation's other results must survive
+        report.artifacts["llm"].update(status="failed", error="{0}: {1}".format(type(exc).__name__, exc))
+        log.exception("LLM analysis failed")
+
+
 # ==========================================================================
 # 5. The detonation itself
 # ==========================================================================
@@ -919,6 +941,9 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
             # File integrity monitoring: seed the lab and take the baseline
             # before the sample exists in the guest.
             _defender_off(vm, workdir)
+            # The AI emulator edits the guest's hosts file, so it comes before
+            # the file baseline: the change must not look like the sample's.
+            ai = llm_lab.start(vm, workdir, ctx, report)
             fim_ready = _guest_fim_prepare(vm, workdir, report)
             tracing = _collector_start(vm, workdir, report) if fim_ready else False
             if not (fim_ready and tracing):
@@ -930,6 +955,7 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
             collected = _collector_stop(vm, workdir, report) if tracing else None
             if not collected:
                 _require_guest(vm)
+            ai_result = llm_lab.stop(vm, workdir, report) if ai else None
             fim_after = _guest_fim_scan(vm, workdir, guest_fim.SCAN_AFTER) if fim_ready else None
             vm.run("C:\\Windows\\System32\\wevtutil.exe", "epl", SYSMON_CHANNEL, guest_log)
             vm.copy_out(guest_log, host_log)
@@ -941,6 +967,8 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
                 _guest_fim_analyse(fim_ready, fim_after, events, report)
             if collected:
                 _behaviour_analyse(collected, records, fim_ready, guest_sample, report)
+            if ai_result:
+                _llm_analyse(vm, vault, workdir, ai_result, records, collected, ctx, guest_sample, report)
             if not stats["records"]:
                 report.artifacts["warning"] = (
                     "The Sysmon log was empty. Is Sysmon installed and running in the "

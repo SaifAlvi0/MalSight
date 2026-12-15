@@ -207,3 +207,37 @@ own; in a SIEM the note rule is meant to be correlated by name over a short wind
 - Vectra, *Ransomware detection methods*: https://www.vectra.ai/topics/ransomware-detection
 - SentinelLABS, *LLM-enabled malware in the wild* (MalTerminal): https://www.sentinelone.com/labs/labscon25-replay-llm-enabled-malware-in-the-wild/
 - Crypto-ransomware detection metrics (detection time, data lost): https://arxiv.org/pdf/2202.07583
+
+## 8. Scheduled tasks: Windows' own updates are not evidence
+
+Windows updates its own scheduled tasks at any time. The scan sees that the file changed, but not who
+did it: the Task Scheduler service writes the file even when malware asked for the change. Until
+15 December 2026 every changed task was a *high* finding, also for harmless programs.
+
+Now the scan also records what each task runs and under which account, and the content decides:
+
+| What happened | Finding |
+|---|---|
+| An existing task, same command, same account | Note on the timeline, no weight |
+| An existing task now runs something else, or under another account | *High*, T1053.005 |
+| A new, deleted or renamed task | New and renamed: *high*. Deleted: note, as before |
+| The task could not be read or compared | *High* |
+| The sample ran a command that manages tasks (`schtasks`, `Register-ScheduledTask`) | *High* |
+
+The timeline shows the reason and the command in every case. Nothing is hidden.
+
+**Measured in the VM** (`training/lab/eval_tasks.py`, harmless programs, 3 runs each): **12 of 12 correct.**
+
+| Program | Expected | Correct |
+|---|---|---|
+| ms_task_new: registers a new task, without `schtasks` | High | 3 of 3 |
+| ms_task_command: changes the command of an existing task | High | 3 of 3 |
+| ms_task_date: changes only the date, as Windows does | Note | 3 of 3 |
+| ms_benign_bulkcopy: touches no task | No finding | 3 of 3 |
+
+Windows changed one of its own tasks in 9 of these 12 runs; none was scored.
+
+**Limits.** Some Windows tasks start a component by its number instead of a command. If malware
+swapped the component behind that number in the registry, the task itself would look unchanged.
+A changed start time alone is also only a note. Small unsigned programs can still be *suspicious*
+because of the static model (known limitation).

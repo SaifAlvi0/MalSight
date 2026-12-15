@@ -36,6 +36,7 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/dynamic/vmware.py` | VMware backend: `vmrun` revert/start/copy/run, Sysmon log export (`wevtutil epl`), `.evtx` -> events (process, network, file, registry, DNS); `vm-check` / `vm-harden` isolation checks of the `.vmx` |
 | `malsight/dynamic/guest_fim.py` | **Mode A FIM + ransomware in the VM (13 Dec 2026):** seeds a lab (55 office files + 3 decoys) into the guest, PowerShell/C# scan before and after the sample (SHA-256, entropy, first-4-KB entropy, chi-square, header), diff + rename pairing, replay through the ransomware engine with Sysmon command lines; evidence `RansomwareBehaviour` (T1486, decisive), `DecoyFileTouched`, `RansomNoteDropped`. Guide: `docs/DYNAMIC_RANSOMWARE.md` |
 | `malsight/behaviour/`, `rules/ransomware/`, `malsight/dynamic/guest/malsight_etw.cs` | **Behaviour engine (15 Dec 2026), from the students' implementation guide:** own ETW collector in the guest (who did what to which file, measured on close), features over 5/30/120 s, encryption classes A/B/C, 15 YAML rules RDX-001..015 + `thresholds.yaml`, risk score 0-100 with confidence and breakdown. Recordings in `data/recordings/` replay deterministically. Guide: `docs/RANSOMWARE_ENGINE.md` |
+| `malsight/tools/ai_service_tool.py`, `malsight/dynamic/llm_lab.py`, `malsight/llm_engine/llmlab/` | **LLM-enabled malware (15 Dec 2026):** finds AI services and prompts for code; imitates the AI service inside the VM and links replies to actions. Guide: `docs/AI_MALWARE.md` |
 | `malsight/intel/sigma.py`, `rules/sigma/` | Three Sigma rules (T1490 recovery inhibition, ransom note, decoy touched) and a small matcher used by `tests/test_sigma_rules.py` |
 | `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
 | `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
@@ -279,6 +280,10 @@ rules for the three detections. Fileless engine, Wazuh and PromptLock integratio
 Status (15 Dec 2026): **behaviour engine built from the students' guide** (priorities 1-7 and A1, A5, A6,
 A8; the ML layer P8 and the network items A2-A4 are future work). Live results in
 `docs/RANSOMWARE_ENGINE.md` section 3.
+Status (15 Dec 2026, later): **LLM-enabled malware analysis built**: static tool `ai_service` (14th tool,
+`malsight/tools/ai_service_tool.py`) and a stand-in AI service inside the VM (`malsight/dynamic/llm_lab.py`, engine
+in `malsight/llm_engine/llmlab/`). No network adapter, gateway or second VM. 21/21 harmless live runs
+correct; not yet run with real AI malware. Guide: `docs/AI_MALWARE.md`.
 scope proposal with an architecture diagram was offered).
 
 ## 9. The Ubuntu machine

@@ -85,7 +85,7 @@ class RoutingDecision:
 # "unpack" comes last: it reuses the PE parse, and when it unpacks a payload
 # it adds the payload's strings to the harvest FLOSS has already built. On a
 # file without UPX markers it returns at once.
-PE_BASELINE = ("reputation", "die", "lief", "pefile", "yara", "floss", "capa", "unpack")
+PE_BASELINE = ("reputation", "die", "lief", "pefile", "yara", "floss", "ai_service", "capa", "unpack")
 PE_ESCALATION = ("ghidra", "similarity")
 
 PE_PIPELINE = Pipeline(
@@ -137,7 +137,7 @@ PDF_PIPELINE = Pipeline(
 
 # Scripts: hidden layers are decoded as text, then every layer is read for
 # behaviour (script tool). YARA runs on the file as submitted.
-SCRIPT_BASELINE = ("reputation", "yara", "script")
+SCRIPT_BASELINE = ("reputation", "yara", "script", "ai_service")
 SCRIPT_PIPELINE = Pipeline(
     name="script",
     label="Script",

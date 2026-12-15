@@ -263,6 +263,15 @@ def render_html(payload: dict) -> bytes:
         d = payload["dynamic"]
         add('<h2>Behaviour</h2><div class="note">{0}</div><p class="sub" style="margin-top:8px">Backend {1}, '
             "{2} events</p>".format(e(tidy(d["caveat"])), e(d["backend"]), d.get("event_count", 0)))
+        ai = (d.get("artifacts") or {}).get("llm") or {}
+        if ai.get("summary"):
+            add("<h3>AI-driven behaviour</h3><p>{0}</p>".format(e(ai["summary"])))
+        if ai.get("prompts"):
+            add("<table><thead><tr><th>Asked</th><th>Answered (by MalSight's stand-in)</th></tr></thead><tbody>")
+            for p in ai["prompts"][:20]:
+                add('<tr><td>{0}</td><td class="mono">{1}</td></tr>'.format(
+                    e(p["prompt"][:300]), e(p["reply"][:150])))
+            add("</tbody></table>")
         if d.get("events"):
             add('<table><thead><tr><th class="r">+ms</th><th>Source</th><th>Operation</th><th>Target</th>'
                 "<th>Severity</th></tr></thead><tbody>")

@@ -49,7 +49,7 @@ log = get_logger("malsight.tools.unpack")
 
 # Content tools re-run on the payload. Reputation and similarity describe the
 # submitted file and the corpus; Ghidra stays an escalation the agent chooses.
-PAYLOAD_TOOLS = ("die", "lief", "pefile", "yara", "floss", "capa")
+PAYLOAD_TOOLS = ("die", "lief", "pefile", "yara", "floss", "ai_service", "capa")
 # A decompressed image larger than this is refused (decompression bomb).
 MAX_PAYLOAD_BYTES = 256 * 1024 * 1024
 

@@ -113,6 +113,8 @@ class DetonationContext:
     #: declines rather than inventing a timeline for it.
     is_api_provider: bool = False
     approved_by: str | None = None
+    #: AI services named in the sample (``llm_lab.find_endpoints``).
+    ai_endpoints: dict = field(default_factory=dict)
 
 
 # ==========================================================================

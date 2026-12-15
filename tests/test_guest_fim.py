@@ -211,6 +211,47 @@ class TestFimLocations:
         assert "T1547.001" in result.summary["attack_locations"]
 
 
+class TestScheduledTasks:
+    """A task is judged by what it runs: Windows updates its own all the time."""
+    PATH = "C:/Windows/System32/Tasks/Microsoft/Windows/SoftwareProtectionPlatform/SvcRestartTask"
+
+    def _event(self, old, new, commands=(), before=True):
+        files = g.lab_files()
+        first = _before(files)
+        after = g.scan_from_files(files, mtime=T0 - 100, scanned_at=START + 60)
+        for scan, task, sha, when in ((first, old, "aa", T0 - 100), (after, new, "bb", START + 2)):
+            if scan is first and not before:
+                continue
+            scan.files[self.PATH] = FileRecord(path=self.PATH, size=4000, mtime=when, mode=0, uid=0, gid=0,
+                                               sha256=sha * 32, entropy=4.0, real_type="data", header="fffe",
+                                               head_entropy=4.0)
+            if task:
+                scan.tasks[self.PATH] = task
+        result = g.analyse(first, after, commands=[(START, c) for c in commands], sample_started=START)
+        return result, next(e for e in result.dynamic_events if e["detail"].get("task"))
+
+    def test_the_same_command_is_a_note_without_weight(self):
+        result, event = self._event(("h1", "sc.exe start sppsvc"), ("h1", "sc.exe start sppsvc"), ["S.exe"])
+        assert event["severity"] == "informational" and "attack_technique" not in event["detail"]
+        assert "same command" in event["detail"]["task"]["why"]
+        assert result.summary["attack_locations"] == [] and result.summary["routine_task_updates"] == 1
+
+    @pytest.mark.parametrize("old,new,commands,before", [
+        (("h1", "sc.exe start sppsvc"), ("h2", "evil.exe"), [], True),              # runs something else
+        (("h1", "x"), ("h1", "x"), ["schtasks /change /tn X /enable"], True),       # the sample manages tasks
+        (("h1", "x"), None, [], True), (None, ("h1", "x"), [], True),               # could not be read
+        (None, ("h1", "x"), [], False)])                                           # new
+    def test_everything_else_stays_high(self, old, new, commands, before):
+        result, event = self._event(old, new, commands, before)
+        assert event["severity"] == "high" and event["detail"]["attack_technique"] == "T1053.005"
+        assert result.summary["attack_locations"] == ["T1053.005"]
+
+    def test_the_scan_carries_the_task(self):
+        line = "\t".join([self.PATH, "10", "1.0", "aa" * 32, "4.0", "4.0", "1.0", "fffe"])
+        scan = g.parse_scan(line + "\tabc\tcmd.exe /c x\n" + line.replace("SvcRestartTask", "Other") + "\t\t")
+        assert scan.tasks == {self.PATH: ("abc", "cmd.exe /c x")} and len(scan.files) == 2
+
+
 class TestIntermittentRule:
     def _event(self, before_type, before_entropy, after_type, after_entropy, head=None):
         def rec(kind, ent, hd):
