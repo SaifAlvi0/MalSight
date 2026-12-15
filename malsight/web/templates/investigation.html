@@ -668,7 +668,7 @@
             <td class="r mono small muted">{{ e.offset_ms }}</td>
             <td><span class="tag">{{ e.source }}</span></td>
             <td class="small">{{ e.operation }}</td>
-            <td class="mono xsmall break">{{ e.target }}</td>
+            <td class="mono xsmall break">{{ e.target }}{% set task = (e.detail or {}).get('task') %}{% if task %}<br><span class="muted">{{ task.why }}{% if task.command %}: {{ task.command }}{% endif %}{% if task.command_before %} (before: {{ task.command_before }}){% endif %}</span>{% endif %}</td>
             <td class="xsmall muted">{{ (e.detail or {}).get('derived_from', '') or (e.detail or {}).get('attack_technique', '') }}</td>
             <td>{{ severity_badge(e.severity) }}</td>
           </tr>

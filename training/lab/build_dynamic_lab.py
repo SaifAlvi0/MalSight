@@ -24,6 +24,9 @@ Outputs (all harmless; see the source comments):
   ms_llm_ip.exe               the same through a fixed address, like PromptLock
   ms_llm_ollama.exe           asks a local Ollama, saves the reply
   ms_benign_chat.exe          benign control: asks a question, prints the answer
+  ms_task_new.exe             registers a new scheduled task (its command only echoes)
+  ms_task_command.exe         changes the command of a task that already existed
+  ms_task_date.exe            changes only that task's date, as Windows does itself
 
 The VM settings (``MALSIGHT_VMX_PATH``, guest login) come from ``.env``.
 """
@@ -62,6 +65,9 @@ TARGETS = (
     ("ms_llm_ip.exe", "ms_llm.cs", ["/define:MODE_IP"]),
     ("ms_llm_ollama.exe", "ms_llm.cs", ["/define:MODE_OLLAMA"]),
     ("ms_benign_chat.exe", "ms_llm.cs", ["/define:MODE_CHAT"]),
+    ("ms_task_new.exe", "ms_task.cs", ["/define:MODE_NEW"]),
+    ("ms_task_command.exe", "ms_task.cs", ["/define:MODE_COMMAND"]),
+    ("ms_task_date.exe", "ms_task.cs", ["/define:MODE_DATE"]),
 )
 
 
