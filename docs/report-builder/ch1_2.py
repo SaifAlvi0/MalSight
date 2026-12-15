@@ -12,13 +12,12 @@ CH1 = [
           "because organisations depend on cloud computing, enterprise infrastructure, online communication "
           "and interconnected systems. Financial, healthcare, educational and government organisations "
           "continuously face ransomware, spyware, trojans, information stealers, advanced persistent threats "
-          "(APTs) and fileless attacks. Among these threats, malware remains one of the most dangerous and "
+          "(APTs) and AI-assisted malware. Among these threats, malware remains one of the most dangerous and "
           "fastest-evolving attack vectors [27], [34]."),
     ("p", "Modern malware defeats single defences in two ways. Before it runs, it hides behind packing, "
           "obfuscation and polymorphism, so a signature scanner or a static classifier sees only part of it. "
-          "Once it runs, it acts quickly and quietly: ransomware can encrypt thousands of documents in minutes, "
-          "and fileless malware lives in PowerShell, WMI and the registry instead of in a file that an "
-          "antivirus product could scan. Analysts in a Security Operations Centre (SOC) therefore combine many "
+          "Once it runs, it acts quickly: ransomware can encrypt thousands of documents in minutes and delete "
+          "the backups that could restore them. Analysts in a Security Operations Centre (SOC) therefore combine many "
           "separate tools by hand, and the classifiers they use often report a label without the evidence "
           "behind it [8], [14]."),
     ("p", "This project develops **MalSight**, an agentic malware analysis and detection platform. In FYP-I, "
@@ -29,11 +28,8 @@ CH1 = [
     ("p", "*MalSight is an agentic malware analysis and detection platform with its own behaviour-based "
           "ransomware detection, file integrity monitoring and detection of LLM-enabled malware, feeding a "
           "SIEM-style alert and investigation console.*"),
-    ("p", "The scope proposal of December 2026 also listed fileless malware detection. It was ranked below "
-          "file integrity monitoring and ransomware detection in the plan and was not completed in the time "
-          "available, so it is reported as future work (Section 1.5). Analysis of malware that obtains its "
-          "commands from a large language model (LLM) was added instead, because such malware appeared in the "
-          "wild during the project [49], [50]."),
+    ("p", "Analysis of malware that obtains its commands from a large language model (LLM) was also added, "
+          "because such malware appeared in the wild during the project [49], [50]."),
     ("p", "External tools such as YARA, capa, Ghidra and Sysmon remain sources of evidence. The detection "
           "engines, their rules, the agent that decides what to run, and the evaluation of all of them are the "
           "project's own design and code."),
@@ -41,9 +37,8 @@ CH1 = [
     ("h2", "1.1 Background and Context"),
     ("p", "Organisations increasingly rely on cloud platforms, virtualised environments and interconnected "
           "networks. This has improved efficiency but has also widened the attack surface. Attackers deliver the "
-          "first stage of an attack through documents and scripts rather than plain executables, use "
-          "living-off-the-land binaries (LOLBins) such as PowerShell, mshta and regsvr32 so that no malicious "
-          "file ever touches the disk, and finish with ransomware that encrypts data and deletes the backups "
+          "first stage of an attack through documents and scripts rather than plain executables, and finish "
+          "with ransomware that encrypts data and deletes the backups "
           "that could restore it [18], [34]. Since 2025 a further class has appeared: malware that sends a "
           "prompt to an AI service and runs the code it receives in reply, so that the malicious logic is not "
           "in the file at all [49], [50]."),
@@ -74,7 +69,7 @@ CH1 = [
           "how many files were changed, how quickly, and how much their entropy rose."),
 
     ("h2", "1.2 Problem Statement"),
-    ("p", "Signature-based antivirus and static classifiers miss packed, obfuscated and fileless malware, and "
+    ("p", "Signature-based antivirus and static classifiers miss packed and obfuscated malware, and "
           "they cannot observe the behaviour that identifies ransomware. Behavioural detectors that rely on a "
           "single signal, such as file entropy, raise false alarms on ordinary compressed files. SIEM products "
           "detect suspicious events but leave the analysis of the responsible file to a separate, manual "
@@ -154,11 +149,14 @@ CH1 = [
           "analysis VM; analysis of LLM-enabled malware with a stand-in AI service in the VM; Sigma rules, an "
           "alert console and alert-to-agent hand-off; approval-gated dynamic analysis in VMware; VirusTotal comparison by hash "
           "only; PDF, HTML and JSON reports; a web console and REST API, deployed with Docker."),
-    ("p", "**Out of scope (future work).** Fileless malware detection from PowerShell, WMI and Sysmon events "
-          "and memory analysis with Volatility 3; a full SIEM product (forwarding alerts to Wazuh); the CAPEv2 sandbox; "
-          "a production endpoint agent, kernel driver or automatic blocking of processes; Android, macOS and "
-          "Linux malware; network traffic analysis (the analysis VM has no network); and any live malware "
-          "outside the isolated VM."),
+    ("p", "**Out of scope.** A full SIEM product; the CAPEv2 sandbox; a production endpoint agent or kernel "
+          "driver; Android, macOS and Linux malware; network traffic analysis (the analysis VM has no network); "
+          "and any live malware outside the isolated VM."),
+    ("p", "**Future work towards industry use.** Forwarding alerts to an enterprise SIEM such as Wazuh or "
+          "Splunk; a Windows endpoint sensor that names the responsible process and can suspend it "
+          "automatically; user login, roles and a job queue for multi-analyst SOC use; a simulated internet in "
+          "the analysis VM to observe command-and-control and data theft; and machine learning on behaviour "
+          "recorded from a large set of real samples."),
     ("p", "**Limitations.** The ransomware engines are evaluated with the project's own harmless simulators, "
           "which reproduce published encryption patterns but not every trick of every real family, so the "
           "results show that the engines work as designed rather than giving a detection rate in the wild. "
