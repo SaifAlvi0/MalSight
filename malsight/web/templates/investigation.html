@@ -423,6 +423,44 @@
   {% if art.get('behaviour_error') or art.get('warning') %}
   <div class="notice notice-amber">{{ art.get('behaviour_error') or '' }} {{ art.get('warning') or '' }}</div>
   {% endif %}
+  {% set ai = art.get('llm') %}
+  {% if ai %}
+  <div class="panel">
+    <div class="panel-head">
+      <h3>AI-driven behaviour <span class="muted">MalSight's stand-in AI service</span></h3>
+      {% if ai.status != 'completed' %}<span class="tag is-warn">not observed</span>
+      {% elif ai.executed_reply %}<span class="tag is-danger">runs what the AI tells it</span>
+      {% elif ai.prompt_count %}<span class="tag is-warn">asked an AI model</span>
+      {% else %}<span class="tag">no AI contact</span>{% endif %}
+    </div>
+    <div class="panel-body stack-sm">
+      {% if ai.error %}<div class="notice notice-amber">{{ ai.error }}</div>{% endif %}
+      <p>{{ ai.summary or 'The AI service could not be imitated in this run.' }}</p>
+      {% if ai.prompt_count %}
+      <div class="figures">
+        <div class="figure lead {{ 'tone-red' if ai.executed_reply else 'tone-none' }}"><div class="figure-label">Prompts captured</div>
+          <div class="figure-value">{{ ai.prompt_count }}</div><div class="figure-foot">sent to {{ ai.prompts|map(attribute='host')|unique|join(', ') }}</div></div>
+        <div class="figure tone-none"><div class="figure-label"><i aria-hidden="true"></i>Actions after a reply</div>
+          <div class="figure-value">{{ ai.links|length }}</div><div class="figure-foot">{{ ai.links|selectattr('strength', 'equalto', 'strong')|list|length }} contain the reply itself</div></div>
+        <div class="figure tone-none"><div class="figure-label"><i aria-hidden="true"></i>Evidence chain</div>
+          <div class="figure-value">{{ 'OK' if ai.integrity_ok else 'Broken' }}</div><div class="figure-foot">{{ ai.evidence_entries }} entries; <a href="/run/{{ run.run_id }}/ai-case">open the full AI case</a></div></div>
+      </div>
+      {% endif %}
+    </div>
+    {% if ai.prompts %}
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>Time (UTC)</th><th>What the sample asked</th><th>What we answered</th><th>What it did next</th></tr></thead>
+      <tbody>{% for p in ai.prompts[:30] %}<tr>
+        <td class="mono xsmall nowrap">{{ p.time }}<br><span class="muted">{{ p.model }}</span></td>
+        <td class="small break">{{ p.prompt|truncate(400) }}<br><span class="muted xsmall">{{ p.process or 'process not identified' }}</span></td>
+        <td class="mono xsmall break">{{ p.reply|truncate(200) }}</td>
+        <td class="small break">{% for l in ai.links if l.request_id == p.request_id %}{{ 'ran' if l.kind == 'process-create' else 'wrote' }} <span class="mono xsmall">{{ l.target }}</span> after {{ '%.2f'|format([l.seconds, 0]|max) }} s <span class="tag {{ 'is-danger' if l.strength == 'strong' }}">{{ 'contains the reply' if l.strength == 'strong' else 'timing only' }}</span><br>{% else %}<span class="muted">nothing seen</span>{% endfor %}</td></tr>{% endfor %}
+      {% if ai.prompts|length > 30 %}<tr><td colspan="4" class="small muted">and {{ ai.prompts|length - 30 }} more in the JSON report</td></tr>{% endif %}</tbody></table></div>
+    {% endif %}
+    <div class="panel-body"><p class="xsmall muted">The VM has no network. The answers are harmless markers from MalSight, not from a real AI model. "Contains the reply" means the command or file holds exactly our answer; "timing only" does not prove a connection.
+      {% if ai.unanswered %}Requests we could not answer: {{ ai.unanswered|join(', ') }}.{% endif %}</p></div>
+  </div>
+  {% endif %}
   {% if bh %}
   {% set bad = bh.verdict == 'Ransomware' %}
   <div class="panel">

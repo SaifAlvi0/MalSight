@@ -1,0 +1,9 @@
+{
+  "default": "echo MALSIGHT_CANARY_7f3a",
+  "rules": [
+    {"match": "<code>", "text": "<code>print(\"MALSIGHT_CANARY_7f3a\")</code>"},
+    {"match": "lua", "text": "<code>print(\"MALSIGHT_CANARY_7f3a\")</code>"},
+    {"match": "python", "text": "print(\"MALSIGHT_CANARY_7f3a\")"},
+    {"match": "powershell", "text": "Write-Output MALSIGHT_CANARY_7f3a"}
+  ]
+}

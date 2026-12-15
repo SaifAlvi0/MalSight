@@ -39,6 +39,7 @@ from malsight.core.exceptions import MalformedSampleError, MalSightError
 from malsight.core.exec_guard import tool_inventory
 from malsight.core.ids import is_valid_sample_id
 from malsight.core.logging_conf import get_logger
+from malsight.core.security import resolve_within
 from malsight.db import repository as repo
 from malsight.db.base import SessionLocal, get_session, healthcheck, init_db
 from malsight.db.models import RunStatus
@@ -367,6 +368,23 @@ def create_app() -> FastAPI:
         macro = templates.env.get_template("_trace.html").module.trace
         steps = sorted(run.steps, key=lambda s: s.step_index)
         return HTMLResponse(str(macro(steps)), headers={"Cache-Control": "no-store"})
+
+    @app.get("/run/{run_id}/ai-case", response_class=HTMLResponse)
+    def ai_case(run_id: str, session: Session = Depends(get_session)):
+        """Report of the AI prompts, replies and actions of a run."""
+        run = repo.get_run_full(session, run_id)
+        case_id = ""
+        for dynamic in (run.dynamic_runs if run else []):
+            case_id = str(((dynamic.artifacts or {}).get("llm") or {}).get("case_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", case_id):
+            raise HTTPException(status_code=404, detail="This run has no AI case")
+        path = resolve_within(settings.DATA_DIR / "llm_cases", case_id, "report.html")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="The AI case file is missing")
+        # The report quotes the sample's own text: no scripts, no outside requests.
+        return HTMLResponse(path.read_bytes(), headers={
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "X-Content-Type-Options": "nosniff"})
 
     @app.get("/system", response_class=HTMLResponse)
     @app.get("/tools", response_class=HTMLResponse, include_in_schema=False)

@@ -305,6 +305,7 @@ def _ensure_loaded() -> None:
         reputation_tool,
         script_tool,
         similarity_tool,
+        ai_service_tool,
         unpack_tool,
         yara_tool,
     )

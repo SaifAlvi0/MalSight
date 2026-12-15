@@ -20,6 +20,10 @@ Outputs (all harmless; see the source comments):
   ms_benign_office.exe        saves every document twice, the way Word does
   ms_benign_archive.exe       packs each file into .gz and deletes the original
   ms_benign_bulkcopy.exe      copies 1,000 files at full speed
+  ms_llm_openai.exe           asks the stand-in OpenAI, runs the (harmless) reply
+  ms_llm_ip.exe               the same through a fixed address, like PromptLock
+  ms_llm_ollama.exe           asks a local Ollama, saves the reply
+  ms_benign_chat.exe          benign control: asks a question, prints the answer
 
 The VM settings (``MALSIGHT_VMX_PATH``, guest login) come from ``.env``.
 """
@@ -54,6 +58,10 @@ TARGETS = (
     ("ms_benign_office.exe", "ms_benign_office.cs", _ZIP),
     ("ms_benign_archive.exe", "ms_benign_archive.cs", _ZIP),
     ("ms_benign_bulkcopy.exe", "ms_benign_bulkcopy.cs", _ZIP),
+    ("ms_llm_openai.exe", "ms_llm.cs", ["/define:MODE_OPENAI"]),
+    ("ms_llm_ip.exe", "ms_llm.cs", ["/define:MODE_IP"]),
+    ("ms_llm_ollama.exe", "ms_llm.cs", ["/define:MODE_OLLAMA"]),
+    ("ms_benign_chat.exe", "ms_llm.cs", ["/define:MODE_CHAT"]),
 )
 
 

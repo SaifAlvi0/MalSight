@@ -520,6 +520,10 @@ _SUSPICIOUS_COMBINATIONS = (
      "a hidden scheduled task"),
     (frozenset({"pdf.flash"}),
      "embedded Flash, which inside a PDF is almost only an exploit vector"),
+    (frozenset({"dynamic.llmreplyexecuted"}),
+     "a program that ran an AI model's reply as a command in the analysis VM"),
+    (frozenset({"llm.asks_for_code"}),
+     "prompts asking an AI service for code or commands"),
     (frozenset({"script.llm_runtime"}),
      "a script that asks an AI language model to write commands or code for it"),
 )
@@ -629,9 +633,9 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
                 ", ".join(behaviour["self_evident"])))
     elif verdict in (Verdict.BENIGN, Verdict.UNKNOWN) and behaviour.get("suspicious"):
         floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
-        rationale += overruled + (" Raised to suspicious: the document contains {0}. That is active "
+        rationale += overruled + (" Raised to suspicious: the file contains {0}. That is active "
                       "content an analyst should review before the file is trusted, "
-                      "though legitimate documents occasionally carry it too.").format(
+                      "though legitimate files occasionally carry it too.").format(
                           "; and ".join(behaviour["suspicious"]))
     elif verdict == Verdict.BENIGN and behaviour.get("uninspected"):
         verdict, confidence = Verdict.UNKNOWN, 0.3

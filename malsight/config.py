@@ -213,6 +213,9 @@ class Settings:
     DYNAMIC_GUEST_ETW: bool = _env_bool("MALSIGHT_DYNAMIC_GUEST_ETW", True)
     # Keep the raw telemetry of each detonation in data/recordings for replay.
     DYNAMIC_KEEP_RECORDING: bool = _env_bool("MALSIGHT_DYNAMIC_KEEP_RECORDING", True)
+    # LLM-enabled malware: imitate AI services inside the guest (a
+    # stand-in service). auto = only when the sample names an AI service; on; off.
+    LLM_LAB: str = _env("MALSIGHT_LLM_LAB", "auto").lower()
     VMWARE_VMRUN_PATH: str = _env("MALSIGHT_VMRUN_PATH", "")
     VMWARE_VMX_PATH: str = _env("MALSIGHT_VMX_PATH", "")
     VMWARE_SNAPSHOT: str = _env("MALSIGHT_VM_SNAPSHOT", "clean-baseline")
