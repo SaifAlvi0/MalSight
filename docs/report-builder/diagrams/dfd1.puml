@@ -1,32 +1,45 @@
 @startuml dfd1
 !include common.iuml
 rectangle "SOC Analyst" as A
-circle "1.0\nIngest and\nseal" as P1
-circle "2.0\nRoute" as P2
-circle "3.0\nAgentic\nstatic analysis" as P3
-circle "4.0\nClassify and\nexplain" as P4
-circle "5.0\nCorrelate and\nnarrate" as P5
-circle "6.0\nReport and\npresent" as P6
+rectangle "Monitoring sensor" as M
+rectangle "Analysis VM" as V
+usecase "1.0\nIngest and\nencrypt" as P1
+usecase "2.0\nRoute" as P2
+usecase "3.0\nAgentic\nstatic analysis" as P3
+usecase "4.0\nDynamic analysis\nand behaviour\nengines" as P4
+usecase "5.0\nClassify and\nexplain" as P5
+usecase "6.0\nCorrelate and\nnarrate" as P6
+usecase "7.0\nMonitor and\nalert" as P7
+usecase "8.0\nReport and\npresent" as P8
 database "D1 Quarantine vault" as D1
 database "D2 Evidence store" as D2
 database "D3 Models" as D3
 database "D4 Audit log" as D4
+database "D5 Events and alerts" as D5
 
 A --> P1 : file / zip + password
-P1 --> D1 : sealed bytes
+P1 --> D1 : encrypted bytes
 P1 --> D2 : sample record, hashes
 P1 --> D4 : upload event
 P1 --> P2 : identification
 P2 --> P3 : pipeline + tool plan
 D1 --> P3 : bytes (in memory)
 P3 --> D2 : steps, tool runs, evidence
-P3 --> P4 : feature vector
-D3 --> P4 : trained model
-P4 --> D2 : probability, SHAP values
-P2 ..> P5
-D2 --> P5 : evidence, classification
-P5 --> D2 : verdict, ATT&CK, IOCs, insights
-D2 --> P6 : investigation data
-P6 --> A : pages, PDF/HTML/JSON
-P6 --> D4 : export, label, lookup events
+P3 --> P4 : behaviour needed + approval
+D1 --> P4 : approved sample
+P4 --> V : sample, lab files, AI answers
+V --> P4 : Sysmon, ETW, scans, prompts
+P4 --> D2 : behaviour evidence, risk score
+P3 --> P5 : feature vector
+D3 --> P5 : trained model
+P5 --> D2 : probability, SHAP values
+D2 --> P6 : evidence, classification
+P6 --> D2 : verdict, ATT&CK, IOCs, insights
+M --> P7 : file events + token
+P7 --> D5 : events, alerts
+P7 --> P1 : dropped file (hand-off)
+D2 --> P8 : investigation data
+D5 --> P8 : alerts
+P8 --> A : pages, alerts, PDF/HTML/JSON
+P8 --> D4 : export, label, lookup events
 @enduml

@@ -152,6 +152,33 @@ entity "audit_log" as audit {
   outcome, source_ip
   detail : json
 }
+entity "monitor_sensors" as msen {
+  * id : int <<PK>>
+  --
+  sensor_id <<UQ>>, hostname, platform
+  roots : json
+  baseline_digest, baseline_files
+  decoys, last_seen, status
+}
+entity "monitor_alerts" as malert {
+  * id : int <<PK>>
+  --
+  alert_id <<UQ>>
+  * sensor_pk <<FK>>
+  engine, title, severity, score, status
+  attack, handoffs : json
+  first_event_at, detected_at
+}
+entity "monitor_events" as mev {
+  * id : int <<PK>>
+  --
+  * sensor_pk <<FK>>
+  alert_pk <<FK>>
+  event_time, category, action
+  path, old_path, sha256, real_type
+  entropy_before, entropy_after
+  decoy, attack : json, score
+}
 
 samples ||--o{ runs
 samples ||--o{ ext
@@ -171,4 +198,7 @@ runs ||--o| dyn
 dyn ||--o{ dev
 runs ||--o{ ai
 runs ||--o{ rep
+msen ||--o{ mev
+msen ||--o{ malert
+malert |o--o{ mev
 @enduml

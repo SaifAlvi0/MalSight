@@ -30,6 +30,10 @@ from docx.shared import Inches, Pt, RGBColor
 TEMPLATE = __import__("os").environ.get(
     "MALSIGHT_REPORT_TEMPLATE", r"D:\FYP approved\approved\Chapter 01 & 02 for FYP-I.docx")
 BODY_FONT = "Times New Roman"
+# Title of the FYP-II report. It is printed in the page header of every
+# chapter and on the title page. Change it here only.
+REPORT_TITLE = ("MalSight: An Explainable Agentic Platform for Malware Analysis, "
+                "Ransomware Detection and File Integrity Monitoring")
 BULLET_NUM_ID = 901
 NUMBER_ABSTRACT_BASE = 950
 
@@ -41,6 +45,7 @@ class Builder:
         for child in list(body):
             if child.tag != qn("w:sectPr"):
                 body.remove(child)
+        self._set_header_title()
         self._clean_styles()
         self._add_numbering()
         self.fig = {}
@@ -49,6 +54,23 @@ class Builder:
         self._number_lists = 0
 
     # ------------------------------------------------------------ setup
+    def _set_header_title(self):
+        """Put REPORT_TITLE into the template's "Project Report: ..." header."""
+        for section in self.doc.sections:
+            for p in section.header.paragraphs:
+                if not p.text.startswith("Project Report"):
+                    continue
+                runs = p.runs
+                for r in runs[1:]:
+                    r._element.getparent().remove(r._element)
+                r = runs[0]._element
+                for child in list(r):
+                    if child.tag in (qn("w:t"), qn("w:br")):
+                        r.remove(child)
+                t = OxmlElement("w:t")
+                t.text = "Project Report: " + REPORT_TITLE
+                r.append(t)
+
     def _clean_styles(self):
         styles = self.doc.styles
         # Literal numbers go in the heading text, so drop the template's
@@ -292,6 +314,13 @@ class Builder:
             for i, value in enumerate(row):
                 cells[i].paragraphs[0].style = self.doc.styles["Table Text"]
                 self._runs(cells[i].paragraphs[0], str(value), size=10.5)
+        table.autofit = False
+        for i, w in enumerate(widths):
+            table.columns[i].width = Inches(w)
+        grid = table._tbl.tblGrid
+        for i, col in enumerate(grid.findall(qn("w:gridCol"))):
+            if i < len(widths):
+                col.set(qn("w:w"), str(int(widths[i] * 1440)))
         for row in table.rows:
             for i, w in enumerate(widths):
                 row.cells[i].width = Inches(w)
@@ -340,7 +369,8 @@ class Builder:
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.keep_with_next = True
         p.paragraph_format.space_before = Pt(8)
-        p.add_run().add_picture(str(path), width=Inches(width))
+        path = str(path).replace("\\", "/")
+        p.add_run().add_picture(path, width=Inches(width))
         self.caption("Figure", caption)
 
     def _section(self, landscape):

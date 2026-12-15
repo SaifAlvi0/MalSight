@@ -10,32 +10,39 @@ skinparam rectangle {
 rectangle "Analyst" as A
 rectangle "Untrusted sample\n(attacker-controlled bytes)" as M
 
-rectangle "TB1: Browser to server (localhost only)" <<boundary>> {
+rectangle "TB1: Browser to server (127.0.0.1, same-origin check)" <<boundary>> {
   rectangle "Web app / API" as W
 }
 rectangle "TB2: Application to stored data" <<boundary>> {
-  database "Vault (sealed)" as V
-  database "Evidence DB" as DB
+  database "Vault (AES-256-GCM)" as V
+  database "Database\n(evidence, alerts, audit)" as DB
 }
-rectangle "TB3: Parser / tool sandbox" <<boundary>> {
-  rectangle "Native tools via exec guard\n(timeouts, allowlist, scrubbed env)" as T
+rectangle "TB3: Parser / tool boundary" <<boundary>> {
+  rectangle "Native tools via exec guard\n(no shell, allow-list, limits)" as T
   rectangle "In-process parsers\n(LIEF, pefile, oletools, pypdf)" as Pz
 }
-rectangle "TB4: Detonation VM (isolated VMnet3)" <<boundary>> {
-  rectangle "Windows 10 VM" as VM
+rectangle "TB4: Analysis VM (no network adapter)" <<boundary>> {
+  rectangle "Windows 10 VM\nSysmon, ETW collector,\nstand-in AI service" as VM
 }
-rectangle "TB5: Internet" <<boundary>> {
+rectangle "TB5: Monitored machine" <<boundary>> {
+  rectangle "Sensor\n(signed baseline, decoys)" as S
+}
+rectangle "TB6: Internet" <<boundary>> {
   rectangle "VirusTotal API" as VT
+  rectangle "Claude API (optional)" as CL
 }
 
 A --> W : HTTP request
 M --> W : upload
-W --> V : seal
+S --> W : events, dropped files\n(token)
+W --> V : encrypt
 W --> DB : records
 V --> Pz : bytes in memory
 V --> T : temporary non-executable copy
 T --> DB : evidence
 Pz --> DB : evidence
-W --> VM : approved detonation only
+W --> VM : approved sample only\n(vmrun)
+VM --> W : telemetry, prompts
 W --> VT : hash only
+W --> CL : evidence only
 @enduml

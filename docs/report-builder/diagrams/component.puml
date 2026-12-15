@@ -4,17 +4,14 @@ skinparam linetype ortho
 
 package "malsight.web" {
   [FastAPI app] as App
-  [Jinja2 templates] as Tpl
+  [monitor_routes] as MonR
 }
 package "malsight.ingest" {
-  [archive] as Arch
-  [magic] as Magic
-  [pipeline] as Pipe
+  [pipeline + magic + archive] as Pipe
 }
 package "malsight.core" {
-  [vault (SC-1)] as Vault
-  [exec_guard (SC-2)] as Guard
-  [security (SC-3)] as Sec
+  [security: vault SC-1,\npaths SC-3] as Vault
+  [exec_guard SC-2] as Guard
 }
 package "malsight.agent" {
   [runner] as Runner
@@ -24,53 +21,65 @@ package "malsight.router" {
   [analysis_router] as Router
 }
 package "malsight.tools" {
-  [tool registry] as Reg
-  [PE tools] as PETools
-  [document + script tools] as DocTools
+  [14 static tools] as Tools
 }
 package "malsight.assessment" {
   [evaluator] as Eval
 }
-package "malsight.ml" {
-  [classifier] as Cls
-  [explain] as Expl
+package "malsight.features / ml" {
+  [EMBER2024 engine,\nclassifier, explain] as Cls
 }
 package "malsight.intel" {
-  [correlation] as Corr
-  [attack + ioc] as AttIoc
-  [virustotal] as VT
+  [correlation, attack, ioc,\nvirustotal, sigma] as Corr
 }
 package "malsight.dynamic" {
-  [sandbox backends] as Sbx
+  [sandbox, vmware] as Sbx
+  [guest_fim] as GFim
+  [llm_lab] as Lab
+}
+package "malsight.behaviour" {
+  [telemetry, features,\nrules, scoring] as Beh
+}
+package "malsight.llm_engine" {
+  [extractor, emulator,\nevidence, timeline, case] as LLM
+}
+package "malsight.monitor" {
+  [fim, ransomware] as Fim
+  [service] as MonS
+  [sensor] as Sensor
 }
 package "malsight.reporting" {
   [builder + renderers] as Rep
 }
 database "PostgreSQL / SQLite" as DB
 node "Native tools\n(capa, FLOSS, DIE,\nGhidra, UPX)" as Native
+node "VMware VM\n(vmrun)" as VM
 
 App --> Pipe
-App --> Tpl
-App --> VT
-Pipe --> Arch
-Pipe --> Magic
-Pipe --> Vault
 App --> Runner
+App --> Rep
+App --> Corr
+MonR --> MonS
+Sensor --> MonR : HTTP + token
+Sensor --> Fim
+MonS --> Fim
+MonS --> Pipe
+MonS --> Runner
+Pipe --> Vault
 Runner --> Orch
 Orch --> Router
-Orch --> Reg
-Reg --> PETools
-Reg --> DocTools
-PETools --> Guard
+Orch --> Tools
+Tools --> Guard
 Guard --> Native
 Orch --> Eval
 Orch --> Cls
-Cls --> Expl
 Orch --> Corr
-Corr --> AttIoc
 Orch --> Sbx
-App --> Rep
+Sbx --> VM
+Sbx --> GFim
+Sbx --> Beh
+Sbx --> Lab
+Lab --> LLM
 Orch --> DB
-App --> DB
-Vault --> Sec
+MonS --> DB
 @enduml

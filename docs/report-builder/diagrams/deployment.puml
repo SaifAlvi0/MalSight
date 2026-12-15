@@ -2,28 +2,28 @@
 !include common.iuml
 skinparam linetype ortho
 
-node "Analyst workstation (Windows 11, i7-10850H, 32 GB)" as Host {
+node "Analyst workstation (Ubuntu 26.04, i7-10850H, 32 GB RAM)" as Host {
   node "Web browser" as Browser
-  node "Docker Desktop (WSL 2)" as DockerD {
-    node "malsight container\nPython 3.12, FastAPI, Uvicorn\ncapa 9.4.0, FLOSS 3.1.1, DIE 3.21,\nGhidra 12.1.4 + JDK 21, YARA" as App
-    database "malsight-db container\nPostgreSQL" as PG
+  node "Docker Engine" as DockerD {
+    node "app container (malsight:1.0)\nPython 3.12, FastAPI, Uvicorn,\ncapa 9.4.0, FLOSS 3.1.1, DIE 3.21,\nGhidra 12.1.4 + JDK 21, YARA\nuser 10001, no capabilities" as App
+    database "db container\nPostgreSQL 16" as PG
     storage "volume malsight-data\n(vault, reports, models)" as Vol
-    storage "./inbox (read-only)\nencrypted zips" as Inbox
   }
-  node "VMware Workstation" as VMW {
-    node "Windows 10 analysis VM\nSysmon, snapshot clean-baseline" as WinVM
-    node "Kali VM\nINetSim fake internet" as Kali
+  node "Host run (python main.py serve)\nport 8001, vmrun control" as Local
+  node "VMware Workstation 17.6.4" as VMW {
+    node "Windows 10 analysis VM\nno network adapter\nSysmon 15.3, ETW collector,\nstand-in AI service,\nsnapshot clean-baseline" as WinVM
   }
-  node "Local run (port 8001)\nvmrun control of the VM" as Local
+  node "Monitoring sensor\n(main.py sensor)\nwatched folders, decoys" as Sensor
 }
-cloud "VirusTotal API\n(hash lookups only)" as VTC
+cloud "VirusTotal API\n(hash only, on request)" as VTC
+cloud "Claude API\n(optional narrative)" as CL
 
 Browser --> App : HTTP 127.0.0.1:8000
+Browser --> Local : HTTP 127.0.0.1:8001
 App --> PG : SQL
 App --> Vol
-App --> Inbox
-Browser --> Local : HTTP 127.0.0.1:8001
 Local --> WinVM : vmrun (approved runs only)
-WinVM -- Kali : isolated VMnet3\n(no host adapter)
-App ..> VTC : HTTPS, on request
+Sensor --> Local : events, token
+App ..> VTC : HTTPS
+App ..> CL : HTTPS, evidence only
 @enduml
