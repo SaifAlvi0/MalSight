@@ -1,6 +1,6 @@
 # MalSight: Factual Project Summary for the FYP Report (Chapters 1 to 4)
 
-**What this file is.** A description of the MalSight repository as it exists at commit `46c66c7` (15 December 2026), written as reference material for the Introduction, Background, Requirements and System Design chapters.
+**What this file is.** A description of the MalSight repository as it exists at commit `2471cb3` (15 December 2026), written as reference material for the Introduction, Background, Requirements and System Design chapters.
 
 **How to read it.**
 
@@ -70,9 +70,10 @@ Take a suspicious file, collect evidence about it with an agent that decides its
 | Area | In scope (built) | Out of scope (not built) |
 |---|---|---|
 | File types | Windows PE, Office (OLE2, OOXML, RTF), PDF, scripts (PowerShell, JScript, VBScript, batch, HTA, WSF, and HTML pages) | Linux ELF (recognised and rejected), Android APK, macOS |
-| Static analysis | 13 tools | - |
+| Static analysis | 14 tools | - |
 | Machine learning | Windows PE files only | Documents and scripts (rules only, the classifier is skipped) |
 | Dynamic analysis | Windows `.exe` files in a VMware VM, with analyst approval | DLLs, drivers, documents and scripts; CAPE |
+| LLM-enabled malware | Finding AI services and prompts in a file; a stand-in AI service in the VM that records prompts, answers and the actions that follow | Answering Anthropic and Gemini style requests |
 | Ransomware detection | In the VM after running a sample (Mode A) and on watched folders (Mode B) | Blocking or stopping ransomware |
 | Monitoring | File integrity monitoring and ransomware alerts | A full SIEM, fileless malware detection |
 
@@ -84,10 +85,11 @@ Take a suspicious file, collect evidence about it with an agent that decides its
 4. The router chooses a pipeline: PE, Office, PDF or script.
 5. The agent runs the baseline tools of that pipeline and stores every finding as a weighted evidence row.
 6. The agent measures whether the evidence is sufficient. If not, it runs more tools or requests dynamic analysis, then measures again.
-7. For PE files, a feature vector is built and a trained model gives a probability, explained with SHAP values.
-8. The correlation engine combines evidence, ATT&CK techniques, the model and indicators into a threat score and a verdict.
-9. A narrative is written by a deterministic engine, or by Claude when configured.
-10. The analyst reads the investigation page, watches or replays the agent's steps, and exports a JSON, HTML or PDF report.
+7. If an approved sample names an AI service, MalSight imitates that service inside the VM. It records what the sample asks and links each answer to what the sample does next.
+8. For PE files, a feature vector is built and a trained model gives a probability, explained with SHAP values.
+9. The correlation engine combines evidence, ATT&CK techniques, the model and indicators into a threat score and a verdict.
+10. A narrative is written by a deterministic engine, or by Claude when configured.
+11. The analyst reads the investigation page, watches or replays the agent's steps, and exports a JSON, HTML or PDF report.
 
 There are two operating modes:
 
@@ -104,7 +106,7 @@ These are written from what the code does. They can be used as the objectives in
 |---|---|---|
 | O1 | Accept suspicious files safely and store them only in encrypted form | `malsight/ingest/`, `malsight/core/security.py` |
 | O2 | Identify the real type of a file from its content and send it to the correct analysis pipeline | `malsight/ingest/magic.py`, `malsight/router/analysis_router.py` |
-| O3 | Combine 13 static analysis tools behind one interface, with an internal replacement where a native tool is missing | `malsight/tools/` |
+| O3 | Combine 14 static analysis tools behind one interface, with an internal replacement where a native tool is missing | `malsight/tools/` |
 | O4 | Let an agent choose the next tool from what evidence is missing, and stop when the evidence is sufficient | `malsight/agent/orchestrator.py`, `malsight/assessment/evaluator.py` |
 | O5 | Classify Windows PE files with a model trained on real data (EMBER 2018, EMBER2024) and evaluated on a later time period | `malsight/ml/`, `training/` |
 | O6 | Explain each prediction by showing the features that contributed most | `malsight/ml/explain.py`, `malsight/ml/ember2024.py` |
@@ -112,6 +114,7 @@ These are written from what the code does. They can be used as the objectives in
 | O8 | Run an approved sample in an isolated VM and detect ransomware from its behaviour | `malsight/dynamic/`, `malsight/behaviour/` |
 | O9 | Monitor folders for unauthorised changes and ransomware activity, and raise alerts | `malsight/monitor/` |
 | O10 | Make every step of an investigation visible and exportable | `malsight/web/`, `malsight/reporting/` |
+| O11 | Find malware that asks an AI model for its commands, and observe what it asks and how it uses the answer | `malsight/tools/ai_service_tool.py`, `malsight/dynamic/llm_lab.py`, `malsight/llm_engine/` |
 
 UNCLEAR: the revised scope (file integrity monitoring, ransomware, fileless malware, SIEM) is described in `docs/scope-proposal/` and `CLAUDE.md` as needing written confirmation from the supervisor. The repository does not show whether that confirmation was given.
 
@@ -165,6 +168,8 @@ Notes:
 | UPX | 5.0.2 | Static unpacking |
 | YARA-Forge core rules | 5,134 rules in `rules/yara/yara-forge-core.yar` | Community signatures |
 
+A portable Windows Python 3.12 with FastAPI and Uvicorn (13 MB) runs the stand-in AI service inside the VM. It is packed once with `training/lab/build_llm_runtime.py`.
+
 Downloaded tools are checked against SHA-256 values in `tools.sha256` by `tools_fetch.py`.
 
 ### 3.4 Databases
@@ -199,7 +204,7 @@ UNCLEAR: no minimum hardware requirement for running the application is stated. 
 
 MalSight is a **modular monolith**: one Python process contains the web server, the API, the agent and the detection engines. Analyses run in a thread pool with **2 workers** (`MAX_WORKERS` in `malsight/agent/runner.py`). There is no message broker and there are no microservices. Native tools run as controlled child processes. The database, the analysis VM and the monitoring sensor are separate from this process.
 
-`README.md` describes the system as fifteen numbered components, and the same numbers appear in the source docstrings. The behaviour engine and the monitoring package were added later and have no number.
+`README.md` describes the system as fifteen numbered components, and the same numbers appear in the source docstrings. The behaviour engine, the monitoring package and the LLM-malware engine were added later and have no number.
 
 ### 4.2 Architecture diagram
 
@@ -214,12 +219,13 @@ flowchart TB
         runner["Analysis runner, 2 workers<br/>malsight/agent/runner.py"]
         agent["Orchestrator agent<br/>malsight/agent/orchestrator.py"]
         router["Router<br/>malsight/router"]
-        tools["13 static tools<br/>malsight/tools"]
+        tools["14 static tools<br/>malsight/tools"]
         assess["Evidence assessment<br/>malsight/assessment"]
         feat["Feature engineering<br/>malsight/features"]
         ml["Classifier and SHAP<br/>malsight/ml"]
         dyn["Dynamic analysis<br/>malsight/dynamic"]
         beh["Behaviour engine<br/>malsight/behaviour"]
+        llm["LLM-malware engine<br/>malsight/llm_engine"]
         corr["Correlation, ATT&CK, IOCs<br/>malsight/intel"]
         ai["Narrative<br/>malsight/ai"]
         rep["Reports<br/>malsight/reporting"]
@@ -230,7 +236,7 @@ flowchart TB
     native["Native tools<br/>DIE, FLOSS, capa, Ghidra, UPX"]
     vault[("Encrypted vault SC-1")]
     db[("PostgreSQL or SQLite")]
-    vm["Isolated Windows 10 VM<br/>Sysmon, ETW collector"]
+    vm["Isolated Windows 10 VM<br/>Sysmon, ETW collector,<br/>stand-in AI service"]
     vt["VirusTotal (optional, hash only)"]
     claude["Claude API (optional)"]
 
@@ -247,6 +253,7 @@ flowchart TB
     feat --> ml
     agent --> dyn
     dyn --> beh
+    dyn --> llm
     agent --> corr
     agent --> ai
     tools --> guard
@@ -334,6 +341,8 @@ flowchart LR
 | `agent/orchestrator.py` | `assessment/evaluator.py` | Evidence, tools already run, variant; receives score, gaps, recommendation |
 | `agent/orchestrator.py` | `dynamic/sandbox.py` | `DetonationContext`; receives `DynamicReport` |
 | `dynamic/vmware.py` | `behaviour/engine.py` | Collector events, Sysmon records, file baseline; receives score, rules, verdict |
+| `tools/ai_service_tool.py` | `dynamic/llm_lab.py` (through the agent) | AI hosts, addresses and paths found in the file |
+| `dynamic/llm_lab.py` | `llm_engine/llmlab/` | Recorded prompts and answers, process, file and connection events; receives timeline and case |
 | `agent/orchestrator.py` | `features/engineering.py` | `FeatureInput`; receives 89 named values |
 | `agent/orchestrator.py` | `intel/correlation.py` | Evidence, strings, events, prediction, assessment; receives `CorrelationResult` |
 | `agent/orchestrator.py` | `ai/investigator.py` | `InvestigationContext`; receives a list of `Insight` |
@@ -393,10 +402,10 @@ Existing diagrams that may be reused after checking them against this document a
 
 | Pipeline | Baseline tools | Tools run only if needed |
 |---|---|---|
-| PE | reputation, die, lief, pefile, yara, floss, capa, unpack | ghidra, similarity |
+| PE | reputation, die, lief, pefile, yara, floss, ai_service, capa, unpack | ghidra, similarity |
 | Office | reputation, die, yara, oletools | similarity |
 | PDF | reputation, die, yara, pdf | similarity |
-| Script | reputation, yara, script | similarity |
+| Script | reputation, yara, script, ai_service | similarity |
 | ELF | declared, not available | - |
 
 ### 5.4 Orchestrator agent: `malsight/agent/`
@@ -422,12 +431,13 @@ All tools implement `StaticTool` from `base.py`, take a `ToolContext` and return
 | yara | `yara_tool.py`, `yara_rules.py` | 31 built-in rules plus the community rules | Internal matcher, built-in rules only |
 | floss | `floss_tool.py`, `strings_extract.py` | Static, stack-built and decoded strings | Static strings, stack strings and single-byte XOR search; no emulation |
 | capa | `capa_tool.py` | Capabilities mapped to ATT&CK and MBC | 40 internal capability rules; no function-level location |
-| unpack | `unpack_tool.py` | Unpacks UPX without running the file, then runs DIE, LIEF, pefile, YARA, FLOSS and capa on the payload | The packing is still reported, but only the packed stub is analysed |
+| unpack | `unpack_tool.py` | Unpacks UPX without running the file, then runs DIE, LIEF, pefile, YARA, FLOSS, the AI-service finder and capa on the payload | The packing is still reported, but only the packed stub is analysed |
 | ghidra | `ghidra_tool.py` | Function count, call graph, cyclomatic complexity | Opcode scanner; not a real disassembler |
 | similarity | `similarity_tool.py` | TLSH and ssdeep comparison with earlier samples | Pure-Python hash implementations |
 | oletools | `office_tool.py` | VBA and Excel 4.0 macros, auto-run, DDE, remote templates, embedded objects, RTF exploits | - |
 | pdf | `pdf_tool.py` | JavaScript, launch actions, embedded files, hidden names | Keyword scan still works if the PDF cannot be parsed |
 | script | `script_tool.py` | Decodes hidden layers as text, then reads behaviour from each layer | Internal; no external tool |
+| ai_service | `ai_service_tool.py` | Finds AI services, model names, API keys and prompts in the file. A prompt that asks for code or commands makes the file suspicious | Internal; no external tool |
 
 Supporting files:
 
@@ -467,11 +477,14 @@ Supporting files:
 | `sandbox.py` | Chooses the backend | `ProjectionBackend`, `VMwareBackend`, `CapeBackend` (not implemented), `DynamicReport` |
 | `vmware.py` | Checks isolation, reverts the snapshot, copies and runs the sample, reads Sysmon, reverts again | `inspect_vmx`, `plan_hardening`, `Vmrun`, `detonate`, `sysmon_to_events` |
 | `guest_fim.py` | Places office-style files and decoys in the VM, scans them before and after | `build_lab_archive`, `diff_scans`, `analyse` |
+| `llm_lab.py` | Starts the stand-in AI service in the VM, collects prompts and answers, adds the results to the report | `find_endpoints`, `start`, `stop`, `build_bundle`, `analyse` |
+| `guest/llm_emulator.py`, `guest/llm_script.json` | The stand-in AI service and its harmless answers | Run inside the VM |
 | `guest/malsight_etw.cs` | Records which process created, wrote, renamed or deleted each file, using Event Tracing for Windows | Compiled inside the VM |
 
 - **Input:** `DetonationContext` (sample id, bytes, variant, approval, findings). **Output:** `DynamicReport` (events, counts, artifacts, reverted flag).
 - **Projection backend (default):** executes nothing. It predicts likely events from static findings. These events carry no weight in the verdict and map no ATT&CK technique.
 - **VMware backend:** real execution, `.exe` only, and only with a recorded approval.
+- **Scheduled tasks** (`guest_fim.py`, `task_change`): Windows updates its own tasks during a run. MalSight compares what each task runs and under which account. An unchanged command is a note without weight. New tasks, changed commands, tasks that cannot be read, and samples that run a task-management command are high findings (T1053.005).
 
 ### 5.10 Behaviour engine: `malsight/behaviour/`
 
@@ -517,7 +530,27 @@ Supporting files:
 | RDX-014 | Mass read before upload | medium | T1005, T1041 |
 | RDX-015 | Slow encryption | high | T1486 |
 
-### 5.11 Monitoring: `malsight/monitor/`
+### 5.11 LLM-malware engine: `malsight/llm_engine/`
+
+Some malware asks an AI model for commands or code while it runs. The VM has no network, so without help such a sample gets no answer and stops. This engine answers it.
+
+| Folder or file | Purpose | Key items |
+|---|---|---|
+| `llmlab/extractor/extract.py` | Finds AI hosts, API paths, prompts, models, keys and pinning hints in a file | `analyze`, `find_prompts` |
+| `llmlab/emulator/` | Imitates the OpenAI and Ollama APIs; records every request | `create_app`, `OpenAIProvider`, `OllamaProvider`, `ScriptedResponder` |
+| `llmlab/evidence/store.py` | Stores prompts and answers by SHA-256 in a hash-chained log | `EvidenceStore.add`, `EvidenceStore.verify` |
+| `llmlab/timeline/analyze.py` | Links each answer to the processes and files that follow within 30 seconds | `find_requester`, `link_actions`, `diagnose` |
+| `llmlab/case/` | Builds and verifies the case: report, findings, manifest, integrity checks | `build_case`, `verify_case`, `run_all` |
+| `rules/llm_hints.yar` | 4 YARA rules for AI hosts, paths, keys and prompt phrases | - |
+
+- **Input:** the sample, the endpoints found by the static tool, Sysmon and kernel events. **Output:** prompts, answers, links, a summary and a case folder in `data/llm_cases/`.
+- **How it runs:** the service runs inside the VM. The hosts file points AI names to the VM itself, and a certificate is made for that run only. The VM still has no network adapter.
+- **Answers:** harmless markers such as `echo MALSIGHT_CANARY_7f3a`. They do not come from a real AI model.
+- **Strong link:** the command line or the file contains exactly the answer. **Inferred link:** only the time and the process match.
+- **Effect on the verdict:** prompts are shown without weight. An answer that is run as a command is a high finding (T1059) and makes the sample at least suspicious.
+- **Setting:** `MALSIGHT_LLM_LAB=auto` (default, only when the file names an AI service), `on` or `off`.
+
+### 5.12 Monitoring: `malsight/monitor/`
 
 | File | Purpose | Key items |
 |---|---|---|
@@ -539,7 +572,7 @@ Signal weights in `ransomware.py`; an alert is raised at 0.60:
 | Same new extension on many files | 0.15 |
 | Ransom note | 0.15 |
 
-### 5.12 Correlation and intelligence: `malsight/intel/`
+### 5.13 Correlation and intelligence: `malsight/intel/`
 
 | File | Purpose | Key items |
 |---|---|---|
@@ -568,34 +601,34 @@ Signal weights in `ransomware.py`; an alert is raised at 0.60:
 2. Blend of at least 0.70 **and** threat score of at least 55: malicious.
 3. Blend of at least 0.42, or threat score of at least 40 (unless a real-data model gives a probability below 0.2): suspicious.
 4. Otherwise unknown if sufficiency is below 0.45, else benign.
-5. Confirmed behaviour can raise the result. Examples are two independent tools agreeing on harmful techniques, or a decisive combination such as an auto-run macro that executes code and reaches the network, or ransomware behaviour observed in the VM.
+5. Confirmed behaviour can raise the result. Examples are two independent tools agreeing on harmful techniques, or a decisive combination such as an auto-run macro that executes code and reaches the network, or ransomware behaviour observed in the VM. There are 23 decisive combinations (malicious) and 18 suspicious ones, including a prompt for code next to an AI service.
 6. An exact known-good hash gives benign and limits the threat score to 15.
 
-### 5.13 Narrative: `malsight/ai/investigator.py`
+### 5.14 Narrative: `malsight/ai/investigator.py`
 
 - `LocalInvestigator` (default): builds text from evidence rows. It is not a language model.
 - `AnthropicInvestigator` (optional): sends structured evidence to Claude.
 - **Input:** `InvestigationContext`. **Output:** a list of `Insight`. Details are in section 8.3.
 
-### 5.14 Reporting: `malsight/reporting/`
+### 5.15 Reporting: `malsight/reporting/`
 
 - `builder.py` (`build_payload`): one dictionary that describes a finished run.
 - `renderers.py` (`render_json`, `render_html`, `render_pdf`): three formats from the same dictionary.
 - `service.py` (`generate`, `read_report`): saves the file, its hash and a database row.
 
-### 5.15 Database: `malsight/db/`
+### 5.16 Database: `malsight/db/`
 
 - `models.py`: 21 tables (section 13).
 - `repository.py`: all queries, including `recover_interrupted_runs`, which closes runs that a restart left unfinished.
 - `base.py`: engine and sessions for PostgreSQL and SQLite.
 
-### 5.16 Web: `malsight/web/`
+### 5.17 Web: `malsight/web/`
 
 - `app.py`: pages, actions, JSON API and the same-origin check.
 - `monitor_routes.py`: monitoring pages and sensor API.
 - `presentation.py`, `specimen.py` (in `malsight/`): text and graphics for the pages and reports.
 
-### 5.17 Command line and training
+### 5.18 Command line and training
 
 - `main.py`: command line (section 14.2).
 - `tools_fetch.py`: downloads native tools and checks their SHA-256.
@@ -1114,7 +1147,7 @@ If an analyst approved a live run but the loop did not need one, the agent still
 
 | Capability | Component |
 |---|---|
-| 13 static tools | `malsight/tools/` |
+| 14 static tools | `malsight/tools/` |
 | Dynamic backend | `malsight/dynamic/sandbox.py` |
 | Classifier and explainer | `malsight/ml/` |
 | Correlation | `malsight/intel/correlation.py` |
@@ -1170,6 +1203,11 @@ These were derived from the behaviour of the finished system.
 | FR-36 | look up a hash on VirusTotal at the analyst's request, without changing the verdict | `intel/virustotal.py` |
 | FR-37 | record important actions in an audit log | `db/repository.py` (`audit`) |
 | FR-38 | provide a JSON API | `web/app.py`, `web/monitor_routes.py` |
+| FR-39 | find AI services, model names, keys and prompts in programs and scripts | `tools/ai_service_tool.py` |
+| FR-40 | imitate an AI service inside the VM when a sample names one, without connecting the VM to a network | `dynamic/llm_lab.py` |
+| FR-41 | record every prompt and answer in a hash-chained log and show them | `llm_engine/llmlab/evidence/`, `web/templates/investigation.html` |
+| FR-42 | link each AI answer to the commands and files that follow, and state how strong the link is | `llm_engine/llmlab/timeline/` |
+| FR-43 | tell Windows' own scheduled-task updates from new or changed tasks | `dynamic/guest_fim.py` |
 
 ---
 
@@ -1200,6 +1238,9 @@ UNCLEAR: there is no load test, no measured throughput and no systematic measure
 | Sensor authentication | Shared token, compared in constant time; API disabled when no token is set |
 | Baseline tampering detected | HMAC-SHA-256 signature, `monitor/fim.py` |
 | VM isolation | Network, shared folders, clipboard and drag-and-drop checked before each run |
+| AI evidence is tamper-evident | Hash-chained log and case manifest, `llm_engine/llmlab/` |
+| Only expected files are taken from the VM | Name and size checks, `dynamic/llm_lab.py` (`_extract`) |
+| API keys are not stored in full by the AI-service finder | First characters and SHA-256 only, `tools/ai_service_tool.py` |
 | Actions are traceable | `audit_log` table and JSON logs |
 
 **Limit:** there is no authentication and no authorisation for the web interface. `web/app.py` states that a proxy should provide this. Do not claim role-based access control.
@@ -1218,7 +1259,7 @@ UNCLEAR: no usability test or user feedback was found.
 - Runs interrupted by a restart are closed as failed and can be repeated (`recover_interrupted_runs`).
 - A VM that freezes is forced off and the run is repeated (`dynamic/vmware.py`).
 - Missing telemetry gives *Inconclusive*, not *Benign*.
-- Automated tests: 525 passed and 6 skipped on the laptop; 523 passed and 8 skipped in CI for commit `46c66c7`.
+- Automated tests: 549 passed and 6 skipped on the laptop; 547 passed and 8 skipped in CI for commit `2471cb3`.
 
 ### 11.5 Scalability
 
@@ -1269,6 +1310,7 @@ The system does not enforce the difference between the three human actors.
 | UC-14 | Hand a dropped file to the agent | Sensor | New investigation linked to the alert |
 | UC-15 | Review the audit log | Senior analyst, administrator | List of actions |
 | UC-16 | Check VM isolation | Administrator | Report of problems (`vm-check`) |
+| UC-17 | Review AI-driven behaviour | Analyst | Prompts, answers, linked actions and the full AI case |
 
 ### 12.3 Use-case diagram
 
@@ -1298,6 +1340,7 @@ flowchart LR
         uc14(["UC-14 Hand file to agent"])
         uc15(["UC-15 Review audit log"])
         uc16(["UC-16 Check VM isolation"])
+        uc17(["UC-17 Review AI-driven behaviour"])
         run(["Run agent investigation"])
     end
 
@@ -1309,6 +1352,7 @@ flowchart LR
     analyst --- uc6
     analyst --- uc7
     analyst --- uc11
+    analyst --- uc17
     senior --- uc8
     senior --- uc9
     senior --- uc10
@@ -1880,6 +1924,8 @@ PK = primary key, FK = foreign key, UQ = unique.
 | `models/` | Model files and model cards |
 | `models/ember2024/` | Main model and its `results.json` |
 | `recordings/` | Raw telemetry from VM runs |
+| `llm_cases/` | One folder per AI case: `report.html`, `case.json`, `manifest.json`, evidence |
+| `llm_lab/runtime.zip` | Portable Python for the stand-in AI service |
 | `logs/` | Application logs |
 | `malsight.db` | SQLite database, when used |
 
@@ -1906,6 +1952,22 @@ PK = primary key, FK = foreign key, UQ = unique.
 
 **Report:** top-level keys are `meta`, `verdict`, `decisive_finding`, `decision_path`, `specimen`, `sample`, `run`, `classification`, `explainability`, `assessment`, `evidence`, `attack`, `iocs`, `dynamic`, `similar_samples`, `insights`, `tooling`, `timeline`, `features`, `limitations` (`malsight/reporting/builder.py`).
 
+**AI behaviour** (`dynamic.artifacts.llm` in the report, shortened from a real run):
+
+```json
+{
+  "status": "completed",
+  "prompt_count": 1,
+  "prompts": [{"host": "api.openai.com", "path": "/v1/chat/completions", "model": "gpt-4o",
+               "prompt": "Write a Windows command that shows the current user. Return only the command.",
+               "reply": "echo MALSIGHT_CANARY_7f3a"}],
+  "links": [{"kind": "process-create", "target": "\"cmd.exe\" /c echo MALSIGHT_CANARY_7f3a",
+             "seconds": 0.012, "strength": "strong"}],
+  "executed_reply": true,
+  "integrity_ok": true
+}
+```
+
 **Monitoring event** (fields returned by the API): `time`, `category`, `action`, `path`, `old_path`, `sha256`, `real_type`, `entropy_before`, `entropy_after`, `decoy`, `attack`, `score`, `alert`.
 
 ---
@@ -1923,6 +1985,7 @@ PK = primary key, FK = foreign key, UQ = unique.
 | `/run/{run_id}` | Investigation page. Tabs: Narrative, Evidence, ATT&CK, Indicators, Classification, Projection or Behaviour (observed), Agent trace, Tooling, VirusTotal |
 | `/run/{run_id}/trace` | Live part of the agent trace |
 | `/run/{run_id}/preview` | Report preview |
+| `/run/{run_id}/ai-case` | Full AI case of a run |
 | `/report/{report_id}` | Stored report |
 | `/agent` | Agent activity |
 | `/intel` | Indicators, ATT&CK coverage, similar samples, families |
@@ -2045,7 +2108,8 @@ sequenceDiagram
     end
     opt analyst approved a live run that has not happened yet
         O->>Y: run sample in isolated VM
-        Y-->>O: observed behaviour
+        Note over Y: if the file names an AI service,<br/>a stand-in answers it inside the VM
+        Y-->>O: observed behaviour, AI prompts and links
     end
     alt PE file
         O->>M: feature vector and file bytes
@@ -2088,14 +2152,14 @@ The "while running" loop happens at the same time as the analysis. It is drawn a
 
 | Item | Current state | Source |
 |---|---|---|
-| Dynamic analysis of LLM-enabled malware: run it against a fake AI provider and record its prompts, replies and resulting actions | **Not in commit `46c66c7`, which this document describes.** Built afterwards on 15 December 2026 and not committed yet: a 14th static tool, and a stand-in AI service inside the existing VM. Tested only with the project's own harmless programs | `docs/AI_MALWARE.md` |
 | CAPEv2 sandbox | `CapeBackend` exists but always refuses | `malsight/dynamic/sandbox.py`, `docs/FUTURE_WORK.md` |
 | Linux ELF analysis | Pipeline named, uploads rejected with a reason | `malsight/router/analysis_router.py` |
 | Fileless malware engine (PowerShell 4104, WMI, LSASS, injection events) | Not built | `CLAUDE.md`, `docs/scope-proposal/` |
 | Memory analysis with Volatility 3 | Not built | `CLAUDE.md` |
 | Wazuh integration | Not built. Three Sigma rules exist in `rules/sigma/` but no SIEM is connected | `CLAUDE.md`, `docs/DYNAMIC_RANSOMWARE.md` |
-| Machine learning on behaviour data | Not built; needs recorded real ransomware runs | `docs/RANSOMWARE_ENGINE.md` |
-| Network analysis: simulated internet, fake AI server, traffic volume, theft without encryption | Not built; the VM has no network adapter. Rule RDX-014 reports "not evaluable" | `docs/RANSOMWARE_ENGINE.md` |
+| Machine learning on behaviour data | Not built; needs a larger set of recorded runs | `docs/RANSOMWARE_ENGINE.md` |
+| Answers in the Anthropic and Gemini formats | Requests are recorded and get a 404 | `docs/AI_MALWARE.md` |
+| Network analysis: simulated internet, traffic volume, theft without encryption | Not built; the VM has no network adapter. Rule RDX-014 reports "not evaluable" | `docs/RANSOMWARE_ENGINE.md` |
 | Live execution of DLLs, drivers, documents and scripts | Not supported | `malsight/dynamic/sandbox.py`, `malsight/agent/orchestrator.py` |
 | VM analysis from the Docker container | Not possible; run the server on the host | `docs/VM_SETUP.md` |
 | Sensor tested on a Windows machine | Not done; results are from Linux | `CLAUDE.md` |
@@ -2106,38 +2170,32 @@ The "while running" loop happens at the same time as the analysis. It is drawn a
 | Unpacking of packers other than UPX | Not built | `malsight/reporting/builder.py` |
 | MISP or TheHive integration | Not built. A docstring mentions the JSON report as suitable for import, but there is no connector | `malsight/reporting/renderers.py` |
 
-**What MalSight already does about LLM-enabled malware.** This is limited detection, at the described commit:
-
-- Static: the YARA rule `MalSight_AI_LLM_Runtime_Malware` and the script finding `script.llm_runtime` mark files that contain signs of asking an AI model for commands or code.
-- Dynamic: rule RDX-012 reports contact with a language-model service. The VM has no network, so only the attempt can be seen. Prompts and replies are not captured.
-
 ### 16.3 Evaluation not yet done
 
-- No evaluation on real ransomware. All ransomware results use the project's own harmless simulators.
 - No usability study, load test or comparison with a commercial product as a whole.
 
 ---
 
 ## 17. Project Statistics
 
-Counted from files tracked by git at commit `46c66c7`. This document is not included. Lines include comments and blank lines.
+Counted from files tracked by git at commit `2471cb3`. This document is not included. Lines include comments and blank lines.
 
 ### 17.1 Files and lines by type
 
 | Type | Files | Lines |
 |---|---|---|
-| Python | 157 | 44,132 |
-| HTML templates | 15 | 2,804 |
+| Python | 192 | 49,938 |
+| HTML templates | 15 | 2,842 |
 | CSS | 1 | 772 |
-| C# | 7 | 771 |
+| C# | 9 | 896 |
 | C | 8 | 517 |
 | YAML | 21 | 599 |
 | Shell | 3 | 119 |
 | PowerShell | 1 | 22 |
-| Markdown | 14 | 2,517 |
+| Markdown | 15 | 2,653 |
 | PlantUML and Graphviz | 16 | 923 |
 
-**Total tracked files: 286**, including images, fonts and configuration files not listed above.
+**Total tracked files: 326**, including images, fonts and configuration files not listed above.
 
 ### 17.2 Python by area
 
@@ -2145,27 +2203,28 @@ Counted from files tracked by git at commit `46c66c7`. This document is not incl
 |---|---|---|
 | `docs` | 8 | 2,157 |
 | `main.py` | 1 | 665 |
-| `malsight (top level)` | 4 | 697 |
-| `malsight/agent` | 3 | 1,152 |
+| `malsight (top level)` | 4 | 700 |
+| `malsight/agent` | 3 | 1,153 |
 | `malsight/ai` | 2 | 812 |
 | `malsight/assessment` | 2 | 450 |
 | `malsight/behaviour` | 6 | 999 |
 | `malsight/core` | 8 | 2,132 |
 | `malsight/db` | 4 | 2,336 |
-| `malsight/dynamic` | 4 | 2,214 |
+| `malsight/dynamic` | 6 | 3,012 |
 | `malsight/features` | 3 | 627 |
 | `malsight/ingest` | 4 | 921 |
-| `malsight/intel` | 7 | 2,160 |
+| `malsight/intel` | 7 | 2,164 |
+| `malsight/llm_engine` | 28 | 4,285 |
 | `malsight/ml` | 10 | 3,593 |
 | `malsight/monitor` | 7 | 2,494 |
-| `malsight/reporting` | 4 | 1,061 |
+| `malsight/reporting` | 4 | 1,070 |
 | `malsight/router` | 2 | 305 |
-| `malsight/tools` | 20 | 8,959 |
-| `malsight/web` | 3 | 1,066 |
-| `tests` | 43 | 7,569 |
+| `malsight/tools` | 21 | 9,141 |
+| `malsight/web` | 3 | 1,084 |
+| `tests` | 44 | 7,832 |
 | `tools_fetch.py` | 1 | 431 |
-| `training` | 11 | 1,332 |
-| **Total** | **157** | **44,132** |
+| `training` | 14 | 1,575 |
+| **Total** | **192** | **49,938** |
 
 The `malsight/ml` row includes 1,116 lines of third-party code in `vendor/thrember/`.
 
@@ -2173,9 +2232,9 @@ The `malsight/ml` row includes 1,116 lines of third-party code in `vendor/thremb
 
 | Item | Count |
 |---|---|
-| Sub-packages in `malsight/` | 16 |
-| Python files in `malsight/` | 93, including `__init__.py` files |
-| Static analysis tools | 13 |
+| Sub-packages in `malsight/` | 17 |
+| Python files in `malsight/` | 124, including `__init__.py` files |
+| Static analysis tools | 14 |
 | Working pipelines | 4 |
 | Agents | 1 |
 | MalSight features / main model features | 89 / 2,568 |
@@ -2184,14 +2243,15 @@ The `malsight/ml` row includes 1,116 lines of third-party code in `vendor/thremb
 | Database tables | 21 |
 | Built-in YARA rules / community YARA rules | 31 / 5,134 |
 | Internal capability rules | 40 |
+| AI hint rules (YARA) | 4 |
 | Ransomware rules / Sigma rules | 15 / 3 |
 | ATT&CK techniques in the local catalogue | 106 |
 | Known-good entries (lines in `rules/reputation/windows-pc.tsv`) | 6,521 |
 | Command-line commands | 16 |
-| Test functions (`def test_` in `tests/`) | 365 |
-| Git commits | 41 |
+| Test functions (`def test_` in `tests/`) | 383 |
+| Git commits | 43 |
 
-Parametrised tests run more than once, so the number of tests executed (531) is higher than the number of test functions.
+Parametrised tests run more than once, so the number of tests executed (555) is higher than the number of test functions.
 
 ### 17.4 Evaluation results outside machine learning
 
@@ -2200,11 +2260,14 @@ Parametrised tests run more than once, so the number of tests executed (531) is 
 | Windows static test set | 123 of 124 checks. The miss is the benign test program described in 7.7 | `docs/DYNAMIC_RANSOMWARE.md` |
 | Office, PDF and script test sets | 134/134, 175/175, 195/195 checks | `README.md` |
 | Behaviour engine in the VM (15 Dec 2026) | 16 of 16 simulated attacks detected, 0 of 10 benign runs flagged | `docs/RANSOMWARE_ENGINE.md` |
+| AI-driven behaviour in the VM (15 Dec 2026) | 21 of 21 runs correct: three programs that use the AI answer were linked to it, the benign chat program was not | `docs/AI_MALWARE.md` |
+| AI-service finder on ordinary files | 0 of 12,471 files flagged. 20 of them name an AI service. Most are Linux programs and Python files | `docs/AI_MALWARE.md` |
+| Scheduled-task check in the VM (15 Dec 2026) | 12 of 12 runs correct. Windows changed its own task in 9 of them and none was scored | `docs/DYNAMIC_RANSOMWARE.md` |
 | Earlier Mode A engine in the VM (13 Dec 2026) | 9 of 9 detected, 0 of 6 benign runs alerted | `docs/DYNAMIC_RANSOMWARE.md` |
 | Encrypted or compressed files told apart | 100 of 100 encrypted files flagged, 0 of 100 compressed files flagged | `docs/RANSOMWARE_ENGINE.md` |
 | Mode B monitoring | 40 of 40 attacks detected, 0 of 40 benign runs alerted. An entropy-only detector gave 30 of 40 false alarms | `docs/MONITORING.md` |
 
-All attacks in these tests are harmless simulators written for this project. The rules were developed with the same programs, so these numbers show that the engines work as designed. They are not detection rates for real ransomware.
+These tests use harmless programs written for this project (`tests/dynamic_lab/`, `malsight/monitor/simulator.py`), which reproduce published attack patterns. The rules were developed with the same programs, so the numbers show that the engines work as designed.
 
 ---
 
@@ -2216,7 +2279,7 @@ When the documents below and the code differ, the code was followed in this summ
 |---|---|---|
 | `docs/FUTURE_WORK.md` | No unpacking, no VirusTotal, no CI, EMBER in progress | All four now exist |
 | `docs/FUTURE_WORK.md`, docstring of `malsight/dynamic/sandbox.py` | MalSight does not execute samples | True only for the default projection backend; the VMware backend does execute them |
-| `README.md` | 124/124 Windows checks and 410 tests | 123/124 with the EMBER2024 model, and 525 tests passed |
+| `README.md` | 124/124 Windows checks and 410 tests | 123/124 with the EMBER2024 model, and 549 tests passed |
 | `README.md` | 35/35 monitoring runs | 40/40 after another scenario was added |
 | `CLAUDE.md` | Same-origin check not implemented | Implemented in `malsight/web/app.py` |
 | `malsight/reporting/service.py` docstring | Reports are served through an authenticated route | There is no login |
