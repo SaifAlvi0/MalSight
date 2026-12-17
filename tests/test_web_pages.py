@@ -90,7 +90,7 @@ def test_pages_render(client, path):
 
 def test_navigation_lists_every_section(client):
     html = client.get("/").text
-    for label in ("Overview", "Static analysis", "Dynamic analysis", "Investigations", "Agent",
+    for label in ("Dashboard", "Static analysis", "Dynamic analysis", "Investigations", "Agent",
                   "Intelligence", "Audit", "System"):
         assert ">{0}</span></a>".format(label) in html
 

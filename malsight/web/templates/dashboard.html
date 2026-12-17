@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge, severity_badge, decided_by, decision_path, specimen_map %}
-{% block title %}Overview &middot; {{ app_name }}{% endblock %}
+{% block title %}Dashboard &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
-  <h1>Overview</h1>
+  <div>
+    <h1>Dashboard</h1>
+    <p class="sub">Every sample MalSight has analysed, its latest verdict, and where to start a new analysis</p>
+  </div>
   <span class="muted" id="today"></span>
 </div>
 
@@ -32,7 +35,7 @@
 
   {% if featured %}
   <section class="panel" aria-label="Most serious recent case">
-    <div class="case-lead">
+    <div class="case-lead single">
       <div>
         <div class="small muted">Most serious recent case</div>
         <a class="name" href="/run/{{ featured.run_id }}">{{ featured.sample.safe_filename }}</a>
@@ -43,10 +46,30 @@
           <span class="muted">{{ featured.steps|length }} steps in {{ featured.duration_ms|duration }}</span>
         </div>
         {% if featured_finding %}{{ decided_by(featured_finding) }}{% endif %}
+        <div class="case-actions">
+          <span class="chip">{{ 'Static + VM run' if featured.dynamic_performed else 'Static analysis' }}</span>
+          <a href="/run/{{ featured.run_id }}" class="btn btn-sm btn-primary">Open the full investigation</a>
+        </div>
       </div>
-      {% if specimen %}{{ specimen_map(specimen, specimen_paths(specimen), specimen_labels) }}{% endif %}
     </div>
-    {{ decision_path(featured, decision_stages(featured)) }}
+    <div class="folds">
+      <details class="fold">
+        <summary>
+          <span class="fold-title">How the verdict was reached</span>
+          <span class="fold-hint">Each stage of the analysis and how long it took</span>
+        </summary>
+        <div class="fold-body">{{ decision_path(featured, decision_stages(featured)) }}</div>
+      </details>
+      {% if specimen %}
+      <details class="fold">
+        <summary>
+          <span class="fold-title">What the file is made of</span>
+          <span class="fold-hint">Packed, code and readable parts, and the file's sections</span>
+        </summary>
+        <div class="fold-body">{{ specimen_map(specimen, specimen_paths(specimen), specimen_labels) }}</div>
+      </details>
+      {% endif %}
+    </div>
   </section>
   {% endif %}
 
@@ -56,6 +79,7 @@
       <section class="panel">
         <div class="panel-head">
           <h2>Recent investigations</h2>
+          <span class="meta">latest result per sample</span>
           <a href="/samples" class="link small">All investigations</a>
         </div>
         {% if runs %}
@@ -63,15 +87,14 @@
           <table class="table">
             <thead><tr>
               <th>Sample</th><th>Verdict</th><th class="r">Score</th>
-              <th class="hide-sm">Family</th><th class="hide-sm">Severity</th>
-              <th class="r hide-sm">Rounds</th><th class="r hide-sm">Time</th>
+              <th class="hide-sm">Analysis</th><th class="r hide-sm">Time</th>
             </tr></thead>
             <tbody>
             {% for run in runs %}
               <tr class="link" onclick="location.href='/run/{{ run.run_id }}'">
                 <td>
                   <a href="/run/{{ run.run_id }}" class="name truncate">{{ run.sample.safe_filename }}</a>
-                  <div class="mono xsmall muted">{{ run.sample.sample_id }}</div>
+                  <div class="mono xsmall muted">{{ run.sample.sample_id }}{% set n = run_counts.get(run.sample_pk, 1) %}{% if n > 1 %}<span class="sans"> &middot; analysed {{ n }} times</span>{% endif %}</div>
                 </td>
                 <td class="nowrap">
                   {% if run.status in ('running', 'queued') %}
@@ -81,9 +104,7 @@
                   {% else %}{{ verdict_badge(run.verdict) }}{% endif %}
                 </td>
                 {% set done = run.status == 'completed' %}<td class="r score{% if done %} v-{{ run.verdict }}{% endif %}">{{ '%.0f'|format(run.threat_score) if done else '—' }}</td>
-                <td class="muted hide-sm">{{ run.malware_family or '—' }}</td>
-                <td class="hide-sm">{% if done %}{{ severity_badge(run.severity) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-                <td class="r num hide-sm">{{ run.iterations if done else '—' }}</td>
+                <td class="hide-sm nowrap">{% if run.dynamic_performed %}<span class="chip chip-vm">Static + VM</span>{% else %}<span class="chip">Static</span>{% endif %}</td>
                 <td class="r num muted nowrap hide-sm">{{ run.duration_ms|duration if done else '—' }}</td>
               </tr>
             {% endfor %}
@@ -104,8 +125,18 @@
     <div class="stack">
 
       <section class="panel">
-        <div class="panel-head"><h2>Submit a sample</h2></div>
-        {% include "_upload_form.html" %}
+        <div class="panel-head"><h2>Start an analysis</h2></div>
+        <div class="panel-body start-cards">
+          <a class="start-card" href="/submit">
+            <span class="start-title">Static analysis</span>
+            <span class="start-text">The file is examined by the static tools and the ML model. It is never run.</span>
+          </a>
+          <a class="start-card" href="/dynamic">
+            <span class="start-title">Dynamic analysis
+              {% if dynamic_ready %}<span class="chip chip-ok">VM ready</span>{% else %}<span class="chip chip-warn">VM not ready</span>{% endif %}</span>
+            <span class="start-text">A quick static pass, then the file runs in the isolated Windows VM while its behaviour is recorded.</span>
+          </a>
+        </div>
       </section>
 
       {% if active_jobs %}

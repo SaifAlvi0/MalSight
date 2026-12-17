@@ -193,10 +193,20 @@ def create_app() -> FastAPI:
         runs = repo.list_runs(session, limit=60)
         featured = presentation.featured_run(runs)
         featured = repo.get_run_full(session, featured.run_id) if featured else None
+        # One row per sample: its latest run, and how often it was analysed.
+        latest, run_counts = [], {}
+        for run in runs:
+            run_counts[run.sample_pk] = run_counts.get(run.sample_pk, 0) + 1
+            if run_counts[run.sample_pk] == 1:
+                latest.append(run)
+        dynamic_ready, _ = sandbox.get_backend().available()
         return templates.TemplateResponse("dashboard.html", {
             "request": request,
             "stats": repo.dashboard_stats(session),
-            "runs": runs[:12],
+            "runs": latest[:10],
+            "run_counts": run_counts,
+            "dynamic_backend": settings.DYNAMIC_BACKEND,
+            "dynamic_ready": dynamic_ready and not sandbox.get_backend().simulated,
             "featured": featured,
             "featured_finding": presentation.decisive_finding(featured.evidence, featured.verdict)
             if featured else None,

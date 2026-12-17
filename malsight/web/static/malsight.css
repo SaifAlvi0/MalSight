@@ -770,3 +770,35 @@ details.plain > summary::-webkit-details-marker { display: none; }
 
 .detail { font: 12px/16px var(--mono); color: var(--muted); word-break: break-all; }
 .detail b { font-weight: 500; color: var(--ink-soft); }
+
+/* Dashboard: folded case details, analysis chips, start cards */
+.case-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0 20px; }
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
+        font-size: 12px; line-height: 1; color: var(--muted); background: var(--raised);
+        border: 1px solid var(--rule); white-space: nowrap; }
+.chip-vm { color: var(--ink); border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+           background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.chip-ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, transparent); margin-left: 6px; }
+.chip-warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); margin-left: 6px; }
+.folds { border-top: 1px solid var(--rule); }
+.fold + .fold { border-top: 1px solid var(--rule); }
+.fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 14px 20px;
+                  list-style: none; cursor: pointer; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: ""; width: 7px; height: 7px; margin-right: 2px; flex: none;
+                          border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+                          transform: translateY(-2px) rotate(-45deg); transition: transform .15s ease; }
+.fold[open] > summary::before { transform: translateY(-3px) rotate(45deg); }
+.fold > summary:hover { background: var(--sheet-hover); }
+.fold-title { font-weight: 500; }
+.fold-hint { color: var(--muted); font-size: 13px; }
+.fold-body { padding: 0 20px 20px; }
+.start-cards { display: grid; gap: 12px; }
+.start-card { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 8px;
+              text-decoration: none; color: inherit; transition: border-color .15s ease, background .15s ease; }
+.start-card:hover { border-color: color-mix(in srgb, var(--ink) 40%, transparent); background: var(--sheet-hover); }
+.start-title { display: flex; align-items: center; font-weight: 500; }
+.start-text { color: var(--muted); font-size: 13px; line-height: 18px; }
+.sans { font-family: inherit; }
+.case-lead.single { grid-template-columns: minmax(0, 1fr); }
+.case-lead.single .name { font-size: 24px; line-height: 32px; }
