@@ -826,10 +826,14 @@ def ensure_workstation_window() -> bool:
     return False
 
 
-def _workstation_running() -> bool:
-    for entry in Path("/proc").glob("[0-9]*/cmdline"):
+def _workstation_running(proc: Path = Path("/proc")) -> bool:
+    """Is the Workstation window open? Every vmrun revert also starts a
+    short-lived ``vmware --reload <vmx>`` of the same program; that is not the
+    window, and counting it left the window closed (measured 16 Dec 2026)."""
+    for entry in proc.glob("[0-9]*/cmdline"):
         with contextlib.suppress(OSError):
-            if entry.read_bytes().split(b"\0")[0].endswith(b"/lib/vmware/bin/vmware"):
+            argv = entry.read_bytes().split(b"\0")
+            if argv[0].endswith(b"/lib/vmware/bin/vmware") and b"--reload" not in argv:
                 return True
     return False
 
