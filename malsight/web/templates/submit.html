@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge %}
-{% block title %}Submit &middot; {{ app_name }}{% endblock %}
+{% block title %}Static analysis &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Submit a sample</h1>
-    <p class="sub">A Windows executable, an Office document, a PDF, a script, or an encrypted .zip of samples</p>
+    <h1>Static analysis</h1>
+    <p class="sub">A Windows executable, an Office document, a PDF, a script, or an encrypted .zip of samples. The file is examined, never run.</p>
   </div>
 </div>
 
@@ -55,7 +55,9 @@
         {% if dynamic_backend == 'projection' %}
         Samples are never executed; behaviour is forecast from static findings.
         {% else %}
-        Execution happens only in the isolated VM, and only after an approval is recorded for that sample.
+        Files uploaded here are never run. To run a file in the isolated VM, use
+        <a href="/dynamic" class="link">Dynamic analysis</a>, or press
+        <em>Dynamic analysis</em> on a finished investigation.
         {% endif %}
         <a href="/system" class="link">Backends</a>
       </div>

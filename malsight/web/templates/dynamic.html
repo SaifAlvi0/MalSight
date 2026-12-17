@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge %}
+{% block title %}Dynamic analysis &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dynamic analysis</h1>
+    <p class="sub">Run a Windows executable in the isolated analysis VM and record what it does</p>
+  </div>
+</div>
+
+<div class="grid-main-aside">
+  <div class="stack">
+    {% if not vm_ready %}
+    <div class="notice notice-red">
+      <strong>The analysis VM is not ready.</strong> {{ vm_reason }}
+    </div>
+    {% endif %}
+
+    <section class="panel">
+      <div class="panel-head"><h2>Upload and run</h2><span class="meta">Up to {{ max_mb }} MiB</span></div>
+      {% include "_upload_form.html" %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>What happens next</h2></div>
+      <ol class="rows">
+        {% for kind, title, text in [
+          ('sealed', 'Sealed into quarantine', 'The file is stored encrypted, exactly as on the static analysis page.'),
+          ('baseline', 'Quick static pass', 'The static tools read the file first. The VM run needs what they find, for example the address of an AI service the file will call, and the final verdict combines both.'),
+          ('assessed', 'Isolation check', 'The VM settings are checked before every run: no network adapter, no shared folders, no clipboard or drag-and-drop. A VM that fails is not used.'),
+          ('escalated', 'Run in the VM', 'The clean snapshot is restored, the file is copied in and run for ' ~ timeout ~ ' seconds while Sysmon, the file-integrity scan, the ransomware engine and the stand-in AI service record what it does.'),
+          ('weighed', 'Snapshot restored', 'The VM goes back to the clean snapshot, so nothing the file did remains.'),
+          ('verdict', 'Combined verdict', 'Static findings and observed behaviour are combined into one verdict and report.')] %}
+        <li class="step-row">
+          <i class="step-key k-{{ kind }}" aria-hidden="true"></i>
+          <div>
+            <div class="strong">{{ title }}</div>
+            <p class="small muted">{{ text }}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="panel">
+      <div class="panel-head"><h2>Analysis VM</h2></div>
+      <div class="panel-body stack-sm">
+        <div>Backend: <span class="strong">{{ backend.name }}</span>
+          {% if vm_ready %}<span class="text-green">ready</span>{% else %}<span class="text-red">not ready</span>{% endif %}</div>
+        <p class="small muted">
+          Keep the VMware Workstation window open during a run and the VM's own tab
+          closed; MalSight opens the window if needed. Only Windows executables are run;
+          other files get static analysis only.
+        </p>
+        <a href="/system" class="link small">Backends and isolation</a>
+      </div>
+    </section>
+
+    <div class="notice notice-amber">
+      <strong>Handling live malware.</strong>
+      Upload real samples only as the password-protected .zip they were downloaded in.
+      The file is opened in memory and runs only inside the VM, never on this machine.
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Recent dynamic runs</h2></div>
+      {% if recent %}
+      <ul class="rows">
+        {% for run in recent %}
+        <li class="link-row">
+          <a href="/run/{{ run.run_id }}">
+            <span class="grow">
+              <span class="strong truncate" style="display:block">{{ run.sample.safe_filename }}</span>
+              <span class="xsmall muted">
+                {% if run.dynamic_performed %}Ran in the VM
+                {% elif run.status != 'completed' %}{{ run.status|capitalize }}
+                {% else %}Not run: {{ run.dynamic_reason or 'no reason recorded' }}{% endif %}
+              </span>
+            </span>
+            <span>{% if run.status == 'completed' %}{{ verdict_badge(run.verdict) }}{% endif %}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty">No dynamic runs yet</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -42,7 +42,8 @@ from malsight.core.logging_conf import get_logger
 from malsight.core.security import resolve_within
 from malsight.db import repository as repo
 from malsight.db.base import SessionLocal, get_session, healthcheck, init_db
-from malsight.db.models import RunStatus
+from malsight.db.models import AnalysisRun, RunStatus
+from malsight.dynamic import sandbox
 from malsight.dynamic.sandbox import backend_status
 from malsight.features.schema import schema_dict
 from malsight.ingest.archive import DEFAULT_PASSWORD, extract_members, is_archive
@@ -216,6 +217,28 @@ def create_app() -> FastAPI:
             "recent": recent,
             "dynamic_backend": settings.DYNAMIC_BACKEND,
             "nav": "submit",
+        })
+
+    @app.get("/dynamic", response_class=HTMLResponse)
+    def dynamic_page(request: Request, session: Session = Depends(get_session)):
+        """Dynamic analysis section: upload a file and run it in the isolated VM.
+        Ticking the confirmation and pressing Start is the analyst's approval."""
+        backend = sandbox.get_backend()
+        ready, reason = backend.available()
+        recent = (session.query(AnalysisRun).filter(AnalysisRun.dynamic_requested.is_(True))
+                  .order_by(AnalysisRun.id.desc()).limit(8).all())
+        return templates.TemplateResponse("dynamic.html", {
+            "request": request,
+            "allowed": sorted(settings.ALLOWED_EXTENSIONS),
+            "max_mb": settings.MAX_UPLOAD_BYTES // 1048576,
+            "backend": backend, "vm_ready": ready and not backend.simulated,
+            "vm_reason": reason if not ready else (
+                "The '{0}' backend never runs files; set MALSIGHT_DYNAMIC_BACKEND=vmware "
+                "and restart MalSight.".format(backend.name) if backend.simulated else ""),
+            "timeout": settings.DYNAMIC_TIMEOUT_SECONDS,
+            "recent": recent,
+            "dynamic_mode": True,
+            "nav": "dynamic",
         })
 
     @app.get("/agent", response_class=HTMLResponse)
@@ -418,7 +441,18 @@ def create_app() -> FastAPI:
     async def upload(request: Request, file: UploadFile,
                      analyze: str = Form("1"),
                      archive_password: str = Form(""),
+                     dynamic: str = Form("0"),
+                     confirm_vm: str = Form(""),
                      session: Session = Depends(get_session)):
+        # From the Dynamic analysis page: the ticked confirmation is the
+        # analyst's approval to run the file in the isolated VM.
+        approved_by = None
+        if dynamic == "1":
+            if confirm_vm != "1":
+                raise HTTPException(status_code=400, detail=(
+                    "Tick the confirmation to run the file in the isolated VM"))
+            approved_by = "{0} (dynamic analysis page)".format(_actor(request))
+            analyze = "1"
         data = await read_upload(file)
         filename = file.filename or "unnamed"
 
@@ -438,7 +472,7 @@ def create_app() -> FastAPI:
         for name, blob in members:
             try:
                 accepted.append(_ingest_and_queue(session, request, name, blob, channel,
-                                                  analyze == "1"))
+                                                  analyze == "1", approved_by))
             except MalSightError as exc:
                 if len(members) == 1:
                     raise
@@ -470,7 +504,7 @@ def create_app() -> FastAPI:
                                 status_code=303)
 
     def _ingest_and_queue(session: Session, request: Request, name: str, blob: bytes,
-                          channel: str, analyze: bool):
+                          channel: str, analyze: bool, approved_by: str | None = None):
         result = ingest_sample(
             session, filename=name, data=blob,
             submitted_by=_actor(request), source_ip=_client_ip(request),
@@ -481,14 +515,22 @@ def create_app() -> FastAPI:
         run_id = None
         if analyze:
             latest = repo.latest_run_for_sample(session, result.sample)
-            if result.is_duplicate and latest is not None \
+            if not approved_by and result.is_duplicate and latest is not None \
                     and latest.status == RunStatus.COMPLETED:
                 run_id = latest.run_id
             else:
                 run = repo.create_run(session, result.sample,
                                       config_snapshot=settings.describe())
+                if approved_by:
+                    run.dynamic_requested = True
+                    repo.audit(session, action="dynamic.request", actor=_actor(request),
+                               target_type="run", target_id=run.run_id,
+                               source_ip=_client_ip(request),
+                               detail={"origin": "dynamic page", "approved": True,
+                                       "backend": settings.DYNAMIC_BACKEND})
                 session.commit()
-                get_runner().submit(result.sample.sample_id, run.run_id)
+                get_runner().submit(result.sample.sample_id, run.run_id,
+                                    approved_by=approved_by)
                 run_id = run.run_id
         return result, run_id
 
@@ -529,9 +571,12 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="No such analysis run")
 
         actor = _actor(request)
-        approved_by = "{0} ({1})".format(actor, approve.strip()) if approve.strip() else None
+        # Pressing the button is the approval; the note, if any, is kept with it.
+        approved_by = "{0} ({1})".format(
+            actor, approve.strip() or "requested from the investigation page")
         new_run = repo.create_run(session, run.sample,
                                   config_snapshot=settings.describe())
+        new_run.dynamic_requested = True
         repo.audit(session, action="dynamic.request", actor=actor,
                    target_type="run", target_id=new_run.run_id,
                    source_ip=_client_ip(request),

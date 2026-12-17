@@ -1,4 +1,5 @@
-{# Upload form shared by the overview and the submit page. Needs `allowed` and `max_mb`. #}
+{# Upload form shared by the overview, the submit page and the dynamic analysis page.
+   Needs `allowed` and `max_mb`; the dynamic page also sets `dynamic_mode` and `vm_ready`. #}
 <form action="/upload" method="post" enctype="multipart/form-data" class="panel-body stack-sm" id="uploadForm">
   <label class="dropzone" id="drop">
     <span class="dropzone-icon" aria-hidden="true">
@@ -27,12 +28,24 @@
     uses the password <code>infected</code>). Do not unzip malware on this machine.
   </p>
 
+  {% if dynamic_mode %}
+  <input type="hidden" name="analyze" value="1">
+  <input type="hidden" name="dynamic" value="1">
+  <label class="check">
+    <input type="checkbox" name="confirm_vm" value="1" required {% if not vm_ready %}disabled{% endif %}>
+    Run this file in the isolated analysis VM. I approve this run; it is recorded in the audit log.
+  </label>
+
+  <button type="submit" id="submitBtn" class="btn btn-primary btn-block" disabled
+          {% if not vm_ready %}data-blocked="1"{% endif %}>Start dynamic analysis</button>
+  {% else %}
   <label class="check">
     <input type="checkbox" name="analyze" value="1" checked>
     Start the analysis straight away
   </label>
 
   <button type="submit" id="submitBtn" class="btn btn-primary btn-block" disabled>Analyse</button>
+  {% endif %}
 </form>
 
 <script>
@@ -48,7 +61,7 @@
     var f = input.files[0];
     label.textContent = f.name + ' (' + (f.size / 1024).toFixed(1) + ' KiB)';
     drop.classList.add('has-file');
-    btn.disabled = false;
+    btn.disabled = btn.hasAttribute('data-blocked');
     document.getElementById('zipBox').hidden = !/\.zip$/i.test(f.name);
   }
   input.addEventListener('change', show);

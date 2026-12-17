@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+import threading
 from dataclasses import dataclass, field
 
 from malsight.config import settings
@@ -148,6 +149,10 @@ class DynamicBackend:
 # ==========================================================================
 _PROCESS_NAME = "sample.exe"
 _DEFAULT_PID = 4312
+
+
+#: Only one detonation at a time uses the analysis VM.
+_VM_LOCK = threading.Lock()
 
 
 class ProjectionBackend(DynamicBackend):
@@ -488,7 +493,9 @@ class VMwareBackend(DynamicBackend):
 
         report = DynamicReport(backend=self.name, simulated=False)
         report.artifacts["approved_by"] = ctx.approved_by
-        vmware.detonate(ctx, report)
+        # One VM: a second run waits for the first instead of reverting it mid-run.
+        with _VM_LOCK:
+            vmware.detonate(ctx, report)
         log.info("Detonation complete", extra={
             "sample_id": ctx.sample_id, "events": len(report.events),
             "reverted": report.reverted, "seconds": report.execution_seconds,

@@ -74,10 +74,10 @@
       <p class="small">
         Active backend: <strong>{{ run.config_snapshot.get('dynamic_backend', 'projection') }}</strong>.
         <em>projection</em> never executes the sample. <em>vmware</em> runs it in the
-        isolated analysis VM, only if the VM passes the isolation check and only with
-        the approval note below, which is written to the audit log.
+        isolated analysis VM, only if the VM passes the isolation check. Pressing the
+        button is your approval and is written to the audit log; the note is optional.
       </p>
-      <input name="approve" placeholder="Approval note, e.g. ticket reference" class="input w-full">
+      <input name="approve" placeholder="Note (optional), e.g. ticket reference" class="input w-full">
       <button class="btn btn-primary btn-block">Request dynamic analysis</button>
     </form>
   </details>
