@@ -931,6 +931,28 @@ def _require_guest(vm) -> None:
         raise GuestLost("the guest stopped answering")
 
 
+#: Entry points tried for a DLL, in this order, before its first export.
+DLL_ENTRIES = ("DllRegisterServer", "DllInstall", "Start", "start", "Run", "run", "Main",
+               "main", "Execute", "execute", "Init", "ServiceMain", "DllUnregisterServer")
+
+
+def dll_launch(ctx, dll_path: str) -> tuple[str, str]:
+    """rundll32's arguments and a description. A DLL has no start of its own:
+    Windows' rundll32 loads it (its DllMain runs then) and calls one export.
+    A .cpl goes through the Control Panel loader, as a double-click would.
+    The arguments contain a comma, which SC-2 does not let through vmrun, so
+    they are written into a launcher script in the guest."""
+    if ctx.filename.lower().endswith(".cpl"):
+        return ('shell32.dll,Control_RunDLL "{0}"'.format(dll_path),
+                "Control Panel file opened with rundll32 shell32.dll,Control_RunDLL")
+    names = [e for e in (getattr(ctx, "exports", None) or [])
+             if e and re.fullmatch(r"[A-Za-z0-9_@?$.]{1,120}", e)]
+    entry = next((e for e in DLL_ENTRIES if e in names), None) \
+        or next((e for e in names if not e.startswith("_")), None) or "#1"
+    how = ("export " + entry) if entry != "#1" else "ordinal #1 (no named export; DllMain runs on load)"
+    return ('"{0}",{1}'.format(dll_path, entry), "DLL loaded with rundll32, calling " + how)
+
+
 def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, guest_log: str) -> None:
     started = time.monotonic()
 
@@ -952,9 +974,24 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
             tracing = _collector_start(vm, workdir, report) if fim_ready else False
             if not (fim_ready and tracing):
                 _require_guest(vm)          # did that fail, or is the guest gone?
-            with vault.materialize(ctx.sample_id, suffix=".bin") as host_sample:
-                vm.copy_in(str(host_sample), guest_sample)
-            vm.run(guest_sample, wait=False)
+            if getattr(ctx, "variant", "") == "pe-dll":
+                # rundll32 is copied under the sample's run name, so every
+                # process-tree view (Sysmon, behaviour engine, AI lab) roots at it.
+                suffix = ".cpl" if ctx.filename.lower().endswith(".cpl") else ".dll"
+                dll_path = guest_sample[:-4] + suffix
+                with vault.materialize(ctx.sample_id, suffix=".bin") as host_sample:
+                    vm.copy_in(str(host_sample), dll_path)
+                args, how = dll_launch(ctx, dll_path)
+                launcher = Path(workdir) / "launch.cmd"
+                launcher.write_text("@echo off\r\ncopy /y C:\\Windows\\System32\\rundll32.exe "
+                                    "\"{0}\" >nul\r\nstart \"\" \"{0}\" {1}\r\n".format(guest_sample, args))
+                vm.copy_in(str(launcher), GUEST_DIR + "\\launch.cmd")
+                report.artifacts["launch"] = how
+                vm.run(_CMD, "/c", GUEST_DIR + "\\launch.cmd", wait=False)
+            else:
+                with vault.materialize(ctx.sample_id, suffix=".bin") as host_sample:
+                    vm.copy_in(str(host_sample), guest_sample)
+                vm.run(guest_sample, wait=False)
             time.sleep(settings.DYNAMIC_TIMEOUT_SECONDS)
             collected = _collector_stop(vm, workdir, report) if tracing else None
             if not collected:

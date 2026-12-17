@@ -29,10 +29,6 @@ not an observation, and that distinction is load-bearing.
     the sample carries a recorded approval; the VM is reverted before and
     after every run. Requires MalSight on the Windows host (not Docker).
 
-``cape``
-    Integration point for a CAPEv2 sandbox. **Refuses to run**; the API
-    sequence is documented in ``docs/FUTURE_WORK.md``.
-
 What this means for the architecture
 ------------------------------------
 With the default ``projection`` backend, Component 11 contributes **no
@@ -114,6 +110,7 @@ class DetonationContext:
     #: declines rather than inventing a timeline for it.
     is_api_provider: bool = False
     approved_by: str | None = None
+    exports: list = field(default_factory=list)          # DLL export names, to pick an entry point
     #: AI services named in the sample (``llm_lab.find_endpoints``).
     ai_endpoints: dict = field(default_factory=dict)
 
@@ -483,11 +480,11 @@ class VMwareBackend(DynamicBackend):
                 "Live detonation of {0} requires a recorded human approval".format(
                     ctx.sample_id)
             )
-        if ctx.variant not in ("pe-exe", "pe"):
+        if ctx.variant not in ("pe-exe", "pe", "pe-dll"):
             raise MalSightError(
-                "Only executables are detonated; {0} is a {1}. DLLs and drivers need "
-                "a loader and are analysed statically only.".format(
-                    ctx.sample_id, ctx.variant))
+                "Only programs, DLLs and Control Panel files are run; {0} is a {1}. "
+                "Drivers need the kernel to load them and are analysed statically "
+                "only.".format(ctx.sample_id, ctx.variant))
 
         from malsight.dynamic import vmware
 
@@ -504,77 +501,15 @@ class VMwareBackend(DynamicBackend):
 
 
 # ==========================================================================
-# CAPEv2 backend
-# ==========================================================================
-class CapeBackend(DynamicBackend):
-    """Submits to a CAPEv2 sandbox over its REST API. **Not implemented.**
-
-    CAPEv2 rather than Cuckoo: upstream Cuckoo has been unmaintained for
-    years, while CAPE is actively developed, ships generic unpacking and
-    config extraction, and exposes a compatible REST surface. If real
-    detonation is ever wired up, this is the target.
-    """
-
-    name = "cape"
-    label = "CAPEv2 sandbox (executes the sample)"
-    simulated = False
-    disclosure = (
-        "Events from this backend are OBSERVED during real execution in an "
-        "isolated sandbox."
-    )
-
-    def available(self) -> tuple:
-        if not settings.CUCKOO_API_URL:
-            return False, "MALSIGHT_CUCKOO_URL is not configured"
-        try:
-            import httpx  # noqa: F401
-        except ImportError:
-            return False, "httpx is not installed"
-        return True, ""
-
-    def detonate(self, ctx: DetonationContext) -> DynamicReport:
-        ok, reason = self.available()
-        if not ok:
-            raise MalSightError("CAPEv2 backend is not usable: {0}".format(reason))
-        if settings.DYNAMIC_REQUIRE_APPROVAL and not ctx.approved_by:
-            raise ApprovalRequiredError(
-                "Submission of {0} to the sandbox requires a recorded human "
-                "approval".format(ctx.sample_id)
-            )
-
-        # Integration sequence (documented in docs/FUTURE_WORK.md):
-        #   POST {url}/tasks/create/file/   multipart, Authorization: Token <k>
-        #   GET  {url}/tasks/status/{id}/   poll until "reported"
-        #   GET  {url}/tasks/get/report/{id}/
-        #     -> behavior.processes[].calls[]   : API trace
-        #        network.{dns,http,hosts,tcp}   : network telemetry
-        #        CAPE.payloads[]                : unpacked payloads
-        #        signatures[]                   : CAPE's own detections
-        #   then normalise into DynamicReport.events with simulated=False, and
-        #   re-submit CAPE.payloads to MalSight's own static pipeline - the
-        #   unpacked payload is the thing static analysis actually wanted.
-        raise MalSightError(
-            "The CAPEv2 backend is a documented integration point, not an "
-            "implementation. Submitting a sample transmits live malware to "
-            "another host, and executing it requires an isolated, non-routable "
-            "analysis network this project does not provision. Wire it up "
-            "deliberately against your own instance; the API sequence and the "
-            "payload re-submission design are in docs/FUTURE_WORK.md."
-        )
-
-
-# ==========================================================================
 BACKENDS = {
     "projection": ProjectionBackend,
     "vmware": VMwareBackend,
-    "cape": CapeBackend,
 }
 
 #: Older configuration names. Kept so an existing .env keeps working, and so
 #: historical DynamicRun rows still resolve to a backend.
 BACKEND_ALIASES = {
     "simulated": "projection",
-    "cuckoo": "cape",
 }
 
 

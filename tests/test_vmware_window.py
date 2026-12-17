@@ -61,3 +61,34 @@ def test_one_detonation_at_a_time(monkeypatch):
     assert overlap == []
     assert sandbox._VM_LOCK.acquire(blocking=False)
     sandbox._VM_LOCK.release()
+
+
+def test_dll_launch_picks_an_entry_point():
+    from types import SimpleNamespace
+
+    from malsight.dynamic.vmware import dll_launch
+
+    def ctx(name, exports):
+        return SimpleNamespace(filename=name, exports=exports)
+    path = "C:\\malsight\\S.dll"
+    assert dll_launch(ctx("x.dll", ["foo", "DllRegisterServer"]), path)[0] == '"{0}",DllRegisterServer'.format(path)
+    assert dll_launch(ctx("x.dll", ["_hidden", "Encrypt"]), path)[0] == '"{0}",Encrypt'.format(path)
+    # An export name that could break the launcher script is never used.
+    assert dll_launch(ctx("x.dll", ["a&calc"]), path)[0] == '"{0}",#1'.format(path)
+    args, how = dll_launch(ctx("x.dll", []), path)
+    assert args.endswith(",#1") and "DllMain" in how
+    cpl = "C:\\malsight\\S.cpl"
+    assert dll_launch(ctx("panel.cpl", ["CPlApplet"]), cpl)[0] == 'shell32.dll,Control_RunDLL "{0}"'.format(cpl)
+
+
+def test_drivers_are_not_run(monkeypatch):
+    import pytest
+
+    from malsight.core.exceptions import MalSightError
+    from malsight.dynamic.sandbox import DetonationContext, VMwareBackend
+
+    monkeypatch.setattr(VMwareBackend, "available", lambda self: (True, ""))
+    ctx = DetonationContext(sample_id="d", sha256="0" * 64, filename="d.sys", file_format="pe",
+                            variant="pe-driver", approved_by="test")
+    with pytest.raises(MalSightError, match="Drivers"):
+        VMwareBackend().detonate(ctx)

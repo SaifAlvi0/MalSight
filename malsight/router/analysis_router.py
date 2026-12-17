@@ -151,16 +151,6 @@ SCRIPT_PIPELINE = Pipeline(
     escalation_tools=("similarity",),
 )
 
-# Declared, not implemented. The router names them so rejections are specific.
-PLANNED_PIPELINES = {
-    "elf": Pipeline(
-        name="elf",
-        label="Linux ELF",
-        description="ELF structural parsing, section analysis and syscall capability mapping.",
-        available=False,
-    ),
-}
-
 PIPELINES = {PE_PIPELINE.name: PE_PIPELINE, OFFICE_PIPELINE.name: OFFICE_PIPELINE,
              PDF_PIPELINE.name: PDF_PIPELINE, SCRIPT_PIPELINE.name: SCRIPT_PIPELINE}
 
@@ -200,20 +190,6 @@ def route(identification: FileIdentification) -> RoutingDecision:
             tool_plan=list(SCRIPT_PIPELINE.baseline_tools),
             notes=["The classification model is trained on Windows executables only, so "
                    "the verdict rests on what the script does."])
-
-    planned = PLANNED_PIPELINES.get(identification.file_format)
-    if planned is not None:
-        decision = RoutingDecision(
-            accepted=False,
-            pipeline=planned,
-            reason=(
-                "Content identified as {0}. The {1} pipeline is on the roadmap "
-                "but is not implemented in v1.".format(identification.label, planned.label)
-            ),
-            confidence=identification.confidence,
-        )
-        log.info("Routing rejected - planned pipeline", extra=decision.to_dict())
-        return decision
 
     decision = RoutingDecision(
         accepted=False,
@@ -296,10 +272,4 @@ def _route_pe(identification: FileIdentification) -> RoutingDecision:
 
 def describe_pipelines() -> list:
     """Rendered on the dashboard so an analyst knows what v1 covers."""
-    rows = [pipeline.to_dict() for pipeline in PIPELINES.values()]
-    seen = set(PIPELINES)
-    for pipeline in PLANNED_PIPELINES.values():
-        if pipeline.name not in seen:
-            seen.add(pipeline.name)
-            rows.append(pipeline.to_dict())
-    return rows
+    return [pipeline.to_dict() for pipeline in PIPELINES.values()]

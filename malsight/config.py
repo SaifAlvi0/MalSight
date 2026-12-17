@@ -116,8 +116,6 @@ class Settings:
     })
     ALLOWED_EXTENSIONS: frozenset = (PE_EXTENSIONS | OFFICE_EXTENSIONS | PDF_EXTENSIONS
                                      | SCRIPT_EXTENSIONS)
-    # Declared but not yet routed - the router rejects these with a clear reason.
-    FUTURE_EXTENSIONS: frozenset = frozenset({".elf", ".so", ".apk"})
     UPLOAD_CHUNK_BYTES: int = 1024 * 1024
 
     # ---------------- Security controls ----------------
@@ -223,8 +221,6 @@ class Settings:
     # passed to vmrun only and redacted from every log line.
     VMWARE_GUEST_USER: str = _env("MALSIGHT_VM_USER", "")
     VMWARE_GUEST_PASSWORD: str = _env("MALSIGHT_VM_PASSWORD", "")
-    CUCKOO_API_URL: str = _env("MALSIGHT_CUCKOO_URL", "")
-    CUCKOO_API_TOKEN: str = _env("MALSIGHT_CUCKOO_TOKEN", "")
 
     # ---------------- ML (Components 8/9) ----------------
     ML_MODEL_NAME: str = _env("MALSIGHT_ML_MODEL", "randomforest")

@@ -91,10 +91,11 @@ class TestValidation:
         with pytest.raises(UnsupportedFileTypeError):
             validate_upload("notes.txt", 4096)
 
-    def test_rejects_planned_but_unimplemented_types(self):
-        with pytest.raises(UnsupportedFileTypeError) as info:
-            validate_upload("dropper.elf", 4096)
-        assert "roadmap" in str(info.value).lower()
+    def test_rejects_linux_and_android_files(self):
+        for name in ("dropper.elf", "lib.so", "app.apk"):
+            with pytest.raises(UnsupportedFileTypeError) as info:
+                validate_upload(name, 4096)
+            assert "not an accepted file type" in str(info.value)
 
     def test_rejects_oversize_and_tiny(self):
         from malsight.core.exceptions import FileTooLargeError, MalformedSampleError
@@ -116,10 +117,10 @@ class TestRouting:
         assert decision.pipeline.name == "pe"
         assert "lief" in decision.tool_plan
 
-    def test_planned_format_is_rejected_with_a_specific_reason(self):
+    def test_linux_executable_is_rejected(self):
         decision = analysis_router.route(identify(b"\x7fELF\x02\x01\x01" + b"\x00" * 200, ".elf"))
-        assert not decision.accepted
-        assert "roadmap" in decision.reason.lower()
+        assert not decision.accepted and decision.pipeline is None
+        assert "No pipeline handles" in decision.reason
 
     def test_documents_are_routed_to_their_pipelines(self):
         assert analysis_router.route(identify(b"%PDF-1.7\n" + b"x" * 200, ".pdf")).pipeline.name \

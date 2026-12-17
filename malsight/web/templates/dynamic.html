@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>Dynamic analysis</h1>
-    <p class="sub">Run a Windows executable in the isolated analysis VM and record what it does</p>
+    <p class="sub">Run a Windows program, DLL or Control Panel file in the isolated analysis VM and record what it does</p>
   </div>
 </div>
 
@@ -53,8 +53,8 @@
           {% if vm_ready %}<span class="text-green">ready</span>{% else %}<span class="text-red">not ready</span>{% endif %}</div>
         <p class="small muted">
           Keep the VMware Workstation window open during a run and the VM's own tab
-          closed; MalSight opens the window if needed. Only Windows executables are run;
-          other files get static analysis only.
+          closed; MalSight opens the window if needed. Programs (.exe, .scr), DLLs (through rundll32) and
+          Control Panel files (.cpl) are run; drivers, documents, PDFs and scripts get static analysis only.
         </p>
         <a href="/system" class="link small">Backends and isolation</a>
       </div>

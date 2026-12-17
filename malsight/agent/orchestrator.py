@@ -558,6 +558,7 @@ class OrchestratorAgent:
             is_packed=bool(pe.packer_indicators),
             is_api_provider=bool(capability_api_names(pe)[1]["is_api_provider"]),
             approved_by=self.approved_by,
+            exports=list(getattr(pe, "exports", None) or [])[:200],
             ai_endpoints=llm_lab.endpoints(string_values, state.tool_summaries.get("ai_service")),
         )
 

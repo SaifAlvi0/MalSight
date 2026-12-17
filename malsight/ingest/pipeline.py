@@ -98,13 +98,6 @@ def validate_upload(filename: str, size: int) -> str:
             )
         )
 
-    if extension in settings.FUTURE_EXTENSIONS:
-        raise UnsupportedFileTypeError(
-            "{0} files are on the roadmap but have no analysis pipeline in v1. "
-            "Accepted today: {1}".format(extension, ", ".join(sorted(settings.ALLOWED_EXTENSIONS))),
-            detail={"extension": extension, "status": "planned"},
-        )
-
     if extension not in settings.ALLOWED_EXTENSIONS:
         raise UnsupportedFileTypeError(
             "{0} is not an accepted file type. Accepted: {1}".format(
