@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge %}
-{% block title %}Intelligence &middot; {{ app_name }}{% endblock %}
+{% block title %}Threat intelligence &middot; {{ app_name }}{% endblock %}
 
 {% macro sample_cell(s) -%}
   {%- set run = s.latest_run -%}
@@ -12,7 +12,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Intelligence</h1>
+    <h1>Threat intelligence</h1>
     <p class="sub">What all the analyses add up to: shared indicators, techniques, related samples and families</p>
   </div>
 </div>

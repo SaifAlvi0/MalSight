@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Audit &middot; {{ app_name }}{% endblock %}
+{% block title %}Audit logs &middot; {{ app_name }}{% endblock %}
 
 {% set labels = {
   'sample.upload': ('Sample uploaded', ''),
@@ -13,7 +13,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Audit</h1>
+    <h1>Audit logs</h1>
     <p class="sub">
       Every security-relevant action: who did it, from where, and when. Dynamic-analysis
       approvals are recorded here before any sample is executed.
