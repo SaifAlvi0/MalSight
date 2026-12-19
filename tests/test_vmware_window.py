@@ -92,3 +92,41 @@ def test_drivers_are_not_run(monkeypatch):
                             variant="pe-driver", approved_by="test")
     with pytest.raises(MalSightError, match="Drivers"):
         VMwareBackend().detonate(ctx)
+
+
+def test_vm_process_is_found_only_for_this_vmx(tmp_path):
+    from malsight.dynamic.vmware import Vmrun
+    _proc(tmp_path, 200, b"/usr/lib/vmware/bin/vmware-vmx", b"-s", b"/vm/Windows 10 x64.vmx")
+    _proc(tmp_path, 201, b"/usr/lib/vmware/bin/vmware-vmx", b"/vm/other.vmx")
+    _proc(tmp_path, 202, UI, b"/vm/Windows 10 x64.vmx")
+    assert Vmrun("/vm/Windows 10 x64.vmx")._vm_pids(tmp_path) == [200]
+
+
+def test_stop_ends_the_vm_when_vmrun_leaves_it_running(monkeypatch):
+    """20 Dec 2026: with the host disk full, 'vmrun stop hard' answered
+    'blocked waiting for a user operation' and the infected VM kept running."""
+    from malsight.dynamic.vmware import Vmrun
+    vm = Vmrun("/vm/Windows 10 x64.vmx")
+    calls = []
+    monkeypatch.setattr(vm, "_call", lambda *a, **k: calls.append(a))
+    alive = {"pids": [200]}
+    monkeypatch.setattr(vm, "_vm_pids", lambda: alive["pids"])
+    monkeypatch.setattr(vm, "force_off", lambda: calls.append(("force_off",)) or alive.update(pids=[]))
+    vm.stop()
+    assert ("stop", "hard") in calls and ("force_off",) in calls
+    calls.clear()
+    vm.stop()                      # already off: no forced kill
+    assert ("force_off",) not in calls
+
+
+def test_detonation_refused_when_vm_disk_is_nearly_full(monkeypatch, tmp_path):
+    import shutil
+    import pytest
+    from malsight.core.exceptions import MalSightError
+    from malsight.dynamic import vmware
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(vmware.shutil, "disk_usage", lambda p: usage._replace(free=400_000))
+    with pytest.raises(MalSightError, match="free"):
+        vmware.check_vm_disk(str(tmp_path / "vm.vmx"))
+    monkeypatch.setattr(vmware.shutil, "disk_usage", lambda p: usage._replace(free=40e9))
+    vmware.check_vm_disk(str(tmp_path / "vm.vmx"))

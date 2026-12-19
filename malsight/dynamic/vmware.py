@@ -37,6 +37,7 @@ import gzip
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -299,22 +300,33 @@ class Vmrun:
         try:
             self._call("stop", "hard", timeout=15, check=False)
         except ToolError:
-            # A frozen guest can make even a hard stop hang.
+            pass                       # a frozen guest can make even a hard stop hang
+        # vmrun can also answer a stop with an error and leave the VM running,
+        # e.g. "blocked waiting for a user operation" when the host disk is
+        # full (measured 20 Dec 2026: the sample kept writing until the disk
+        # filled). Whatever vmrun said, the VM's process must be gone.
+        if self._vm_pids():
             self.force_off()
 
-    def force_off(self) -> None:
-        """End the VM's own process (and only that one) when it ignores a stop.
-        The disk state does not matter: a revert always follows."""
-        for entry in Path("/proc").glob("[0-9]*/cmdline"):
+    def _vm_pids(self, proc: Path = Path("/proc")) -> list:
+        pids = []
+        for entry in proc.glob("[0-9]*/cmdline"):
             try:
                 argv = entry.read_bytes().split(b"\0")
             except OSError:
                 continue
             if argv[0].endswith(b"/vmware-vmx") and self.vmx.encode() in argv:
-                log.warning("The VM ignored the stop; ending its process", extra={"pid": entry.parent.name})
-                with contextlib.suppress(OSError):
-                    os.kill(int(entry.parent.name), signal.SIGKILL)
-                time.sleep(2)
+                pids.append(int(entry.parent.name))
+        return pids
+
+    def force_off(self) -> None:
+        """End the VM's own process (and only that one) when it ignores a stop.
+        The disk state does not matter: a revert always follows."""
+        for pid in self._vm_pids():
+            log.warning("The VM ignored the stop; ending its process", extra={"pid": pid})
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+            time.sleep(2)
 
     def wait_for_tools(self, timeout: int = 300) -> None:
         deadline = time.monotonic() + timeout
@@ -953,7 +965,23 @@ def dll_launch(ctx, dll_path: str) -> tuple[str, str]:
     return ('"{0}",{1}'.format(dll_path, entry), "DLL loaded with rundll32, calling " + how)
 
 
+MIN_FREE_GB = 8     # the VM's change disk grows with what the sample writes
+
+
+def check_vm_disk(vmx: str, min_free_gb: float = MIN_FREE_GB) -> None:
+    """Refuse to detonate when the disk holding the VM is nearly full.
+
+    Measured 20 Dec 2026: with the VM's drive full, vmrun could neither stop
+    nor revert the VM (it waited for a dialog), so the infected guest stayed up.
+    """
+    free = shutil.disk_usage(Path(vmx).parent).free / 1e9
+    if free < min_free_gb:
+        raise MalSightError("Only {0:.1f} GB is free on the drive that holds the analysis VM; "
+                            "free at least {1} GB before running samples.".format(free, min_free_gb))
+
+
 def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, guest_log: str) -> None:
+    check_vm_disk(vm.vmx)
     started = time.monotonic()
 
     with tempfile.TemporaryDirectory(prefix="malsight_vm_") as workdir:
@@ -1031,6 +1059,9 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
                 vm.revert(snapshot)
                 report.reverted = True
             except (ToolError, MalSightError) as exc:
+                # Not reverted: at least make sure the infected VM is not left running.
+                with contextlib.suppress(Exception):
+                    vm.force_off()
                 report.reverted = False
                 report.artifacts["revert_error"] = str(exc)
                 log.error("FAILED TO REVERT THE ANALYSIS VM - revert it manually now",
