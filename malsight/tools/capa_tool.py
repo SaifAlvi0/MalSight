@@ -423,6 +423,17 @@ class CapaTool(StaticTool):
                 else ToolImplementation.FALLBACK)
 
     def analyze(self, ctx: ToolContext) -> StaticToolResult:
+        if self.implementation() == ToolImplementation.NATIVE and self._file_scope_only(ctx):
+            # capa 9's pefile backend only extracts file features and raises
+            # NotImplementedError on the standard (function-scope) rule set, so a
+            # native run above the size limit can never succeed. Say so instead.
+            result = self._run_fallback(ctx)
+            result.summary["native_skipped"] = (
+                "File over {0} MB: capa's full analysis would exceed the time budget and its "
+                "file-scope (pefile) backend cannot evaluate the standard rule set (capa 9: "
+                "NotImplementedError), so MalSight's capa-style rules were used.").format(
+                settings.CAPA_FULL_ANALYSIS_MAX_MB)
+            return result
         if self.implementation() == ToolImplementation.NATIVE:
             try:
                 return self._run_native(ctx)
@@ -432,6 +443,12 @@ class CapaTool(StaticTool):
                 result.summary["native_error_detail"] = getattr(exc, "detail", None)
                 return result
         return self._run_fallback(ctx)
+
+    @staticmethod
+    def _file_scope_only(ctx: ToolContext) -> bool:
+        pe = ctx.remember("pe_structure", lambda: parse_pe(ctx.data))
+        limit = settings.CAPA_FULL_ANALYSIS_MAX_MB * 1024 * 1024
+        return ctx.size > limit and not getattr(pe, "is_dotnet", False)
 
     # ------------------------------------------------------------------
     def _run_native(self, ctx: ToolContext) -> StaticToolResult:

@@ -333,10 +333,26 @@ class Ember2024Engine:
             "threshold_1pct": r("threshold_1pct"),
             "recall_at_1pct": r("recall_at_1pct"),
             "false_alarms_at_1pct_on_test": r("real_false_alarms_1pct"),
+            # results.json's challenge figure mixes APK / ELF / PDF rows into a
+            # PE model's score; the PE-only figure comes from
+            # training/eval_challenge_scope.py (challenge_scope.json) when present.
             "challenge_caught_at_1pct": r("challenge_caught_at_1pct"),
+            "challenge_scope_note": ("all file types incl. APK, ELF, PDF"
+                                     if self._challenge_scope() else None),
+            "challenge_pe_only_caught_at_1pct": (self._challenge_scope() or {}).get("rate"),
+            "challenge_pe_only_files": (self._challenge_scope() or {}).get("total"),
             "calibration": "none: XGBoost log-loss output (Brier {0} on test)".format(r("brier")),
             "source": MODEL_SOURCE,
         }
+
+    def _challenge_scope(self) -> dict | None:
+        """PE-only challenge result written by training/eval_challenge_scope.py."""
+        path = self.folder / "challenge_scope.json"
+        try:
+            pe = json.loads(path.read_text(encoding="utf-8")).get("pe_only") or {}
+            return {"rate": round(float(pe["rate"]), 4), "total": int(pe["total"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     # -- explanation -----------------------------------------------------
     def explain(self, vector, result, top_k: int | None = None):
@@ -352,7 +368,12 @@ class Ember2024Engine:
 
                 booster = self.model.get_booster()
                 matrix = xgboost.DMatrix(vector, feature_names=booster.feature_names)
-                contributions = np.asarray(booster.predict(matrix, pred_contribs=True))[0]
+                # Explain the same trees that scored the file: with early stopping,
+                # predict_proba stops at best_iteration, the raw booster does not.
+                best = getattr(self.model, "best_iteration", None)
+                rng = (0, int(best) + 1) if best is not None else (0, 0)
+                contributions = np.asarray(booster.predict(matrix, pred_contribs=True,
+                                                           iteration_range=rng))[0]
             elif type(self.model).__name__.startswith("LGBM"):
                 contributions = np.asarray(self.model.predict(vector, pred_contrib=True))[0]
             else:
@@ -455,6 +476,22 @@ def get_engine() -> Ember2024Engine:
     if _ENGINE is None or _ENGINE_KEY != key:
         _ENGINE, _ENGINE_KEY = Ember2024Engine(), key
     return _ENGINE
+
+
+#: ``FeatureVector.schema_version`` of a stored EMBER2024 model input (thrember feature version 3).
+EMBER2024_SCHEMA = "e2024v3"
+
+
+def ember_input_provenance(vector, model_key: str) -> dict:
+    """What identifies the exact model input: dimensions and a SHA-256 of the
+    float32 values, so a re-extraction can be checked against it."""
+    import hashlib
+
+    import numpy as np
+    values = np.asarray(vector, dtype="<f4").reshape(-1)
+    return {"extractor": "thrember (vendored), feature version 3", "model": model_key,
+            "dimensions": int(values.size), "dtype": "float32",
+            "sha256": hashlib.sha256(values.tobytes()).hexdigest()}
 
 
 def active_engine() -> Ember2024Engine | None:

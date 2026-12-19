@@ -366,6 +366,16 @@
           <span>Malicious</span>
         </div>
       </div>
+      {% set tm0 = classification.training_metrics or {} %}
+      {% set fv = classification.feature_vector %}
+      <p class="small muted">
+        Model input:
+        {% if fv %}{{ '{:,}'.format(fv.feature_count) }} features (schema <span class="mono">{{ fv.schema_version }}</span>){% set pv = (fv.groups or {}).get('_provenance', {}) %}{% if pv.get('sha256') %}, SHA-256 <span class="mono">{{ pv.sha256[:16] }}…</span>{% endif %}{% else %}not recorded{% endif %}.
+        {% if tm0.get('shap_status') == 'unavailable' %}No SHAP explanation could be computed for this prediction.{% endif %}
+      </p>
+      {% if tm0.get('fallback_used') %}
+      <div class="notice notice-amber"><strong>Fallback model used.</strong> {{ tm0.get('fallback_reason') or 'The preferred model did not score this file.' }}</div>
+      {% endif %}
       {% if classification.model_source == 'bootstrap' %}
       <div class="notice notice-amber">
         This is a <strong>bootstrap</strong> model trained on a synthetic archetype corpus, not
@@ -810,6 +820,9 @@
             <td class="small">
               {% if t.status == 'completed' %}<span class="text-green">completed</span>{% else %}<span class="text-red strong">{{ t.status }}</span>{% endif %}
               {% if t.error %}<div class="xsmall text-red">{{ t.error|truncate(90) }}</div>{% endif %}
+              {% set ts = t.summary or {} %}
+              {% if ts.get('native_skipped') %}<div class="xsmall muted" title="{{ ts.native_skipped }}">fallback: {{ ts.native_skipped|truncate(90) }}</div>
+              {% elif t.implementation == 'fallback' and ts.get('native_error') %}<div class="xsmall muted" title="{{ ts.native_error }}">fallback after native failure: {{ ts.native_error|truncate(70) }}</div>{% endif %}
             </td>
             <td class="r mono small">{{ t.evidence_count }}</td>
             <td class="r num muted nowrap">{{ t.duration_ms|duration }}</td>

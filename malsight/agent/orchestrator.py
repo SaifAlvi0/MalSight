@@ -45,6 +45,7 @@ from malsight.intel import ioc as ioc_module
 from malsight.ingest.magic import identify
 from malsight.ml import explain as explain_module
 from malsight.ml.classifier import get_classifier
+from malsight.ml.ember2024 import EMBER2024_SCHEMA, ember_input_provenance
 from malsight.ml.ember2024 import active_engine as active_ember2024
 from malsight.router import analysis_router
 from malsight.tools import base as tool_base
@@ -704,8 +705,18 @@ class OrchestratorAgent:
         classifier = get_classifier()
         if prediction is None:
             prediction = classifier.predict(feature_result.values)
+        # The classification points at the input the model really read: the
+        # EMBER2024 vector (2,568 values from the file's bytes) when that model
+        # scored the file, else the v1 vector above. Both are kept.
+        model_vector = vector
+        if ember_vector is not None:
+            model_vector = repo.save_feature_vector(
+                self.session, run, schema_version=EMBER2024_SCHEMA,
+                names=[n[0] for n in ember2024.names], values=[float(v) for v in ember_vector[0]],
+                groups={"_provenance": ember_input_provenance(ember_vector, ember2024.model_key)},
+            )
         classification = repo.save_classification(
-            self.session, run, vector,
+            self.session, run, model_vector,
             model_name=prediction.model_name, label=prediction.label,
             probability=prediction.probability,
             calibrated=prediction.calibrated_probability,
@@ -755,6 +766,15 @@ class OrchestratorAgent:
         # Reassigned rather than mutated so SQLAlchemy sees the JSON change.
         classification.training_metrics = {
             **(classification.training_metrics or {}),
+            # Was a fallback used? (EMBER2024 requested or installed, but the
+            # legacy model answered.) Shown in reports, never hidden.
+            "ml_engine_setting": settings.ML_ENGINE,
+            "fallback_used": bool(fallback_note) or (
+                settings.ML_ENGINE.lower() == "ember2024" and ember_vector is None),
+            "fallback_reason": fallback_note.strip() or (
+                "MALSIGHT_ML_ENGINE=ember2024 but the EMBER2024 model did not load"
+                if settings.ML_ENGINE.lower() == "ember2024" and ember_vector is None else ""),
+            "shap_status": "computed" if explanation.entries else "unavailable",
             "shap_engine": explanation.engine,
             "shap_units": explanation.units,
             "shap_note": explanation.unit_note,

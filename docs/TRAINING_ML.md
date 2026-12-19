@@ -118,7 +118,17 @@ Install the model in the Docker app (Ubuntu terminal, in `~/MalSight`):
 overnight on 12-13 Dec 2026: 4 settings compared on validation only, the best,
 depth 8 / rate 0.05 / colsample 0.5, scored once on test: ROC AUC 0.9970, 94.4%
 caught at 0.84% real false alarms, challenge 53.4%; the first model from
-`~/runs/pe` had 0.9968 / 94.3% / 0.88% / 54.0%). To repeat the tuning:
+`~/runs/pe` had 0.9968 / 94.3% / 0.88% / 54.0%).
+
+**Challenge scope (audit, 19 Dec 2026).** The challenge download mixes APK, ELF and PDF
+files with Windows programs, and `prepare_ember2024.py` used to keep all of them, so the
+53.4% above scores a PE model on files it cannot read. On the 4,868 PE rows only (Win32,
+Win64, .NET) the tuned model catches **50.4%** (Win32 46.6%, Win64 37.0%, .NET 78.3%).
+`training/eval_challenge_scope.py` writes this per type and per family to
+`challenge_scope.json`; the preparation script now keeps only the chosen types
+(`--all-challenge` restores the old behaviour). EMBER2024 files also hold every sample
+twice (the copies differ only in capa annotations), so the tables have exact duplicate
+rows, always inside one split: rates are unaffected, unique files are half the row counts. To repeat the tuning:
 `~/mlenv/bin/python training/tune_xgboost.py ~/tables/pe ~/runs/pe ~/runs/pe_tuned`
 (about 5 hours on 12 threads, 11 GB RAM). Use `~/runs/pe` in steps 3-4 to go
 back to the first model.

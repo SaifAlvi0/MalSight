@@ -16,6 +16,7 @@ import datetime as dt
 from malsight import presentation, specimen
 from malsight.config import settings
 from malsight.db.models import AnalysisRun
+from malsight.features.schema import SCHEMA_VERSION
 
 
 def build_payload(run: AnalysisRun, *, tier: str = "full") -> dict:
@@ -24,7 +25,12 @@ def build_payload(run: AnalysisRun, *, tier: str = "full") -> dict:
     classification = run.classifications[0] if run.classifications else None
     assessment = run.assessments[-1] if run.assessments else None
     dynamic = run.dynamic_runs[0] if run.dynamic_runs else None
-    vector = run.feature_vectors[-1] if run.feature_vectors else None
+    # The MalSight v1 vector (89 evidence features) drives coverage and the
+    # feature table; the model's own input may be a different, EMBER2024 vector.
+    vectors = list(run.feature_vectors or [])
+    vector = next((v for v in reversed(vectors) if v.schema_version == SCHEMA_VERSION), None) \
+        or (vectors[-1] if vectors else None)
+    model_input = classification.feature_vector if classification else None
 
     evidence = sorted(
         run.evidence,
@@ -126,6 +132,10 @@ def build_payload(run: AnalysisRun, *, tier: str = "full") -> dict:
         "timeline": [s.to_dict() for s in run.steps] if tier == "full" else [],
 
         "features": vector.to_dict() if (vector and tier == "full") else None,
+        "model_input": ({"schema_version": model_input.schema_version,
+                         "feature_count": model_input.feature_count,
+                         **(model_input.groups or {}).get("_provenance", {})}
+                        if model_input else None),
 
         "limitations": _limitations(run, classification, dynamic, vector),
     }

@@ -173,7 +173,8 @@
             ('Decision threshold', model_card.metrics.get('threshold_1pct')),
             ('Malware caught at 1% false alarms', model_card.metrics.get('recall_at_1pct')),
             ('False alarms seen on test', model_card.metrics.get('false_alarms_at_1pct_on_test')),
-            ('Challenge set caught', model_card.metrics.get('challenge_caught_at_1pct'))] %}
+            ('Challenge set caught, Windows programs only', model_card.metrics.get('challenge_pe_only_caught_at_1pct')),
+            ('Challenge set caught' ~ (' (' ~ model_card.metrics.get('challenge_scope_note') ~ ')' if model_card.metrics.get('challenge_scope_note') else ''), model_card.metrics.get('challenge_caught_at_1pct'))] %}
         {% if value not in (none, '') %}
         <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
         {% endif %}

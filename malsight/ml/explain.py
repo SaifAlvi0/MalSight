@@ -156,7 +156,13 @@ def _explain_xgboost_native(bundle: dict, raw, values: list, result,
     booster = raw.get_booster()
     matrix = xgboost.DMatrix(np.asarray([values], dtype=float),
                              feature_names=booster.feature_names)
-    contributions = np.asarray(booster.predict(matrix, pred_contribs=True))[0]
+    # Explain the trees that predict: stop at best_iteration if early stopping set one.
+    try:
+        best = raw.best_iteration
+    except AttributeError:
+        best = None
+    rng = (0, int(best) + 1) if best is not None else (0, 0)
+    contributions = np.asarray(booster.predict(matrix, pred_contribs=True, iteration_range=rng))[0]
     base = float(contributions[-1])
     rows = [
         {"feature": name, "value": float(values[index]),

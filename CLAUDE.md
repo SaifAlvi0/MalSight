@@ -131,6 +131,8 @@ them; do not run dataset downloads or training unless the students ask for it in
     on validation only (bar 0.9399): deep10_lr05 0.9410, deep12_lr05 0.9360, leaves512_lr05 0.9370,
     **deep8_lr05 0.9415** (depth 8, rate 0.05, colsample 0.5, early stopping, 2,967 trees). Test once:
     ROC AUC 0.9970 / caught 94.4% (actual FPR 0.84%) / challenge 53.4% (was 0.9968 / 94.3% / 0.88% / 54.0%).
+    Challenge figures mix APK/ELF/PDF rows; **PE-only challenge: 50.4% (2,453 / 4,868)**, from
+    `training/eval_challenge_scope.py` (audit 19 Dec 2026). Malicord 30/570 caught: see docs/TRAINING_ML.md.
     Small gain = near the ceiling of these features. **This tuned model is the deployed one.**
   - Chapter 6 reads these from `MALSIGHT_RUNS`; `data/report-runs/` links `ember2018`, `dotnet`, `pe` and `pe_tuned`.
 - Honest-evaluation rules for the thesis: split by time, never shuffle; thresholds from validation,

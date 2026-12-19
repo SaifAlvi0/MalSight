@@ -607,7 +607,7 @@ ch.category_axis.tick_labels.font.size = Pt(16)
 bullets(s, 8.6, 1.95, 4.1, 4.6, [
     ("ROC AUC: ", "logistic 0.983, neural 0.990, forest 0.993, LightGBM 0.997, XGBoost 0.997"),
     ("Tuning: ", "4 settings compared on validation only; depth 8, rate 0.05, 2,967 trees"),
-    ("Challenge set: ", "53.4% of hard, evasive samples caught"),
+    ("Challenge set: ", "50.4% of evasive Windows programs caught (PE files only)"),
     ("Deployed: ", "tuned XGBoost, threshold 0.8616 from validation")], size=14)
 footer(s)
 notes(s, "We compared five model types on the same data split by time. XGBoost catches the most "
