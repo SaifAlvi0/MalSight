@@ -216,8 +216,8 @@ def ch6_blocks():
               "evaluation of the system are reported in Chapter 8."),
         ("p", "MalSight is mostly the project's own code. Counted from Git at commit c0b918b (20 December 2026), "
               "it has 36,317 lines of Python written for the project, not counting 1,116 lines vendored from the "
-              "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,369 lines of tests, 1,007 lines of C# for the "
-              "guest event collector and the test programs, and 19 rule files (15 ransomware rules, one "
+              "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,369 lines of tests, 896 lines of C# (390 for the "
+              "guest event collector and 506 for eight test programs, counted with wc -l), and 19 rule files (15 ransomware rules, one "
               "thresholds file and three Sigma rules). Table 6.1 shows how the Python code is divided. External "
               "tools such as capa, FLOSS, Ghidra and YARA are evidence sources: each has an internal fallback "
               "parser, so an analysis still runs when a tool is missing, and their results are weighted and "
@@ -398,9 +398,9 @@ def ch6_blocks():
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "591 tests passed and 6 skipped on the development machine (20 Dec 2026); the skipped "
-             "tests need real System32 files. GitHub Actions, which also lacks the compiled VM test programs "
-             "and one optional library, gave 589 passed and 8 skipped"],
+            ["pytest", "597 tests. Development machine (20 Dec 2026): 591 passed, 6 skipped, because they need real "
+             "Windows System32 files. GitHub Actions run 50619824274 on commit c0b918b: 589 passed, 8 skipped, the same 6 plus "
+             "one that needs the VM test programs built and one that needs the optional tlsh library"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
             ["PlantUML, Graphviz, draw.io", "UML, architecture and data-flow diagrams from text sources; "
              "render_diagrams.py and svg2drawio.py turn each source into the report figure and an editable "

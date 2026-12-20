@@ -399,8 +399,8 @@ def ch5_blocks():
              "taken from the guest", "Pass"],
             ["VM isolation", "vm-check on the hardened VM reports it safe; a VM with a network adapter or shared "
              "folder is refused", "Pass"],
-            ["Full test suite", "591 tests passed and 6 skipped on the development machine (20 Dec 2026); the "
-             "skipped tests need real Windows System32 files", "Pass"],
+            ["Full test suite", "591 passed and 6 skipped on the development machine (20 Dec 2026), the skipped tests need "
+             "real Windows System32 files; GitHub Actions run 50619824274 on commit c0b918b: 589 passed, 8 skipped", "Pass"],
         ], [1.4, 3.9, 1.2]),
 
         ("h2", "5.10 Compliance and Regulatory Considerations"),

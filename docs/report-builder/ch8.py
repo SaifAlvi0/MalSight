@@ -1,6 +1,7 @@
 """Chapter 8: Testing & Evaluation. The use case test cases are the
 automated tests in tests/ that cover each use case; they ran in GitHub
-Actions on 20 Dec 2026 (591 passed, 6 skipped on the development machine). All measured results come
+Actions on 20 Dec 2026 (591 passed, 6 skipped on the development machine;
+589 passed, 8 skipped in GitHub Actions run 50619824274). All measured results come
 from docs/FYP_PROJECT_SUMMARY.md and the evaluation reports in docs/."""
 from ch6 import ML_DOTNET, ML_EMBER2018, ML_EMBER2024
 
@@ -363,7 +364,7 @@ def ch8_blocks():
               "specified. Unit and integration testing check the code and the complete pipelines. Performance and "
               "stress testing measure the trained models, the detection engines and the whole platform on real "
               "malware. All tests are automated in the tests/ folder and run in GitHub Actions on every push; "
-              "the run of 20 December 2026 on the development machine gave 591 passed and 6 skipped tests."),
+              "on 20 December 2026 the development machine gave 591 passed and 6 skipped, and GitHub Actions run 50619824274 on commit c0b918b gave 589 passed and 8 skipped."),
 
         ("h2", "8.1 Use Case Testing (Test Cases)"),
         ("p", "Each test case below checks one use case from Chapter 3 or one security control from Chapter 5. "
@@ -443,9 +444,10 @@ def ch8_blocks():
         ("p", "MalSight has 597 automated tests in 38 files, written with pytest. They test each security "
               "control, parser, rule set and engine on its own, with crafted inputs whose correct result is "
               "known in advance. On the development machine on 20 December 2026, 591 passed and 6 were skipped; the "
-              "skipped tests need real Windows System32 files, which the Linux machines do not have. GitHub "
-              "Actions, which also lacks the compiled VM test programs and one optional library, gave 589 "
-              "passed and 8 skipped. Table 8.24 "
+              "skipped tests need real Windows System32 files, which the Linux machines do not have. "
+              "GitHub Actions run 50619824274 on commit c0b918b skipped the same 6 plus "
+              "two more: one needs the VM test programs built inside the VM and one needs the optional tlsh "
+              "library, so it gave 589 passed and 8 skipped. Table 8.24 "
               "shows where the tests are."),
         ("table", "Automated tests by file", ["Test file", "What it tests", "Tests"], UNIT, [1.8, 3.9, 0.8]),
 
