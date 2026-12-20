@@ -231,8 +231,7 @@ def ch6_blocks():
         ("h1", "Chapter 6: Implementation"),
         ("p", "This chapter describes how MalSight was implemented: its control flow, the libraries and services "
               "it uses, the deployment environment, the tools and techniques applied, the secure coding practices "
-              "followed, version control, and the final system as the analyst sees it. The testing and "
-              "evaluation of the system are reported in Chapter 8."),
+              "followed, version control, and the final system as the analyst sees it."),
         ("p", "MalSight is mostly the project's own code. Counted from Git at commit fcbf26d (20 December 2026), "
               "it has 37,211 lines of Python written for the project, not counting 1,116 lines vendored from the "
               "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,783 lines of tests, 896 lines of C# (390 for the "

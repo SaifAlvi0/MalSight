@@ -250,10 +250,10 @@ def ch5_blocks():
             ["Shared sensor token", "Accepted", "All sensors use one token over plain HTTP. A sensor on another "
              "machine needs TLS in front of the server, and a token per sensor would be better."],
             ["Decoy avoidance and thresholds", "Accepted", "In the monitoring evaluation every decoy-avoiding "
-             "attack was still detected, but later and with more files lost (Chapter 8). A family written to stay "
+             "attack was still detected, but later and with more files lost. A family written to stay "
              "under all thresholds would be caught late or not at all; the slow-encryption rule narrows this gap."],
             ["Detection without containment", "Accepted", "MalSight raises an alert but does not stop the "
-             "process, so some files are lost first. Chapter 8 reports how many."],
+             "process, so some files are lost first."],
             ["Native parser memory safety", "Accepted", "LIEF, YARA and the native tools are written in C and C++. "
              "They run in the container as a non-root user with time and memory limits, and native tools get only "
              "a temporary non-executable copy."],
@@ -429,7 +429,6 @@ def ch5_blocks():
               "and a VM left running, led to controls that are now tested. The open weaknesses are stated: no "
               "login, one shared sensor token, samples that destroy their event log, a VM that evasive malware can "
               "recognise, thresholds that a determined family could stay under, and detection without "
-              "containment. Chapter 6 describes the implementation, "
-              "and Chapter 8 its testing and evaluation.".format(len(RISKS))),
+              "containment. Chapter 6 describes the implementation.".format(len(RISKS))),
     ]
     return b

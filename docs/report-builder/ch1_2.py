@@ -214,18 +214,14 @@ CH1 = [
           "encrypted archives were analysed inside Docker and, with approval, detonated in the isolated VM."),
 
     ("h2", "1.7 Structure of the Report"),
-    ("p", "The report has nine chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
+    ("p", "The report has six chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
           "Chapter 2 reviews the literature on static analysis, machine learning, ransomware detection, file "
           "integrity monitoring, SIEM and LLM-enabled malware, and compares existing systems. Chapter 3 lists "
           "the stakeholders and the functional and non-functional requirements of both modes. Chapter 4 "
           "presents the design: architecture, detection engines, database and the UML and data-flow diagrams. "
           "Chapter 5 is the threat model of the platform itself, including the monitoring sensor, using STRIDE, "
           "MITRE ATT&CK and OWASP. Chapter 6 describes the implementation: control flow, libraries, deployment, "
-          "tools, coding practices, version control and the final system. Chapter 7 is a short business plan. "
-          "Chapter 8 tests and evaluates the system, from use case test cases and unit tests to the evaluation "
-          "of the models, the detection engines and the whole platform on 55 real malware samples. Chapter 9 "
-          "states what was achieved, reviews the work critically, and lists the lessons learnt and future "
-          "enhancements."),
+          "tools, coding practices, version control, the classification engine and the final system."),
 
     ("h2", "1.8 Chapter Summary"),
     ("p", "This chapter introduced MalSight and explained why static analysis and behavioural monitoring each "
