@@ -188,8 +188,7 @@ and a 274-byte script."
 
 **"What did not work?"**
 "Seven samples deleted their own event log in the VM, so their verdict rests on static
-evidence. Some samples detect the VM or need the internet, which our VM does not have. The
-fileless-malware engine is future work."
+evidence. Some samples detect the VM or need the internet, which our VM does not have."
 
 **"Why did you remove VirusTotal?"**
 "MalSight's verdict never depended on it, and the free API needs an outside account. We kept the

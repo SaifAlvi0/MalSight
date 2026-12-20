@@ -77,11 +77,12 @@ def prescan(chapters):
 
 
 class Builder:
-    def __init__(self, mapping=None, start=(0, 0), pages=None):
+    def __init__(self, mapping=None, start=(0, 0), pages=None, page_numbers=False):
         self.doc = docx.Document()
         self.mapping = mapping or {}
         self.fig, self.tab = start
         self.pages = pages or {}
+        self.page_numbers = page_numbers
         self.entries = []          # (kind, level, text) for the contents lists
         self.chapter = 0
         self._number_lists = 0
@@ -250,17 +251,18 @@ class Builder:
                 run._r.append(ins)
 
     def _footer(self, section):
+        """No footer text (students asked on 20 Dec). The combined report keeps
+        a bare page number so that its contents pages can be used; the
+        separate chapter files have an empty footer."""
         footer = section.footer
         footer.is_linked_to_previous = False
         p = footer.paragraphs[0]
         p.text = ""
-        r = p.add_run(FOOTER_TEXT)
-        r.font.size, r.font.name = Pt(8), BODY_FONT
-        p2 = footer.add_paragraph()
-        p2.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        r = p2.add_run()
-        r.font.size, r.font.name = Pt(9), BODY_FONT
-        self._field(r, "PAGE", "1")
+        if self.page_numbers:
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r = p.add_run()
+            r.font.size, r.font.name = Pt(10), BODY_FONT
+            self._field(r, "PAGE", "1")
 
     def _header(self, section, text):
         header = section.header

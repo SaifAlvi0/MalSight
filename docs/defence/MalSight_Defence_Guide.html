@@ -337,7 +337,7 @@ details>div{padding:2px 16px 12px}
 
 <!-- ================================================================== 7 -->
 <h2 id="dynamic">7. Dynamic analysis in the isolated VM</h2>
-<p>VMware Workstation 17.6.4 on Ubuntu, a Windows 10 x64 VM with <b>no network adapter</b>, Sysmon 15.3 (SwiftOnSecurity config), PowerShell script-block logging, snapshot <code>clean-baseline</code>. MalSight drives it with VMware's <code>vmrun</code>, which works through VMware Tools (no shared folders, no network).</p>
+<p>VMware Workstation 17.6.4 on Ubuntu, a Windows 10 x64 VM with <b>no network adapter</b>, Sysmon 15.3 (SwiftOnSecurity config), snapshot <code>clean-baseline</code>. MalSight drives it with VMware's <code>vmrun</code>, which works through VMware Tools (no shared folders, no network).</p>
 <table>
 <tr><th>#</th><th>Step</th><th>Detail</th></tr>
 <tr><td>0</td><td>Approval</td><td>The analyst ticks the confirmation; who approved is stored in the run and the audit log.</td></tr>
@@ -536,7 +536,6 @@ details>div{padding:2px 16px 12px}
 <li>55 real samples is a small set.</li>
 </ul></div>
 <div class="box concept"><b>Future work</b><ul>
-<li>Fileless-malware engine (PowerShell 4104, WMI subscriptions, LOLBins, registry payloads) and memory forensics with Volatility 3 on <code>.vmem</code>.</li>
 <li>Simulated internet (INetSim) on an isolated network.</li>
 <li>Keep "log deleted" as evidence (T1070.001); live view of each VM run.</li>
 <li>Wazuh/SIEM forwarding; Windows-native sensor in production.</li>
@@ -638,7 +637,6 @@ details>div{padding:2px 16px 12px}
 <tr><td>Fuzzy hash</td><td>similar files &rarr; similar hashes (TLSH, ssdeep)</td></tr>
 <tr><td>HMAC</td><td>keyed hash: proves integrity and that the key holder made it</td></tr>
 <tr><td>IOC</td><td>indicator of compromise: hash, domain, IP, URL, path</td></tr>
-<tr><td>LOLBin</td><td>"living off the land" binary: a Windows tool misused (certutil, mshta, rundll32)</td></tr>
 <tr><td>PE</td><td>Portable Executable, the Windows program format</td></tr>
 <tr><td>RAT</td><td>remote access trojan</td></tr>
 <tr><td>ROC AUC</td><td>area under the true-positive vs false-positive curve</td></tr>
