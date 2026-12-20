@@ -51,6 +51,9 @@ def _utc(ts: float) -> dt.datetime:
     return dt.datetime.fromtimestamp(float(ts), tz=dt.timezone.utc)
 
 
+RELAY_VERSION = "vm-relay"
+
+
 def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
@@ -151,11 +154,14 @@ class MonitorService:
                 "alert_id": alert.alert_id if alert else None}
 
     # ------------------------------------------------------------------
-    def ingest(self, session: Session, sensor_id: str, events: list[dict]) -> dict:
+    def ingest(self, session: Session, sensor_id: str, events: list[dict],
+               detector: RansomwareDetector | None = None) -> dict:
+        """Store a batch and score it. ``detector`` replaces the sensor's live
+        one for a replay (the VM relay), which judges by event times."""
         sensor = self._sensor(session, sensor_id)
         sensor.last_seen = _now()
         sensor.status = "online"        # an empty batch is the sensor's heartbeat
-        detector = self.detector(sensor_id)
+        detector = detector or self.detector(sensor_id)
         alerts, stored = [], 0
         with self._lock:
             for item in events[:5000]:
@@ -403,7 +409,9 @@ def overview(session: Session) -> dict:
         seen = sensor.last_seen
         if seen is not None and seen.tzinfo is None:      # SQLite stores naive UTC
             seen = seen.replace(tzinfo=dt.timezone.utc)
-        if seen and now - seen > dt.timedelta(minutes=2):
+        if (sensor.detail or {}).get("version") == RELAY_VERSION:
+            sensor.status = "vm relay"     # reports after each VM run, not continuously
+        elif seen and now - seen > dt.timedelta(minutes=2):
             sensor.status = "offline"
     counts = dict(session.execute(select(MonitorAlert.status, func.count(MonitorAlert.id))
                                   .group_by(MonitorAlert.status)).all())

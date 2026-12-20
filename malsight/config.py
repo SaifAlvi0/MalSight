@@ -266,6 +266,9 @@ class Settings:
     MONITOR_HANDOFF_MAX_BYTES: int = _env_int("MALSIGHT_MONITOR_HANDOFF_MAX_BYTES", 32 * 1024 * 1024)
     MONITOR_ALERT_THRESHOLD: float = _env_float("MALSIGHT_MONITOR_THRESHOLD", 0.60)
     MONITOR_WINDOW_SECONDS: float = _env_float("MALSIGHT_MONITOR_WINDOW", 10.0)
+    # Feed the file changes of every VM run to the Monitor as sensor
+    # "win10-sandbox". The VM has no network, so its changes arrive after the run.
+    MONITOR_VM_RELAY: bool = _env_bool("MALSIGHT_MONITOR_VM_RELAY", True)
 
     # ---------------- Scoring thresholds ----------------
     SEVERITY_BANDS: tuple = (

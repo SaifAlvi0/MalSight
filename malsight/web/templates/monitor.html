@@ -30,11 +30,12 @@
 <div class="stack">
   {% set open_total = (view.alert_counts.get('open', 0) + view.alert_counts.get('investigating', 0)) %}
   {% set online = view.sensors|selectattr('status', 'equalto', 'online')|list|length %}
+  {% set relays = view.sensors|selectattr('status', 'equalto', 'vm relay')|list|length %}
   <div class="figures">
     <div class="figure lead">
       <div class="figure-label">Sensors online</div>
-      <div class="figure-value">{{ online }}<small class="muted"> / {{ view.sensors|length }}</small></div>
-      <div class="figure-foot">{{ '{:,}'.format(view.sensors|sum(attribute='baseline_files')) }} files under baseline</div>
+      <div class="figure-value">{{ online }}<small class="muted"> / {{ view.sensors|length - relays }}</small></div>
+      <div class="figure-foot">{{ '{:,}'.format(view.sensors|sum(attribute='baseline_files')) }} files under baseline{% if relays %} &middot; plus the analysis VM (reports after each run){% endif %}</div>
     </div>
     {% for label, key, tone in [('Critical', 'critical', 'red'), ('High', 'high', 'red'), ('Medium', 'medium', 'amber')] %}
     <div class="figure tone-{{ tone }}">
@@ -64,7 +65,7 @@
     <div class="table-scroll">
       <table class="table">
         <thead><tr><th>Alert</th><th>Severity</th><th>Score</th><th>Engine</th><th>What happened</th>
-          <th>ATT&amp;CK</th><th>Detected (UTC)</th><th>Status</th></tr></thead>
+          <th>ATT&amp;CK</th><th>Detected</th><th>Status</th></tr></thead>
         <tbody>
         {% for a in alerts %}
           <tr>
@@ -80,7 +81,7 @@
               {% if a.handoffs %}<div class="xsmall muted">{{ a.handoffs|length }} file(s) handed to the agent</div>{% endif %}
             </td>
             <td class="nowrap">{% for t in a.attack %}<span class="tag" title="{{ t.technique }}">{{ t.technique_id }}</span> {% endfor %}</td>
-            <td class="num nowrap">{{ a.detected_at.strftime('%Y-%m-%d %H:%M:%S') if a.detected_at else '—' }}</td>
+            <td class="num nowrap">{% if a.detected_at %}<time class="utc" data-utc="{{ a.detected_at.isoformat() }}" data-fmt="datetime">{{ a.detected_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</time>{% else %}—{% endif %}</td>
             <td><span class="tag {{ 'is-danger' if a.status == 'open' else 'is-warn' if a.status == 'investigating' else 'is-off' }}">{{ a.status }}</span></td>
           </tr>
         {% endfor %}
@@ -98,11 +99,11 @@
       {% if events %}
       <div class="table-scroll">
         <table class="table">
-          <thead><tr><th>Time (UTC)</th><th>Action</th><th>Path</th><th>Type</th><th>Entropy</th><th>Score</th></tr></thead>
+          <thead><tr><th>Time</th><th>Action</th><th>Path</th><th>Type</th><th>Entropy</th><th>Score</th></tr></thead>
           <tbody>
           {% for e in events %}
             <tr{% if e.decoy %} class="row-contradictory"{% endif %}>
-              <td class="num nowrap xsmall">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] if e.event_time else '—' }}</td>
+              <td class="num nowrap xsmall">{% if e.event_time %}<time class="utc" data-utc="{{ e.event_time.isoformat() }}" data-fmt="ms">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] }} UTC</time>{% else %}—{% endif %}</td>
               <td class="nowrap"><span class="tag {{ action_tone.get(e.action, '') }}">{{ e.action }}</span>
                 {% if e.decoy %}<span class="tag is-danger">decoy</span>{% endif %}</td>
               <td class="mono xsmall w-path">
@@ -133,12 +134,12 @@
       {% for s in view.sensors %}
         <dl class="kv {% if not loop.first %}mt-24{% endif %}">
           <div><dt>Sensor</dt><dd>{{ s.sensor_id }}</dd></div>
-          <div><dt>Status</dt><dd><span class="tag {{ 'is-ok' if s.status == 'online' else 'is-off' }}">{{ s.status }}</span></dd></div>
+          <div><dt>Status</dt><dd><span class="tag {{ 'is-ok' if s.status == 'online' else 'is-info' if s.status == 'vm relay' else 'is-off' }}">{{ s.status }}</span></dd></div>
           <div><dt>Platform</dt><dd>{{ s.platform }}</dd></div>
           <div><dt>Watching</dt><dd>{% for r in s.roots %}<div>{{ r }}</div>{% endfor %}</dd></div>
           <div><dt>Baseline</dt><dd>{{ '{:,}'.format(s.baseline_files) }} files, {{ s.decoys }} decoys</dd></div>
           <div><dt>Signed digest</dt><dd>{{ s.baseline_digest[:16] }}…</dd></div>
-          <div><dt>Last seen</dt><dd>{{ s.last_seen.strftime('%H:%M:%S') if s.last_seen else '—' }}</dd></div>
+          <div><dt>Last seen</dt><dd>{% if s.last_seen %}<time class="utc" data-utc="{{ s.last_seen.isoformat() }}" data-fmt="ago" data-sensor="{{ s.sensor_id }}">{{ s.last_seen.strftime('%H:%M:%S') }} UTC</time>{% else %}—{% endif %}</dd></div>
         </dl>
       {% else %}
         <p class="muted small">No sensor has registered yet.</p>
@@ -153,12 +154,33 @@
   var box = document.getElementById('live');
   var last = {{ view.events_total }};
   var lastAlerts = {{ view.alert_counts.values()|sum }};
+  // The server stores UTC without a zone; show every time in this computer's local time.
+  function parse(iso) { return new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z'); }
+  function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = '0' + n; return n; }
+  function render() {
+    document.querySelectorAll('time.utc').forEach(function (t) {
+      var d = parse(t.dataset.utc), hms = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+      if (t.dataset.fmt === 'ms') t.textContent = hms + '.' + pad(d.getMilliseconds(), 3);
+      else if (t.dataset.fmt === 'datetime') t.textContent = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + hms;
+      else {
+        var ago = Math.max(0, Math.round((Date.now() - d) / 1000));
+        t.textContent = hms + ' (' + (ago < 120 ? ago + ' s' : Math.round(ago / 60) + ' min') + ' ago)';
+      }
+      t.title = d.toString();
+    });
+  }
+  render();
+  setInterval(render, 1000);
   setInterval(function () {
     if (!box.checked || document.hidden) return;
     fetch('/api/monitor/summary', {headers: {'Accept': 'application/json'}})
       .then(function (r) { return r.json(); })
       .then(function (d) {
         var alerts = Object.values(d.alert_counts).reduce(function (a, b) { return a + b; }, 0);
+        (d.sensors || []).forEach(function (s) {    // keep "last seen" current without a reload
+          var t = document.querySelector('time[data-sensor="' + s.sensor_id + '"]');
+          if (t && s.last_seen) t.dataset.utc = s.last_seen;
+        });
         if (d.events_total !== last || alerts !== lastAlerts) location.reload();
       }).catch(function () {});
   }, 2500);

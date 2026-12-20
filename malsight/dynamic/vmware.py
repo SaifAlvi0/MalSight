@@ -785,6 +785,10 @@ def _guest_fim_analyse(before, after, sysmon_events: list, report) -> None:
     report.events.extend(result.dynamic_events)
     report.artifacts["fim"] = result.summary
     report.artifacts["ransomware"] = result.ransomware
+    try:
+        report.monitor_relay = guest_fim.monitor_relay(before, result, commands)
+    except Exception as exc:  # noqa: BLE001 - the Monitor copy must never break a run
+        log.warning("Monitor relay not prepared: %s", exc)
     log.info("Guest FIM analysed", extra={
         "changes": len(result.events), "ransomware": result.ransomware["detected"],
         "score": result.ransomware["score"]})

@@ -97,12 +97,12 @@
         {% if events %}
         <div class="table-scroll">
           <table class="table">
-            <thead><tr><th>Time (UTC)</th><th>Action</th><th>File</th><th>Header</th><th>Entropy</th><th>Score</th></tr></thead>
+            <thead><tr><th>Time</th><th>Action</th><th>File</th><th>Header</th><th>Entropy</th><th>Score</th></tr></thead>
             <tbody>
             {% for e in events %}
               {% set before_type = ((e.raw.get('malsight') or {}).get('real_type') or {}).get('before') %}
               <tr{% if e.decoy %} class="row-contradictory"{% endif %}>
-                <td class="num nowrap xsmall">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] }}</td>
+                <td class="num nowrap xsmall"><time class="utc" data-utc="{{ e.event_time.isoformat() }}" data-fmt="ms">{{ e.event_time.strftime('%H:%M:%S.%f')[:-3] }} UTC</time></td>
                 <td class="nowrap"><span class="tag {{ action_tone.get(e.action, '') }}">{{ e.action }}</span>
                   {% if e.decoy %}<span class="tag is-danger">decoy</span>{% endif %}</td>
                 <td class="mono xsmall w-path">
@@ -160,13 +160,29 @@
         <div class="panel-head"><h2>Timing</h2></div>
         <div class="panel-body">
           <dl class="kv">
-            <div><dt>First event</dt><dd>{{ alert.first_event_at.strftime('%Y-%m-%d %H:%M:%S') if alert.first_event_at else '—' }}</dd></div>
-            <div><dt>Detected</dt><dd>{{ alert.detected_at.strftime('%Y-%m-%d %H:%M:%S') if alert.detected_at else '—' }}</dd></div>
-            <div><dt>Last update</dt><dd>{{ alert.updated_at.strftime('%Y-%m-%d %H:%M:%S') if alert.updated_at else '—' }}</dd></div>
+            <div><dt>First event</dt><dd>{% if alert.first_event_at %}<time class="utc" data-utc="{{ alert.first_event_at.isoformat() }}" data-fmt="datetime">{{ alert.first_event_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</time>{% else %}—{% endif %}</dd></div>
+            <div><dt>Detected</dt><dd>{% if alert.detected_at %}<time class="utc" data-utc="{{ alert.detected_at.isoformat() }}" data-fmt="datetime">{{ alert.detected_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</time>{% else %}—{% endif %}</dd></div>
+            <div><dt>Last update</dt><dd>{% if alert.updated_at %}<time class="utc" data-utc="{{ alert.updated_at.isoformat() }}" data-fmt="datetime">{{ alert.updated_at.strftime('%Y-%m-%d %H:%M:%S') }} UTC</time>{% else %}—{% endif %}</dd></div>
           </dl>
         </div>
       </section>
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Times are stored in UTC; show them in this computer's local time.
+(function () {
+  function pad(n, w) { n = String(n); while (n.length < (w || 2)) n = '0' + n; return n; }
+  document.querySelectorAll('time.utc').forEach(function (t) {
+    var iso = t.dataset.utc, d = new Date(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z');
+    var hms = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    t.textContent = t.dataset.fmt === 'ms' ? hms + '.' + pad(d.getMilliseconds(), 3)
+      : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + hms;
+    t.title = d.toString();
+  });
+})();
+</script>
 {% endblock %}

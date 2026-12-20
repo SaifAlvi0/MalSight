@@ -623,7 +623,21 @@ class OrchestratorAgent:
             state_delta={"events": len(report.events), "simulated": report.simulated},
         )
         self.session.commit()
+        self._relay_to_monitor(report, sample, run)
         return True
+
+    def _relay_to_monitor(self, report, sample, run) -> None:
+        """Show the VM run's file changes on the Monitor (sensor win10-sandbox).
+        The analysis itself is already saved; a failure here only logs."""
+        payload = getattr(report, "monitor_relay", None)
+        if not payload or report.simulated or not settings.MONITOR_VM_RELAY:
+            return
+        try:
+            from malsight.monitor.relay import relay_vm_run
+            relay_vm_run(self.session, payload, sample_id=sample.sample_id, run_id=run.run_id)
+        except Exception as exc:  # noqa: BLE001
+            self.session.rollback()
+            log.warning("VM run not relayed to the Monitor: %s", exc)
 
     # ------------------------------------------------------------------
     # Synthesis

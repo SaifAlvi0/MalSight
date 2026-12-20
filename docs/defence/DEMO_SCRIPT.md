@@ -130,6 +130,14 @@ Afterwards you may delete the file: `rm ~/malsight-lab/defence_demo.txt` (also s
 > ransomware engine scores it. In our tests it caught 40 of 40 attacks by our test programs
 > with no false alarms in 40 benign runs. The monitor detects; the agent explains."
 
+**Then show the analysis VM as a sensor:** in the Alerts table, open the critical alert
+**"Ransomware behaviour on analysis VM (MS-2026-BGCS0)"**.
+
+> "The analysis VM is monitored too. It has no network, so its sensor reports after each run.
+> This is the real ransomware from step 4: the Monitor detected it 5.1 seconds after the first
+> suspicious change, with 4 files lost, and it also caught the files it dropped in the Startup
+> folder for persistence."
+
 **Do not** run ransomware or the simulator on the laptop.
 
 ### Step 6. Report (about 30 s) · Tab 2 or Tab 3
