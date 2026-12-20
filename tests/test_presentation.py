@@ -91,3 +91,13 @@ def test_decisive_finding_drops_tool_jargon():
     found = p.decisive_finding([item], "malicious")
     assert found["lead"].startswith("In the unpacked payload: download and write a file")
     assert "[" not in found["lead"]
+
+
+def test_a_missing_vm_log_is_explained_in_plain_words():
+    from malsight.presentation import tidy
+
+    raw = "Dynamic analysis failed: vmrun copyFileFromGuestToHost failed (255): Error: A file was not found"
+    text = tidy(raw)
+    assert "copyFileFromGuestToHost" not in text
+    assert text.startswith("Dynamic analysis failed: the sample ran")
+    assert "event log could not be collected" in text

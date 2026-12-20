@@ -78,7 +78,7 @@
               <span class="xsmall muted">
                 {% if run.dynamic_performed %}Ran in the VM
                 {% elif run.status != 'completed' %}{{ run.status|capitalize }}
-                {% else %}Not run: {{ run.dynamic_reason or 'no reason recorded' }}{% endif %}
+                {% else %}<span title="{{ run.dynamic_reason or '' }}">Not completed: {{ (run.dynamic_reason or 'no reason recorded')|tidy }}</span>{% endif %}
               </span>
             </span>
             <span>{% if run.status == 'completed' %}{{ verdict_badge(run.verdict) }}{% endif %}</span>

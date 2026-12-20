@@ -36,6 +36,13 @@ _RUN_ON = re.compile(r"([\w)])\s+Matched(?= \d+ string pattern)")
 _SHOUTED = re.compile(r"\b(MALICIOUS|SUSPICIOUS|PROJECTION, NOT OBSERVATION|PROJECTION|OBSERVED|CONTAIN FIRST|BEFORE|NOT)\b")
 
 
+# VMware's own words when the Sysmon log export is missing after a run; the
+# sample ran, but its log could not be copied out (often deleted by the sample).
+_LOG_GONE = re.compile(r"vmrun copyFileFromGuestToHost failed \(\d+\): Error: A file was not found")
+_LOG_GONE_PLAIN = ("the sample ran, but its Windows event log could not be collected "
+                   "afterwards (the log file was gone; the sample may have deleted it)")
+
+
 def tidy(text: str) -> str:
     """'3 ATT&CK technique(s)' -> '3 ATT&CK techniques', and no shouting."""
     def counted(match):
@@ -48,6 +55,7 @@ def tidy(text: str) -> str:
         return word.capitalize() if at_start else word
 
     text = _UNREADABLE.sub("(unreadable)", str(text or ""))
+    text = _LOG_GONE.sub(_LOG_GONE_PLAIN, text)
     text = _RUN_ON.sub(r"\1. Matched", text)
     return _SHOUTED.sub(quiet, _COUNTED.sub(counted, text))
 

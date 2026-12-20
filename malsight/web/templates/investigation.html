@@ -132,17 +132,24 @@
 </div>
 
 <!-- ---------- narrative ---------- -->
-{% macro insight_card(insight) %}
-  <article class="panel insight">
-    <div class="panel-head">
+{% macro insight_card(insight, open=false) %}
+  {#- Each narrative section folds: the title and a count stay visible, the
+      body opens on click. Graded findings fold too: their first sentence is
+      the title, the rest and the source open underneath. -#}
+  {% set blocks = insight.body|insight_blocks %}
+  {% set n = namespace(items=0) %}
+  {% for block in blocks if block['type'] != 'text' %}{% set n.items = n.items + block['items']|length %}{% endfor %}
+  <details class="panel insight fold"{% if open %} open{% endif %}>
+    <summary class="panel-head">
       <h3>{{ insight.title }}</h3>
       <span class="meta">
-        {%- if insight.grounded_in %}Based on {{ insight.grounded_in|length }} evidence record{{ '' if insight.grounded_in|length == 1 else 's' }}{% endif -%}
-        {%- if insight.backend != 'local' %}{% if insight.grounded_in %}, {% endif %}written by {{ insight.backend }}{% endif -%}
+        {%- if n.items %}{{ n.items }} item{{ '' if n.items == 1 else 's' }}{% if insight.grounded_in %} &middot; {% endif %}{% endif -%}
+        {%- if insight.grounded_in %}based on {{ insight.grounded_in|length }} evidence record{{ '' if insight.grounded_in|length == 1 else 's' }}{% endif -%}
+        {%- if insight.backend != 'local' %}, written by {{ insight.backend }}{% endif -%}
       </span>
-    </div>
+    </summary>
     <div class="panel-body">
-      {% for block in insight.body|insight_blocks %}
+      {% for block in blocks %}
       {% if block['type'] == 'text' %}<p>{{ block.text }}</p>
       {% else %}
       {% set graded = block['items']|selectattr('severity')|list|length > 0 %}
@@ -151,7 +158,14 @@
         <li>
           {% if graded %}<div>{% if item.severity == 'blocking' %}<span class="tag is-warn">Blocking</span>{% elif item.severity %}{{ severity_badge(item.severity) }}{% endif %}</div>{% endif %}
           <div>
+            {% set parts = item.text.split('. ', 1) if graded else [item.text] %}
+            {% if graded and (parts|length > 1 or item.notes or item.source or item.technique) %}
+            <details class="finding">
+              <summary class="text">{{ parts[0] }}{% if item.technique %} <span class="mono xsmall muted">{{ item.technique }}</span>{% endif %}</summary>
+              {% if parts|length > 1 %}<div class="text soft mt-4">{{ parts[1] }}</div>{% endif %}
+            {% else %}
             <div class="text">{{ item.text }}</div>
+            {% endif %}
             {% for label, note in item.notes %}<div class="from">{{ label }}: {{ note }}</div>{% endfor %}
             {% if item.source or item.technique %}
             <div class="from">
@@ -159,6 +173,7 @@
               {%- if item.technique %}{% if item.source %}, {% endif %}{{ technique_link(item.technique) }}{% endif -%}
             </div>
             {% endif %}
+            {% if graded and (parts|length > 1 or item.notes or item.source or item.technique) %}</details>{% endif %}
           </div>
         </li>
         {% endfor %}
@@ -166,14 +181,16 @@
       {% endif %}
       {% endfor %}
     </div>
-  </article>
+  </details>
 {% endmacro %}
 {% set side_kinds = ['verification', 'gap', 'recommendation', 'next_step'] %}
 <section data-panel="narrative">
   {% if run.insights %}
+  <p class="small muted mb-16">Click a section to open it; click a finding to see where it came from.
+    <button type="button" class="btn btn-sm" id="narrativeToggle">Open all</button></p>
   <div class="grid-main-aside narrative">
     <div class="stack">
-      {% for insight in run.insights if insight.kind not in side_kinds %}{{ insight_card(insight) }}{% endfor %}
+      {% for insight in run.insights if insight.kind not in side_kinds %}{{ insight_card(insight, open=insight.kind == 'summary') }}{% endfor %}
     </div>
     <div class="stack">
       {% for insight in run.insights if insight.kind in side_kinds %}{{ insight_card(insight) }}{% endfor %}
@@ -230,8 +247,9 @@
       ('Contradictory evidence', contradictory, 'contradictory'),
       ('Context', context_evidence, 'neutral')] %}
   {% if rows %}
-  <div class="panel">
-    <div class="panel-head"><h3>{{ title }}</h3><span class="meta">{{ rows|length }}</span></div>
+  {#- Context carries no weight in the verdict, so it starts folded. -#}
+  <details class="panel insight fold"{% if kind != 'neutral' %} open{% endif %}>
+    <summary class="panel-head"><h3>{{ title }}</h3><span class="meta">{{ rows|length }}{% if kind == 'neutral' %} &middot; recorded for the analyst, no effect on the verdict{% endif %}</span></summary>
     <div class="table-scroll tall">
       <table class="table">
         <thead><tr>
@@ -262,7 +280,7 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </details>
   {% endif %}
   {% endfor %}
 </section>
@@ -777,6 +795,15 @@
 
   var hash = location.hash.slice(1);
   if (hash && document.querySelector('.tab[data-tab="' + hash + '"]')) select(hash);
+
+  // Narrative: open or close every section at once.
+  var toggle = document.getElementById('narrativeToggle');
+  if (toggle) toggle.addEventListener('click', function () {
+    var folds = document.querySelectorAll('[data-panel="narrative"] details.fold');
+    var open = toggle.textContent === 'Open all';
+    folds.forEach(function (d) { d.open = open; });
+    toggle.textContent = open ? 'Close all' : 'Open all';
+  });
 })();
 
 {# Blocks have their own scope: `running` from the content block is not visible here. #}

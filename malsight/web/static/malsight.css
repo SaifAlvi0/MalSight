@@ -729,6 +729,14 @@ a.link:hover { text-decoration-color: currentColor; }
 
 /* ---------- disclosure ---------- */
 
+/* Narrative findings that open on click (sections use .fold) */
+.insight.fold > summary .meta { margin-left: auto; }
+details.finding > summary { list-style: none; cursor: pointer; }
+details.finding > summary::-webkit-details-marker { display: none; }
+details.finding > summary::after { content: " \25BE"; color: var(--muted); font-size: 12px; }
+details.finding[open] > summary::after { content: " \25B4"; }
+details.finding > summary:hover { color: var(--ink); }
+
 details > summary { cursor: pointer; }
 details.plain > summary { list-style: none; }
 details.plain > summary::-webkit-details-marker { display: none; }
