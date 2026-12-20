@@ -1,0 +1,289 @@
+# Indicator catalogue for the classification engine.
+#
+# An indicator is ONE underlying behaviour or property. Several tools may
+# report it (capa's "delete volume shadow copies", MalSight's YARA rule
+# MalSight_Ransomware_ShadowDeletion and an ATT&CK T1490 tag all describe the
+# same strings in the file), so the engine counts each indicator ONCE, at the
+# most reliable source that reported it. Only evidence that counted toward
+# the verdict is read: direction "supporting" and weight > 0.
+#
+# Fields
+#   weight       how diagnostic the indicator is for the categories that use
+#                it (0.5 generic ... 5 decisive), before the source factor
+#   match        any of:
+#     capa       capa namespace prefixes (native capa-rules and MalSight's fallback)
+#     yara       regex on the YARA rule name
+#     key        regex on the evidence key
+#     attack     ATT&CK ids (a parent id also matches its sub-techniques)
+#     category   evidence categories
+#     value      regex on the evidence value (an alternative, like the others)
+#     require_value  regex the evidence value must ALSO match (narrows key/category)
+#   observed     true = only observed (non-simulated) dynamic evidence counts
+#   fp           false-positive notes, shown in the rule documentation
+version: 1
+
+indicators:
+  # ---------------------------------------------------------------- impact
+  ransomware_observed:
+    description: Ransomware behaviour observed in the VM (mass encryption, extension change, ransom note, decoy touched)
+    weight: 5.0
+    observed: true
+    match:
+      # Only the ransomware engines' own findings; a plain Sysmon process or
+      # registry event is "behaviour" too and must not count here.
+      key: ['^dynamic\.(ransomwarebehaviour|massextensionchange|ransomnotedropped|decoyfiletouched|massencryption)']
+      attack: [T1486]
+    fp: Backup and archiving tools rewrite many files; the guest FIM engine requires header loss plus entropy rise, measured 0/40 benign false alarms.
+  file_encryption_capability:
+    description: Code that encrypts files for impact (capa impact/encrypt, key + bulk-encryption API chain)
+    weight: 2.0
+    match:
+      capa: [impact/encrypt, impact/encrypt-files]
+      yara: ['^MalSight_Ransomware_CryptoChain$']
+      attack: [T1486]
+    fp: Encryption APIs alone are common (TLS, password managers); the rule needs a second ransomware indicator.
+  recovery_inhibition:
+    description: Shadow-copy, backup-catalogue or boot-recovery destruction commands (vssadmin, wmic, Win32_ShadowCopy, bcdedit, wbadmin)
+    weight: 3.0
+    match:
+      capa: [impact/inhibit-recovery, impact/inhibit-system-recovery]
+      yara: ['^MalSight_Ransomware_ShadowDeletion$']
+      attack: [T1490]
+    fp: Backup software and admin scripts also manage shadow copies; rarely together with encryption.
+  ransom_note_text:
+    description: Extortion-note language embedded in the file (payment, decryption key, .onion contact)
+    weight: 2.5
+    match:
+      yara: ['^MalSight_Ransomware_Note$']
+      category: [extortion]
+    fp: Security tools and research documents quote ransom notes.
+  data_destruction:
+    description: Raw disk or MBR overwrite, or data destruction capability
+    weight: 3.0
+    match:
+      capa: [impact/wipe, impact/destroy, host-interaction/file-system/delete-all]
+      attack: [T1485, T1561]
+      key: ['(?i)(wipe|physicaldrive|overwrite.?mbr)']
+    fp: Disk utilities and secure-erase tools.
+  # ------------------------------------------------------ credential access
+  credential_store_access:
+    description: Reads stored application credentials (browser login data, mail/FTP clients, vaults)
+    weight: 2.5
+    match:
+      capa: [collection/credential-access, credential-access/]
+      yara: ['^MalSight_CredentialTheft$']
+      attack: [T1555, T1552]
+    fp: Password managers and browser-migration tools.
+  browser_data:
+    description: Collects browser cookies, history or session data
+    weight: 2.0
+    match:
+      capa: [collection/browser]
+      attack: [T1539, T1217]
+    fp: Browser profile migration and backup tools.
+  lsass_access:
+    description: Accesses LSASS memory or OS credential stores (SAM, LSA secrets)
+    weight: 2.0
+    match:
+      yara: ['^MalSight_LSASSAccess$']
+      attack: [T1003]
+    fp: EDR products and crash dumpers open LSASS legitimately.
+  wallet_collection:
+    description: Targets cryptocurrency wallet files or clipboard wallet addresses
+    weight: 1.5
+    match:
+      capa: [collection/cryptocurrency, impact/cryptocurrency]
+      key: ['(?i)(wallet\.dat|electrum|exodus|metamask)']
+  # ------------------------------------------------------------ collection
+  keylogging:
+    description: Keystroke capture (keyboard hooks, GetAsyncKeyState polling)
+    weight: 2.5
+    match:
+      capa: [collection/keylog]
+      yara: ['^MalSight_Keylogger$']
+      attack: [T1056.001]
+    fp: Accessibility software and games poll the keyboard.
+  screen_capture:
+    description: Captures the screen
+    weight: 1.5
+    match:
+      capa: [collection/screenshot]
+      attack: [T1113]
+  clipboard_access:
+    description: Reads or replaces clipboard content
+    weight: 1.0
+    match:
+      capa: [collection/clipboard]
+      attack: [T1115]
+  webcam_microphone:
+    description: Records from webcam or microphone
+    weight: 2.0
+    match:
+      capa: [collection/webcam, collection/microphone]
+      attack: [T1125, T1123]
+  # --------------------------------------------------------- communication
+  c2_channel:
+    description: Command-and-control channel (C2 protocol code, beaconing, fixed raw-socket destination)
+    weight: 2.0
+    match:
+      capa: [communication/c2]
+      yara: ['^MalSight_C2_Beaconing$']
+      attack: [T1071, T1095, T1219, T1571, T1573]
+    fp: Any networked client has some of these traits; weighed with what it carries.
+  exfiltration_channel:
+    description: Sends files or collected data to a server
+    weight: 1.5
+    match:
+      capa: [communication/c2/file-transfer]
+      attack: [T1041, T1567, T1048]
+  listening_socket:
+    description: Opens a listening socket (bind shell)
+    weight: 1.5
+    match:
+      capa: [communication/socket/listen]
+  http_client:
+    description: HTTP client code
+    weight: 0.8
+    match:
+      capa: [communication/http/client, communication/http]
+  ingress_tool_transfer:
+    description: Downloads a further file or payload from the network
+    weight: 2.5
+    match:
+      capa: [communication/http/client/download, host-interaction/file-system/download]
+      attack: [T1105]
+      key: ['(?i)(urldownloadtofile|download.?(and|&).?execute|downloadstring|downloadfile)']
+    fp: Updaters and installers download files.
+  # ------------------------------------------------------------- execution
+  command_shell:
+    description: Runs commands through cmd.exe / PowerShell or a remote shell
+    weight: 1.0
+    match:
+      capa: [execution/shell]
+      yara: ['^MalSight_PowerShell_Encoded$']
+      attack: [T1059]
+  process_injection:
+    description: Injects code into another process (hollowing, APC, remote thread)
+    weight: 1.5
+    match:
+      capa: [host-interaction/process/inject]
+      yara: ['^MalSight_Injection_']
+      attack: [T1055]
+    fp: Debuggers, game overlays and some security products inject.
+  shellcode_execution:
+    description: Runs shellcode or reflectively loads code from memory
+    weight: 2.0
+    match:
+      capa: [load-code/shellcode, load-code/pe]
+      yara: ['^MalSight_Shellcode_Stub$']
+      attack: [T1620]
+  embedded_payload:
+    description: Carries an embedded executable or payload (resource, overlay, section)
+    weight: 2.0
+    match:
+      capa: [defense-evasion/embedded-payload, executable/resource]
+      key: ['^payload\.(pe|import|section|resource|yara)']
+    fp: Installers and self-extracting archives embed executables.
+  file_drop:
+    description: Writes files to disk (where a dropper puts its payload)
+    weight: 1.0
+    match:
+      capa: [host-interaction/file-system/write]
+    fp: Almost every program writes files; it only counts beside an embedded payload.
+  runtime_linking:
+    description: Resolves APIs at runtime to hide its imports
+    weight: 0.5
+    match:
+      capa: [linking/runtime-linking]
+  # ---------------------------------------------------- persistence / evasion
+  persistence:
+    description: Persistence (Run key, service, scheduled task, startup folder)
+    weight: 1.0
+    match:
+      capa: [persistence/]
+      yara: ['^MalSight_Persistence_', '_Reverse_Run_Key$']
+      attack: [T1547, T1543, T1053, T1546]
+  defense_tampering:
+    description: Disables or tampers with security tools (Defender, AV processes)
+    weight: 1.5
+    match:
+      capa: [anti-analysis/anti-av]
+      yara: ['^MalSight_DefenseEvasion_', '_List_AV$']
+      attack: [T1562]
+  anti_analysis:
+    description: Anti-debugging, anti-VM or sandbox evasion
+    weight: 0.5
+    match:
+      capa: [anti-analysis/anti-debugging, anti-analysis/anti-vm, anti-analysis/anti-behavioral-analysis]
+      yara: ['^MalSight_AntiVM$', '^MalSight_AnalysisToolDetection$']
+      attack: [T1497, T1622]
+    fp: Commercial protectors and DRM.
+  # ------------------------------------------------------------- category-specific
+  kernel_driver:
+    description: Kernel-mode driver or driver loading for hiding
+    weight: 3.0
+    match:
+      capa: [privilege-escalation/driver, host-interaction/driver]
+      attack: [T1014]
+    fp: Legitimate signed drivers; the reputation layer handles known-good ones.
+  self_propagation:
+    description: Spreads through removable drives or network shares/exploits
+    weight: 2.5
+    match:
+      capa: [communication/smb, lateral-movement/]
+      attack: [T1091, T1210, T1570, T1080]
+      key: ['(?i)(autorun\.inf|spread|propagat)']
+  file_infection:
+    description: Modifies other executables to carry its code
+    weight: 3.0
+    match:
+      capa: [impact/infect, host-interaction/file-system/infect]
+      attack: [T1554]
+      key: ['(?i)infect']
+  banking_web_inject:
+    description: Web-inject or form-grabbing configuration for banking sites
+    weight: 3.0
+    match:
+      attack: [T1185]
+      key: ['(?i)(webinject|set_url|data_before|data_inject)']
+  ddos_capability:
+    description: Flooding / denial-of-service code
+    weight: 2.5
+    match:
+      attack: [T1498, T1499]
+      key: ['(?i)(syn.?flood|udp.?flood|http.?flood|ddos)']
+  mining:
+    description: Cryptocurrency mining (stratum protocol, miner configuration)
+    weight: 3.0
+    # Not T1496 by itself: capa tags "reference cryptocurrency strings" T1496,
+    # and wallet strings are what stealers carry. Miner protocol/config only.
+    match:
+      key: ['(?i)(stratum\+tcp|xmrig|cryptonight|randomx|mining.?pool|mine.?cryptocurrency)']
+      value: ['(?i)(stratum\+tcp|xmrig|cryptonight)']
+  exploit_code:
+    description: Exploit for a software vulnerability (CVE reference, exploit capability)
+    weight: 2.0
+    match:
+      capa: [exploitation/]
+      attack: [T1203, T1068, T1211]
+      key: ['(?i)cve-\d{4}-\d{4,}']
+
+# Contradictory evidence: lowers every category's confidence by its weight.
+contradictions:
+  known_good_hash:
+    description: Exact SHA-256 match with a signature-verified vendor file (reputation allow-list)
+    weight: 10.0
+    match:
+      key: ['^reputation\.known_good$']
+  valid_signature:
+    description: Valid Authenticode signature
+    weight: 1.5
+    match:
+      key: ['^lief\.authenticode$']
+      require_value: ['(?i)^valid']
+  installer_toolchain:
+    description: Built by an installer framework (NSIS, Inno Setup, InstallShield, WiX) - writes, compresses and embeds files by design
+    weight: 1.0
+    match:
+      category: [toolchain]
+      require_value: ['(?i)(nsis|inno setup|installshield|wix|advanced installer)']

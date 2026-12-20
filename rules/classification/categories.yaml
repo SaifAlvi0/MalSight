@@ -1,0 +1,228 @@
+# Category rules for the classification engine.
+#
+# A rule fires when EVERY group in `require` has at least one matched
+# indicator (a group is a list of alternatives). Its score is the sum, over
+# DISTINCT matched indicators (required + supporting), of
+#     indicator weight x source factor
+# minus the contradictions. `family_signature` is the engine's own indicator:
+# a family-specific signature for a family of THIS rule's category.
+#
+# Confidence band (same for every rule; reasoning in docs/CLASSIFICATION.md):
+#   high          net score >= 6.0 and at least 2 independent evidence layers
+#   moderate      net score >= 3.0
+#   low           required groups met, net score > 0
+#   insufficient  required groups not met
+#
+# priority: specific rules win over fallback rules; a fallback (generic
+# trojan) is used only when no specific rule reaches "low" or better.
+version: 1
+
+rules:
+  - id: MS-CLS-RAN-001
+    version: 1
+    category: ransomware
+    name: Ransomware - encryption with recovery destruction, ransom note or observed encryption
+    require:
+      - [ransomware_observed, file_encryption_capability, ransom_note_text, family_signature]
+      - [ransomware_observed, recovery_inhibition, ransom_note_text, family_signature]
+    support: [recovery_inhibition, ransom_note_text, file_encryption_capability, defense_tampering, persistence]
+    contradict: [installer_toolchain]
+    attack: [T1486, T1490]
+    fp: Backup / archiving software encrypts and manages shadow copies; requires two different ransomware traits unless a family signature or observed behaviour is present.
+
+  - id: MS-CLS-WIP-001
+    version: 1
+    category: wiper
+    name: Wiper - data or disk destruction without extortion
+    require:
+      - [data_destruction, family_signature]
+    support: [recovery_inhibition, defense_tampering]
+    contradict: [ransom_note_text]
+    attack: [T1485, T1561]
+    fp: Secure-erase and disk tools; a ransom note points to ransomware instead.
+
+  - id: MS-CLS-STL-001
+    version: 1
+    category: information_stealer
+    name: Information stealer - credential or browser data collection
+    require:
+      - [credential_store_access, browser_data, wallet_collection, family_signature]
+    support: [exfiltration_channel, c2_channel, screen_capture, clipboard_access, browser_data,
+              credential_store_access, wallet_collection, anti_analysis, http_client]
+    attack: [T1555, T1539, T1041]
+    fp: Password managers and migration tools read credential stores but do not send them out.
+
+  - id: MS-CLS-CRD-001
+    version: 1
+    category: credential_stealer
+    name: Credential stealer - OS credential dumping (LSASS / SAM)
+    require:
+      - [lsass_access]
+    support: [credential_store_access, exfiltration_channel, defense_tampering]
+    attack: [T1003]
+    fp: EDR and crash-dump tools open LSASS.
+
+  - id: MS-CLS-RAT-001
+    version: 1
+    category: rat
+    name: Remote access trojan - C2 channel plus operator surveillance features
+    require:
+      - [c2_channel, listening_socket, family_signature]
+      - [screen_capture, keylogging, webcam_microphone, clipboard_access, family_signature]
+    support: [command_shell, persistence, process_injection, exfiltration_channel, anti_analysis,
+              screen_capture, keylogging, webcam_microphone]
+    attack: [T1219, T1113, T1056.001]
+    fp: Remote-support tools (TeamViewer, AnyDesk) do all of this; the reputation layer covers signed vendor builds.
+
+  - id: MS-CLS-BKD-001
+    version: 1
+    category: backdoor
+    name: Backdoor - remote command execution over a network channel
+    require:
+      - [c2_channel, listening_socket, family_signature]
+      - [command_shell, family_signature]
+    support: [persistence, process_injection, anti_analysis]
+    attack: [T1059, T1095]
+    fp: Remote administration agents.
+
+  - id: MS-CLS-BNK-001
+    version: 1
+    category: banking_trojan
+    name: Banking trojan - web injects / browser session hijacking
+    require:
+      - [banking_web_inject, family_signature]
+    support: [process_injection, credential_store_access, browser_data, c2_channel, keylogging, persistence]
+    attack: [T1185]
+
+  - id: MS-CLS-KEY-001
+    version: 1
+    category: keylogger
+    name: Keylogger - keystroke capture
+    require:
+      - [keylogging, family_signature]
+    support: [clipboard_access, screen_capture, exfiltration_channel, persistence]
+    attack: [T1056.001]
+    fp: Accessibility and gaming software poll keys; needs supporting collection or exfiltration to reach moderate.
+
+  - id: MS-CLS-SPY-001
+    version: 1
+    category: spyware
+    name: Spyware - user monitoring reported to a server
+    require:
+      - [screen_capture, webcam_microphone, clipboard_access, family_signature]
+      - [exfiltration_channel, c2_channel, family_signature]
+    support: [keylogging, persistence, anti_analysis]
+    attack: [T1113, T1125, T1123]
+
+  - id: MS-CLS-DLD-001
+    version: 1
+    category: downloader
+    name: Downloader - fetches and runs a further payload
+    require:
+      - [ingress_tool_transfer, family_signature]
+    support: [http_client, command_shell, process_injection, shellcode_execution, persistence, anti_analysis]
+    contradict: [installer_toolchain]
+    attack: [T1105]
+    fp: Updaters and installers download files; the installer contradiction lowers them.
+
+  - id: MS-CLS-DRP-001
+    version: 1
+    category: dropper
+    name: Dropper - carries an embedded payload, writes it to disk and runs it
+    # In-memory execution (injection, shellcode) is the loader's mark; the
+    # dropper's is writing the payload out and starting it.
+    require:
+      - [embedded_payload, family_signature]
+      - [file_drop, command_shell, persistence, family_signature]
+    support: [anti_analysis, runtime_linking, defense_tampering, file_drop, command_shell]
+    contradict: [installer_toolchain]
+    attack: [T1027.009, T1106]
+    fp: Installers and self-extracting archives.
+
+  - id: MS-CLS-LDR-001
+    version: 1
+    category: loader
+    name: Loader - runs a hidden payload in memory
+    require:
+      - [process_injection, shellcode_execution, family_signature]
+      - [embedded_payload, runtime_linking, anti_analysis, ingress_tool_transfer, family_signature]
+    support: [defense_tampering, persistence, embedded_payload, anti_analysis]
+    attack: [T1055, T1620]
+    fp: Packers and protectors decrypt code in memory too; reported as loader only with injection or shellcode.
+
+  - id: MS-CLS-BOT-001
+    version: 1
+    category: botnet
+    name: Botnet malware - DDoS capability with C2
+    require:
+      - [ddos_capability, family_signature]
+    support: [c2_channel, self_propagation, persistence]
+    attack: [T1498, T1499]
+
+  - id: MS-CLS-MIN-001
+    version: 1
+    category: cryptominer
+    name: Cryptominer - mining protocol or miner configuration
+    require:
+      - [mining, family_signature]
+    support: [persistence, process_injection, defense_tampering, anti_analysis]
+    attack: [T1496]
+
+  - id: MS-CLS-WRM-001
+    version: 1
+    category: worm
+    name: Worm - self-propagation
+    require:
+      - [self_propagation, family_signature]
+    support: [c2_channel, persistence, exploit_code]
+    attack: [T1091, T1210]
+
+  - id: MS-CLS-RKT-001
+    version: 1
+    category: rootkit
+    name: Rootkit - kernel driver used for hiding
+    require:
+      - [kernel_driver, family_signature]
+    support: [defense_tampering, anti_analysis, process_injection]
+    attack: [T1014]
+
+  - id: MS-CLS-INF-001
+    version: 1
+    category: file_infector
+    name: File infector - modifies other executables
+    require:
+      - [file_infection, family_signature]
+    support: [self_propagation, persistence]
+    attack: [T1554]
+
+  - id: MS-CLS-EXP-001
+    version: 1
+    category: exploit
+    name: Exploit-related - exploit code for a vulnerability
+    require:
+      - [exploit_code, family_signature]
+    support: [shellcode_execution, process_injection]
+    attack: [T1203, T1068]
+
+  - id: MS-CLS-TRJ-001
+    version: 1
+    category: trojan
+    priority: fallback
+    name: Trojan - several harmful capabilities, no defining category
+    require:
+      - [process_injection, persistence, defense_tampering, command_shell, shellcode_execution,
+         c2_channel, embedded_payload, credential_store_access]
+    min_distinct: 2
+    support: [anti_analysis, runtime_linking, http_client]
+    attack: []
+    fp: Used only when no specific category fires and the verdict is malicious or suspicious.
+
+  - id: MS-CLS-OTH-001
+    version: 1
+    category: other
+    priority: fallback
+    name: Other malware - a named family outside the taxonomy categories
+    require:
+      - [family_signature]
+    support: []
+    attack: []

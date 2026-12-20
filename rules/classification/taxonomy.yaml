@@ -1,0 +1,135 @@
+# MalSight malware taxonomy (classification engine, rules/classification/).
+#
+# Two levels, kept apart on purpose:
+#   category - WHAT KIND of malware (ransomware, information stealer, ...),
+#              decided from capabilities and behaviour (categories.yaml).
+#   family   - WHICH malware (Akira, AsyncRAT, ...), decided only from
+#              family-specific evidence: a signature written for that family
+#              or a verified threat-intelligence record (see the family policy
+#              in malsight/intel/classifier.py).
+#
+# Category ids follow the class vocabulary of AVClass2 / EMBER2024 tags
+# (ransomware, downloader, backdoor, worm, virus, miner, ...). ATT&CK ids are
+# the techniques that DEFINE the category; the engine reports only techniques
+# actually present in the evidence, never these defaults.
+version: 1
+
+categories:
+  ransomware:        {name: Ransomware, attack: [T1486, T1490],
+                      description: Encrypts or locks victim data and demands payment.}
+  information_stealer: {name: Information stealer, attack: [T1555, T1539, T1005, T1041],
+                      description: Harvests stored credentials, browser data, wallets and files, then sends them out.}
+  rat:               {name: Remote access trojan, attack: [T1219, T1113, T1056.001, T1071],
+                      description: Gives an operator interactive control - screen, keyboard, files, shell - over a C2 channel.}
+  banking_trojan:    {name: Banking trojan, attack: [T1185, T1056],
+                      description: Targets online-banking sessions, usually by web injects or form grabbing in the browser.}
+  downloader:        {name: Downloader, attack: [T1105],
+                      description: Fetches a further payload from the network and runs it.}
+  dropper:           {name: Dropper, attack: [T1027.009, T1106],
+                      description: Carries an embedded payload, writes or maps it, and runs it.}
+  loader:            {name: Loader, attack: [T1055, T1620],
+                      description: Decrypts and runs a payload in memory, often by injection or reflective loading.}
+  backdoor:          {name: Backdoor, attack: [T1059, T1095, T1571],
+                      description: Accepts remote commands (bind or reverse shell) without surveillance features.}
+  keylogger:         {name: Keylogger, attack: [T1056.001],
+                      description: Records keystrokes.}
+  spyware:           {name: Spyware, attack: [T1113, T1125, T1123, T1115],
+                      description: Monitors the user (screen, camera, microphone, clipboard) and reports out.}
+  botnet:            {name: Botnet malware, attack: [T1498, T1499],
+                      description: Joins a herd controlled by an operator, typically for DDoS or spam.}
+  cryptominer:       {name: Cryptominer, attack: [T1496],
+                      description: Uses the victim's CPU/GPU to mine cryptocurrency.}
+  worm:              {name: Worm, attack: [T1091, T1210, T1570],
+                      description: Spreads itself to other machines or removable drives.}
+  rootkit:           {name: Rootkit, attack: [T1014, T1543.003],
+                      description: Hides itself or other code, typically from kernel mode.}
+  wiper:             {name: Wiper, attack: [T1485, T1561],
+                      description: Destroys data or disks with no recovery path.}
+  credential_stealer: {name: Credential stealer, attack: [T1003],
+                      description: Dumps credentials from the operating system (LSASS, SAM), as opposed to application data.}
+  file_infector:     {name: File infector, attack: [T1554],
+                      description: Modifies other executables so they carry its code (a virus).}
+  exploit:           {name: Exploit-related malware, attack: [T1203, T1068],
+                      description: Carries or launches an exploit for a software vulnerability.}
+  trojan:            {name: Trojan, attack: [],
+                      description: Malicious program with several harmful capabilities but no defining category.}
+  other:             {name: Other malware, attack: [],
+                      description: A named family whose category is outside this taxonomy.}
+  unknown:           {name: Unknown malware, attack: [],
+                      description: Judged malicious, but the evidence supports no specific category.}
+
+# Family registry. Aliases are matched against the "_"-separated parts of a
+# community YARA rule name and against the "Detects <name>" phrase of its
+# description; an alias matches a part that equals it or starts with it
+# ("lockbit" matches "lockbit4", "umbral" matches "umbralstealer").
+# Category is the family's established class (Malpedia / vendor research).
+families:
+  # ransomware
+  - {id: akira, name: Akira, category: ransomware, aliases: [akira]}
+  - {id: lockbit, name: LockBit, category: ransomware, aliases: [lockbit, lockbit3, lockbit4, lockbitblack]}
+  - {id: babuk, name: Babuk, category: ransomware, aliases: [babuk, babyk]}
+  - {id: astralocker, name: AstraLocker, category: ransomware, aliases: [astralocker]}
+  - {id: qilin, name: Qilin, category: ransomware, aliases: [qilin, agenda]}
+  - {id: medusalocker, name: MedusaLocker, category: ransomware, aliases: [medusalocker]}
+  - {id: dragonforce, name: DragonForce, category: ransomware, aliases: [dragonforce]}
+  - {id: chaos, name: Chaos, category: ransomware, aliases: [chaosransomware, chaos]}
+  - {id: conti, name: Conti, category: ransomware, aliases: [conti]}
+  - {id: blackcat, name: BlackCat, category: ransomware, aliases: [blackcat, alphv]}
+  - {id: ryuk, name: Ryuk, category: ransomware, aliases: [ryuk]}
+  - {id: blackbasta, name: Black Basta, category: ransomware, aliases: [blackbasta]}
+  - {id: play, name: Play, category: ransomware, aliases: [playcrypt]}
+  - {id: rhysida, name: Rhysida, category: ransomware, aliases: [rhysida]}
+  - {id: stop, name: STOP/Djvu, category: ransomware, aliases: [djvu, stopransomware]}
+  - {id: wannacry, name: WannaCry, category: ransomware, aliases: [wannacry, wannacrypt, wcry]}
+  # information stealers
+  - {id: umbral, name: Umbral Stealer, category: information_stealer, aliases: [umbral, umbralstealer]}
+  - {id: stormkitty, name: StormKitty, category: information_stealer, aliases: [stormkitty]}
+  - {id: redline, name: RedLine, category: information_stealer, aliases: [redline, redlinestealer]}
+  - {id: lumma, name: Lumma Stealer, category: information_stealer, aliases: [lumma, lummac, lummac2, lummastealer]}
+  - {id: vidar, name: Vidar, category: information_stealer, aliases: [vidar]}
+  - {id: stealc, name: Stealc, category: information_stealer, aliases: [stealc]}
+  - {id: raccoon, name: Raccoon Stealer, category: information_stealer, aliases: [raccoon, recordbreaker]}
+  - {id: agenttesla, name: Agent Tesla, category: information_stealer, aliases: [agenttesla]}
+  - {id: formbook, name: FormBook, category: information_stealer, aliases: [formbook, xloader]}
+  - {id: metastealer, name: MetaStealer, category: information_stealer, aliases: [metastealer]}
+  - {id: phemedrone, name: Phemedrone, category: information_stealer, aliases: [phemedrone]}
+  # remote access trojans
+  - {id: asyncrat, name: AsyncRAT, category: rat, aliases: [asyncrat]}
+  - {id: xworm, name: XWorm, category: rat, aliases: [xworm]}
+  - {id: remcos, name: Remcos, category: rat, aliases: [remcos, remcosrat]}
+  - {id: quasar, name: Quasar RAT, category: rat, aliases: [quasar, quasarrat]}
+  - {id: venomrat, name: VenomRAT, category: rat, aliases: [venomrat]}
+  - {id: arrowrat, name: ArrowRAT, category: rat, aliases: [arrowrat]}
+  - {id: dcrat, name: DCRat, category: rat, aliases: [dcrat, darkcrystal]}
+  - {id: njrat, name: njRAT, category: rat, aliases: [njrat, bladabindi]}
+  - {id: nanocore, name: NanoCore, category: rat, aliases: [nanocore]}
+  - {id: warzone, name: Warzone RAT, category: rat, aliases: [warzone, avemaria]}
+  # banking trojans
+  - {id: emotet, name: Emotet, category: banking_trojan, aliases: [emotet]}
+  - {id: qakbot, name: Qakbot, category: banking_trojan, aliases: [qakbot, qbot]}
+  - {id: trickbot, name: TrickBot, category: banking_trojan, aliases: [trickbot]}
+  - {id: dridex, name: Dridex, category: banking_trojan, aliases: [dridex]}
+  - {id: icedid, name: IcedID, category: banking_trojan, aliases: [icedid]}
+  # loaders / downloaders
+  - {id: smokeloader, name: SmokeLoader, category: loader, aliases: [smokeloader]}
+  - {id: hijackloader, name: HijackLoader, category: loader, aliases: [hijackloader, idatloader]}
+  - {id: guloader, name: GuLoader, category: downloader, aliases: [guloader, cloudeye]}
+  - {id: bumblebee, name: Bumblebee, category: loader, aliases: [bumblebee]}
+  - {id: privateloader, name: PrivateLoader, category: downloader, aliases: [privateloader]}
+  # other categories
+  - {id: xmrig, name: XMRig, category: cryptominer, aliases: [xmrig, coinminer]}
+  - {id: mirai, name: Mirai, category: botnet, aliases: [mirai]}
+  - {id: cobaltstrike, name: Cobalt Strike Beacon, category: backdoor, aliases: [cobaltstrike, cobalt_strike]}
+  - {id: sality, name: Sality, category: file_infector, aliases: [sality]}
+  - {id: virut, name: Virut, category: file_infector, aliases: [virut]}
+  - {id: hermeticwiper, name: HermeticWiper, category: wiper, aliases: [hermeticwiper]}
+  - {id: whispergate, name: WhisperGate, category: wiper, aliases: [whispergate]}
+
+# Name parts that mark a rule as NOT family-specific: hunting, suspicious,
+# hacktool, generic or packer rules describe a technique, not a family.
+# ("Lockbit4_Packed" is still a LockBit rule: packing words are not markers.)
+non_family_markers: [susp, suspicious, hunt, hunting, hktl, hacktool, pua, gen, generic,
+                     heur, test]
+
+# Community rule authors (first part of a YARA-Forge rule name) count as
+# independent sources for family attribution only when they differ.

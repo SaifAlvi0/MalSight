@@ -813,8 +813,10 @@ class OrchestratorAgent:
             evidence_items=state.evidence, string_values=string_values,
             dynamic_events=dynamic_events, classification=prediction,
             assessment=state.assessment, native_ratio=native_ratio,
+            sha256=sample.sha256, file_type=sample.file_format,
         )
         repo.save_attack_mappings(self.session, run, correlated.attack_mappings)
+        repo.save_malware_classification(self.session, run, correlated.classification)
         repo.save_iocs(self.session, run, sample,
                        [i.to_dict() for i in correlated.indicators])
 
@@ -835,6 +837,19 @@ class OrchestratorAgent:
                                 "severity": correlated.severity,
                                 "techniques": len(correlated.attack_mappings),
                                 "iocs": correlated.ioc_summary.get("actionable", 0)})
+        classified = correlated.classification or {}
+        if classified:
+            self._step(run, Phase.CORRELATE, "classify_malware",
+                       rationale=classified.get("classification_reason", ""),
+                       decision=classified.get("display_label") or "not classified",
+                       iteration=state.iteration,
+                       state_delta={
+                           "category": classified.get("malware_category"),
+                           "category_confidence": classified.get("category_confidence"),
+                           "family": classified.get("malware_family"),
+                           "family_confidence": classified.get("family_confidence"),
+                           "rules": [r["id"] for r in classified.get("matched_rules", [])[:5]],
+                       })
 
         # ---- AI investigation (Component 13) -------------------------
         step_start = time.perf_counter()

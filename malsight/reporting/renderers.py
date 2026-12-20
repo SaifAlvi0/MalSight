@@ -186,6 +186,9 @@ def render_html(payload: dict) -> bytes:
     add("</div>")
     if verdict["summary"]:
         add("<p>{0}</p>".format(e(tidy(verdict["summary"]))))
+    view = classification_view(payload.get("malware_classification"))
+    if view:
+        add(_html_classification(view))
 
     add('<h3>Scope and limitations</h3><div class="note"><ul style="margin:0">')
     for item in payload["limitations"]:
@@ -314,6 +317,60 @@ def render_html(payload: dict) -> bytes:
             g=e(payload["meta"]["generator"]), r=e(run["run_id"]), f=e(payload["meta"]["feature_schema"])))
     add("</div></body></html>")
     return "".join(parts).encode("utf-8")
+
+
+def classification_view(mc: dict | None) -> dict | None:
+    """Plain rows for the "Malware classification" section of every format."""
+    if not mc:
+        return None
+    def band(value: str) -> str:
+        return str(value or "insufficient_evidence").replace("_", " ")
+    if mc.get("status") in ("not_classified", "unclassified"):
+        rows = [("Category", "Not classified"), ("Family", "Not attributed")]
+    else:
+        rows = [("Category", "{0} ({1} confidence)".format(
+                    mc.get("malware_category") or "Unknown malware",
+                    band(mc.get("category_confidence")))),
+                ("Family", "{0} ({1} confidence)".format(
+                    mc.get("malware_family") or "Unknown", band(mc.get("family_confidence"))))]
+    rules = [r["id"] for r in mc.get("matched_rules", [])
+             if r.get("category") == mc.get("category_id")][:3]
+    if rules:
+        rows.append(("Rules", ", ".join(rules)))
+    if mc.get("mitre_attack"):
+        rows.append(("ATT&CK", ", ".join(mc["mitre_attack"][:10])))
+    if mc.get("classification_method"):
+        rows.append(("Evidence layers", ", ".join(mc["classification_method"])))
+    ml = mc.get("machine_learning") or {}
+    rows.append(("ML model", "{0}: {1:.0%} malicious (verdict input only)".format(
+        ml.get("model", "?"), ml.get("probability_malicious", 0.0))
+        if ml.get("applicable") else "not applicable to this file type"))
+    supporting = ["{0} [{1}; {2}]".format(s["description"], s["layer"],
+                                          ", ".join(s["tools"]) or "-")
+                  for s in mc.get("supporting_evidence", [])]
+    contradictory = ["{0} (weight {1})".format(c["description"], c["weight"])
+                     for c in mc.get("contradictory_evidence", [])]
+    candidates = ["{0}: {1}".format(c["family"], ", ".join(c["rules"]) or "threat intel")
+                  for c in mc.get("family_candidates", [])][:5]
+    return {"rows": rows, "supporting": supporting, "contradictory": contradictory,
+            "candidates": candidates, "reason": mc.get("classification_reason", ""),
+            "not_counted": len(mc.get("not_counted", []))}
+
+
+def _html_classification(view: dict) -> str:
+    e = html.escape
+    out = ['<h2>Malware classification</h2><div class="facts">']
+    out += ["<div><span>{0}</span>{1}</div>".format(e(k), e(str(v))) for k, v in view["rows"]]
+    out.append("</div>")
+    if view["reason"]:
+        out.append("<p>{0}</p>".format(e(view["reason"])))
+    for title, items in (("Supporting evidence", view["supporting"]),
+                         ("Contradicting evidence", view["contradictory"]),
+                         ("Family signatures matched", view["candidates"])):
+        if items:
+            out.append("<h3>{0}</h3><ul>{1}</ul>".format(
+                e(title), "".join("<li>{0}</li>".format(e(i)) for i in items)))
+    return "".join(out)
 
 
 def _identity_rows(sample: dict) -> list:
@@ -495,6 +552,20 @@ def render_pdf(payload: dict) -> bytes:
 
     if verdict["summary"]:
         flow += heading("Executive summary") + [Paragraph(e(tidy(verdict["summary"])), body)]
+
+    view = classification_view(payload.get("malware_classification"))
+    if view:
+        flow += heading("Malware classification")
+        flow.append(_pdf_table([[Paragraph(e(k), muted), Paragraph(e(str(v)), body)]
+                                for k, v in view["rows"]], [35 * mm, width - 35 * mm], body))
+        if view["reason"]:
+            flow.append(Paragraph(e(view["reason"]), body))
+        for title, items in (("Supporting evidence", view["supporting"]),
+                             ("Contradicting evidence", view["contradictory"]),
+                             ("Family signatures matched", view["candidates"])):
+            if items:
+                flow.append(Paragraph("<b>{0}</b>".format(e(title)), body))
+                flow += [Paragraph("- " + e(i), body) for i in items]
 
     if payload.get("decision_path"):
         flow.append(KeepTogether([Paragraph("How the agent decided", h2),
