@@ -23,6 +23,7 @@ is not.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from malsight.config import settings
@@ -751,6 +752,57 @@ _RULE_NAME_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+#: Name parts that say where a rule applies, not which family it detects.
+_RULE_NAME_NOISE = frozenset({
+    "win", "windows", "pwsh", "ps1", "vbs", "js", "msil", "net", "multi", "unk",
+    "unknown", "generic", "family", "malware", "the", "a", "an",
+})
+_CLASS_WORDS = frozenset(w for _l, words in _RULE_NAME_CLASSES for w in words) | {
+    "trojan", "backdoor", "worm", "virus", "malware"}
+_DETECTS_RE = re.compile(r"^\s*Detects\s+([A-Za-z][A-Za-z0-9.\-]{2,40})")
+
+
+def _rule_class(words: list) -> str | None:
+    """Class named by any of ``words`` (original case kept for "RAT")."""
+    for label, class_words in _RULE_NAME_CLASSES:
+        for word in words:
+            low = word.lower()
+            # "rat" only as a whole word, or as an upper-case suffix after a
+            # lower-case letter ("ArrowRAT", "VenomRAT"): "generator" is no RAT.
+            if any(low == w or (len(w) > 3 and low.endswith(w)) for w in class_words):
+                return label
+            if label == "Remote access trojan" and re.search(r"[a-z]RAT$", word):
+                return label
+    return None
+
+
+def _strip_class_suffix(word: str) -> str:
+    low = word.lower()
+    for _label, class_words in _RULE_NAME_CLASSES:
+        for w in class_words:
+            if len(w) > 3 and low.endswith(w) and len(low) - len(w) >= 3:
+                return word[: len(word) - len(w)]
+    return word
+
+
+def _family_from_rule(name_parts: list, described: str) -> str | None:
+    """Family name from the rule's description ("Detects Akira Ransomware")
+    or, failing that, from a rule name with exactly one family part."""
+    match = _DETECTS_RE.match(described or "")
+    if match:
+        word = match.group(1).rstrip(".")
+        if word.lower() not in _RULE_NAME_NOISE | _CLASS_WORDS:
+            return word
+    # A part that is only a class word ("ransomware", "infostealer") names no
+    # family; "umbralstealer" does, once the class suffix is taken off.
+    candidates = [p for p in name_parts
+                  if p not in _RULE_NAME_NOISE and p not in _CLASS_WORDS]
+    if len(candidates) == 1 and len(candidates[0]) >= 3:
+        word = _strip_class_suffix(candidates[0])
+        return word[:1].upper() + word[1:]
+    return None
+
+
 def _class_from_community_rule(evidence_items: list) -> tuple | None:
     for item in evidence_items:
         context = _get(item, "context", {}) or {}
@@ -766,15 +818,21 @@ def _class_from_community_rule(evidence_items: list) -> tuple | None:
         if "malware" not in parts:
             continue
         name_parts = parts[parts.index("malware") + 1:]
-        for label, words in _RULE_NAME_CLASSES:
-            for part in name_parts:
-                # "rat" only as a whole part: "generator" or "decorator" are not RATs.
-                if any(part == w or (len(w) > 3 and part.endswith(w)) for w in words):
-                    return label, (
-                        "Named by the community YARA rule '{0}', a rule written for "
-                        "one malware family, whose name marks it as '{1}'. A rule for "
-                        "a named family is more specific than a capability profile."
-                    ).format(rule, label)
+        # The evidence text starts with the rule's own description, e.g.
+        # "Detects Akira Ransomware Windows. Matched 11 string pattern(s)."
+        described = str(_get(item, "description", "") or "").split(" Matched ")[0]
+        label = _rule_class(name_parts) or _rule_class(re.findall(r"[A-Za-z]+", described))
+        if not label:
+            continue
+        family = _family_from_rule(name_parts, described)
+        shown = "{0} ({1})".format(family, label) if family else label
+        quoted = " (\"{0}\")".format(described.rstrip(".")) if described else ""
+        return shown, (
+            "Named by the community YARA rule '{0}'{1}, a rule written for one "
+            "malware family{2}, which marks it as '{3}'. A rule for a named family "
+            "is more specific than a capability profile."
+        ).format(rule, quoted,
+                 " ({0})".format(family) if family else "", label)
     return None
 
 

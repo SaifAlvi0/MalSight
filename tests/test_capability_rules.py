@@ -75,9 +75,9 @@ def test_native_capa_tcp_client_with_a_hard_coded_public_ip_is_a_command_channel
     assert infer_family(collection + [tcp_client], found)[0] != "Remote access trojan"
 
 
-def _community_hit(rule, weight=1.8, direction="supporting"):
+def _community_hit(rule, weight=1.8, direction="supporting", description=""):
     return {"key": "yara." + rule, "category": "signature", "direction": direction,
-            "weight": weight, "context": {"rule": rule, "namespace": "community_yara-forge-core",
+            "weight": weight, "description": description, "context": {"rule": rule, "namespace": "community_yara-forge-core",
                                           "family": None, "tags": []}}
 
 
@@ -90,13 +90,14 @@ def test_a_community_stealer_rule_names_the_class_over_the_capability_guess():
     assert infer_family(sends_data, CorrelationResult())[0] == "Remote access trojan"
     umbral = sends_data + [_community_hit("DITEKSHEN_MALWARE_Win_Umbralstealer")]
     label, why = infer_family(umbral, CorrelationResult())
-    assert label == "Information stealer"
+    assert label == "Umbral (Information stealer)"
     assert "DITEKSHEN_MALWARE_Win_Umbralstealer" in why
 
 
 @pytest.mark.parametrize("rule, label", [
-    ("DITEKSHEN_MALWARE_Win_Lockbit_Ransomware", "Ransomware"),
-    ("ELASTIC_MALWARE_Win_Asyncrat_RAT", "Remote access trojan"),
+    ("DITEKSHEN_MALWARE_Win_Lockbit_Ransomware", "Lockbit (Ransomware)"),
+    ("ELASTIC_MALWARE_Win_Asyncrat_RAT", "Asyncrat (Remote access trojan)"),
+    ("DITEKSHEN_MALWARE_Win_UNK_Infostealer", "Information stealer"),  # no family named
     ("DITEKSHEN_MALWARE_Win_Generator", None),          # "rat" inside a word is no RAT
     ("SIGNATURE_BASE_HKTL_Stealer_Tool", None),          # not a malware rule
 ])
@@ -108,3 +109,26 @@ def test_only_malware_rule_names_give_a_class(rule, label):
 def test_a_zero_weight_community_hit_names_nothing():
     hit = _community_hit("DITEKSHEN_MALWARE_Win_Umbralstealer", weight=0.0)
     assert infer_family([hit], CorrelationResult())[0] is None
+
+
+def test_the_rule_description_gives_family_and_class():
+    # Akira (0c8d5f2b...): the rule name has no class word; its description
+    # does. The report said "Process injector" before; ANY.RUN said Akira.
+    akira = _community_hit("DITEKSHEN_MALWARE_Win_Akira",
+                           description="Detects Akira Ransomware Windows. "
+                                       "Matched 11 string pattern(s).")
+    label, why = infer_family([akira], CorrelationResult())
+    assert label == "Akira (Ransomware)"
+    assert "Detects Akira Ransomware Windows" in why
+
+
+@pytest.mark.parametrize("rule, description, label", [
+    ("DITEKSHEN_MALWARE_Win_Arrowrat", "Detects ArrowRAT. Matched 14",
+     "ArrowRAT (Remote access trojan)"),
+    ("DITEKSHEN_MALWARE_Win_Medusalocker", "Detects MedusaLocker ransomware. Matched 18",
+     "MedusaLocker (Ransomware)"),
+    ("DITEKSHEN_MALWARE_Win_Generator", "Detects Generator. Matched 2", None),
+])
+def test_description_cases(rule, description, label):
+    hit = _community_hit(rule, description=description)
+    assert infer_family([hit], CorrelationResult())[0] == label

@@ -464,6 +464,7 @@ def _community_weight(meta: dict) -> tuple:
     return 1.0, "low"
 
 
+_RANSOMWARE_RULE_RE = re.compile(r"\bransom(ware)?\b", re.IGNORECASE)
 _MALPEDIA_NAME_RE = re.compile(r"^MALPEDIA_Win_([A-Za-z0-9]+)_Auto$", re.IGNORECASE)
 _DETECTS_FAMILY_RE = re.compile(r"\bDetects win\.([a-z0-9_]+)", re.IGNORECASE)
 
@@ -494,6 +495,12 @@ def _match_evidence(rule_name: str, meta: dict, hits: list, rule,
     if community:
         weight, severity = _community_weight(meta)
         family = family or _community_family(rule_name, meta)
+        # A rule written for one ransomware family ("Detects Akira Ransomware
+        # Windows") attributes the sample's purpose: encrypting data for
+        # impact. The mapping is by attribution, which the rationale shows.
+        if not technique and _RANSOMWARE_RULE_RE.search(description) and \
+                "_MALWARE_" in rule_name.upper():
+            technique = "T1486"
 
     sentence = description if description.rstrip()[-1:] in ".!?" else description.rstrip() + "."
     detail = "{0} Matched {1} string pattern(s).".format(sentence, len(hits))
