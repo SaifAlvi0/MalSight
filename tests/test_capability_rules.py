@@ -73,3 +73,38 @@ def test_native_capa_tcp_client_with_a_hard_coded_public_ip_is_a_command_channel
     # A documentation-range or private address is not a command channel.
     found.indicators = [Indicator(ioc_type="ipv4", value="198.51.100.7")]
     assert infer_family(collection + [tcp_client], found)[0] != "Remote access trojan"
+
+
+def _community_hit(rule, weight=1.8, direction="supporting"):
+    return {"key": "yara." + rule, "category": "signature", "direction": direction,
+            "weight": weight, "context": {"rule": rule, "namespace": "community_yara-forge-core",
+                                          "family": None, "tags": []}}
+
+
+def test_a_community_stealer_rule_names_the_class_over_the_capability_guess():
+    # Umbral Stealer (d2dc0b57...): capa saw "send data to server", which alone
+    # matched the RAT profile, while the family's own YARA rule had fired.
+    sends_data = [_ev("capa.read and send data from client to server", None,
+                      "communication/c2/file-transfer"),
+                  _ev("capa.capture screenshot", "T1113", "collection/screenshot")]
+    assert infer_family(sends_data, CorrelationResult())[0] == "Remote access trojan"
+    umbral = sends_data + [_community_hit("DITEKSHEN_MALWARE_Win_Umbralstealer")]
+    label, why = infer_family(umbral, CorrelationResult())
+    assert label == "Information stealer"
+    assert "DITEKSHEN_MALWARE_Win_Umbralstealer" in why
+
+
+@pytest.mark.parametrize("rule, label", [
+    ("DITEKSHEN_MALWARE_Win_Lockbit_Ransomware", "Ransomware"),
+    ("ELASTIC_MALWARE_Win_Asyncrat_RAT", "Remote access trojan"),
+    ("DITEKSHEN_MALWARE_Win_Generator", None),          # "rat" inside a word is no RAT
+    ("SIGNATURE_BASE_HKTL_Stealer_Tool", None),          # not a malware rule
+])
+def test_only_malware_rule_names_give_a_class(rule, label):
+    found = infer_family([_community_hit(rule)], CorrelationResult())[0]
+    assert found == label
+
+
+def test_a_zero_weight_community_hit_names_nothing():
+    hit = _community_hit("DITEKSHEN_MALWARE_Win_Umbralstealer", weight=0.0)
+    assert infer_family([hit], CorrelationResult())[0] is None

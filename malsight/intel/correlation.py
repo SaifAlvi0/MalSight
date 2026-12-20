@@ -674,6 +674,14 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
             "specific attribution available.".format(context.get("rule", "?"))
         )
 
+    # Community rules (YARA-Forge) carry no family field, but a malware rule's
+    # name says what class it detects: DITEKSHEN_MALWARE_Win_Umbralstealer is
+    # an information stealer. That is more specific than a capability guess,
+    # which called Umbral a "Remote access trojan" because it sends data out.
+    named = _class_from_community_rule(evidence_items)
+    if named:
+        return named
+
     # Only evidence that actually counted may name a family. Zero-weight
     # context rows (an imported crypto API, a corroborating YARA hit) describe
     # capabilities the verdict already set aside; letting them pick the family
@@ -728,6 +736,46 @@ def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
         "present. This is a behavioural class, not a named family attribution - "
         "treat it as a starting point for threat-intel lookup, not a conclusion."
     ).format(label, description, hits, total)
+
+
+#: Class words in a community malware rule's name, checked against each "_"
+#: separated part of the name (a part may end with the word, as in
+#: "umbralstealer"). Only rules whose name marks them as malware rules count.
+_RULE_NAME_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Ransomware", ("ransomware", "ransom")),
+    ("Information stealer", ("infostealer", "stealer", "grabber")),
+    ("Keylogger / spyware", ("keylogger",)),
+    ("Cryptocurrency clipper", ("clipper",)),
+    ("Remote access trojan", ("rat",)),
+    ("Loader / dropper", ("loader", "dropper", "downloader")),
+)
+
+
+def _class_from_community_rule(evidence_items: list) -> tuple | None:
+    for item in evidence_items:
+        context = _get(item, "context", {}) or {}
+        if not isinstance(context, dict) or _get(item, "category") != "signature":
+            continue
+        if not str(context.get("namespace", "")).startswith("community"):
+            continue
+        if _get(item, "direction") != "supporting" or \
+                float(_get(item, "weight", 0.0) or 0.0) <= 0.0:
+            continue
+        rule = str(context.get("rule", ""))
+        parts = [p for p in rule.lower().split("_") if p]
+        if "malware" not in parts:
+            continue
+        name_parts = parts[parts.index("malware") + 1:]
+        for label, words in _RULE_NAME_CLASSES:
+            for part in name_parts:
+                # "rat" only as a whole part: "generator" or "decorator" are not RATs.
+                if any(part == w or (len(w) > 3 and part.endswith(w)) for w in words):
+                    return label, (
+                        "Named by the community YARA rule '{0}', a rule written for "
+                        "one malware family, whose name marks it as '{1}'. A rule for "
+                        "a named family is more specific than a capability profile."
+                    ).format(rule, label)
+    return None
 
 
 _TCP_CLIENT_NAMESPACES = ("communication/tcp/client", "communication/socket/tcp",
