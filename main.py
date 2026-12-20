@@ -409,6 +409,46 @@ def cmd_report(args) -> int:
         session.close()
 
 
+def cmd_reclassify(args) -> int:
+    """Re-run the classification engine on stored runs from their saved
+    evidence. Re-runs no tool and opens no sample; the verdict is unchanged."""
+    from sqlalchemy import select
+
+    from malsight.db import repository as repo
+    from malsight.db.base import SessionLocal, init_db
+    from malsight.db.models import AnalysisRun
+    from malsight.intel.classifier import classify
+
+    init_db()                       # adds the malware_classifications table if missing
+    session = SessionLocal()
+    try:
+        query = select(AnalysisRun).where(AnalysisRun.status == "completed")
+        if args.run_id:
+            query = query.where(AnalysisRun.run_id.in_(args.run_id))
+        runs = session.scalars(query.order_by(AnalysisRun.id)).all()
+        changed = 0
+        for run in runs:
+            prediction = run.classifications[0] if run.classifications else None
+            result = classify(run.evidence, verdict=run.verdict, classification=prediction,
+                              sha256=run.sample.sha256, file_type=run.sample.file_format).to_dict()
+            label = result["display_label"]
+            if label != run.malware_family:
+                changed += 1
+                print("{0}  {1!r:40} -> {2!r}".format(run.run_id, run.malware_family, label))
+            if not args.dry_run:
+                repo.save_malware_classification(session, run, result)
+                run.malware_family = label
+        if args.dry_run:
+            session.rollback()
+        else:
+            session.commit()
+        print("{0} run(s) classified, {1} label(s) changed{2}".format(
+            len(runs), changed, " (dry run: nothing saved)" if args.dry_run else ""))
+        return 0
+    finally:
+        session.close()
+
+
 # ==========================================================================
 # Behaviour monitoring (FIM + ransomware engine)
 # ==========================================================================
@@ -596,6 +636,11 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("run_id")
     report.add_argument("--format", choices=["json", "html", "pdf"], default="html")
     report.set_defaults(func=cmd_report)
+
+    recl = sub.add_parser("reclassify", help="re-run the malware category/family engine on stored runs")
+    recl.add_argument("run_id", nargs="*", help="run ids (default: every completed run)")
+    recl.add_argument("--dry-run", action="store_true", help="show the changes without saving")
+    recl.set_defaults(func=cmd_reclassify)
 
     sensor = sub.add_parser("sensor", help="watch folders (FIM + ransomware) and stream to a MalSight server")
     sensor.add_argument("paths", nargs="+", help="folders to watch")

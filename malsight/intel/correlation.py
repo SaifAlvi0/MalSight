@@ -23,12 +23,14 @@ is not.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from malsight.config import settings
 from malsight.core.logging_conf import get_logger
 from malsight.db.models import Verdict
 from malsight.intel import attack as attack_module
+from malsight.intel import classifier as classifier_module
 from malsight.intel import ioc as ioc_module
 
 log = get_logger("malsight.intel.correlation")
@@ -101,6 +103,7 @@ class CorrelationResult:
     ioc_summary: dict = field(default_factory=dict)
     score_breakdown: dict = field(default_factory=dict)
     rationale: str = ""
+    classification: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -115,6 +118,7 @@ class CorrelationResult:
             "ioc_summary": self.ioc_summary,
             "score_breakdown": self.score_breakdown,
             "rationale": self.rationale,
+            "classification": self.classification,
         }
 
 
@@ -127,6 +131,8 @@ def correlate(
     classification,
     assessment,
     native_ratio: float = 0.0,
+    sha256: str = "",
+    file_type: str = "",
 ) -> CorrelationResult:
     """Fuse every signal into one assessment."""
     result = CorrelationResult()
@@ -196,21 +202,25 @@ def correlate(
     result.confidence = confidence
     result.rationale = rationale
 
-    # ---- 5. family -----------------------------------------------------
-    # Only attribute a family class to something actually assessed as a threat.
-    # The capability profiles will happily match a benign binary - ws2_32.dll
-    # looks like a "rootkit" by marker overlap alone - and printing a malware
-    # family next to a benign verdict reads as a contradiction the analyst then
-    # has to resolve.
-    if result.verdict in (Verdict.MALICIOUS, Verdict.SUSPICIOUS):
-        family, family_rationale = infer_family(evidence_items, result)
-    else:
-        family, family_rationale = None, (
-            "Family attribution is only performed for samples assessed as "
-            "malicious or suspicious; this sample was not."
-        )
-    result.malware_family = family
-    result.family_rationale = family_rationale
+    # ---- 5. category and family ------------------------------------------
+    # The classification engine (malsight/intel/classifier.py, rules in
+    # rules/classification/) decides the malware category and, separately and
+    # more strictly, the family. It does not change the verdict, and it gives
+    # benign files no category: capability rules match plenty of benign
+    # binaries (ws2_32.dll "looks like" a rootkit by marker overlap alone).
+    # classify() never raises; this guard also covers building the result.
+    try:
+        classified = classifier_module.classify(
+            evidence_items, verdict=result.verdict, classification=classification,
+            sha256=sha256, file_type=file_type)
+        result.classification = classified.to_dict()
+        result.malware_family = classified.display_label
+        result.family_rationale = classified.reason
+    except Exception as exc:  # noqa: BLE001 - a label must never fail the run
+        log.exception("Malware classification failed", extra={"error": str(exc)})
+        result.classification = {}
+        result.malware_family = None
+        result.family_rationale = "Malware classification could not be completed."
 
     log.info("Correlation complete", extra={
         "verdict": verdict, "threat_score": result.threat_score,
@@ -654,7 +664,11 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
 
 # --------------------------------------------------------------------------
 def infer_family(evidence_items: list, result: CorrelationResult) -> tuple:
-    """Best-effort family class. Deliberately conservative."""
+    """Best-effort family class (version 1, kept for comparison and tests).
+
+    Superseded in ``correlate`` by ``malsight.intel.classifier``, which keeps
+    category and family apart and scores them; this function is no longer on
+    the analysis path."""
     # A YARA rule that names a family is the strongest signal available - but
     # only when the rule identifies malware. "UPX" and "Themida" are packers;
     # reporting them as the family tells an analyst what the binary was wrapped
@@ -751,6 +765,57 @@ _RULE_NAME_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+#: Name parts that say where a rule applies, not which family it detects.
+_RULE_NAME_NOISE = frozenset({
+    "win", "windows", "pwsh", "ps1", "vbs", "js", "msil", "net", "multi", "unk",
+    "unknown", "generic", "family", "malware", "the", "a", "an",
+})
+_CLASS_WORDS = frozenset(w for _l, words in _RULE_NAME_CLASSES for w in words) | {
+    "trojan", "backdoor", "worm", "virus", "malware"}
+_DETECTS_RE = re.compile(r"^\s*Detects\s+([A-Za-z][A-Za-z0-9.\-]{2,40})")
+
+
+def _rule_class(words: list) -> str | None:
+    """Class named by any of ``words`` (original case kept for "RAT")."""
+    for label, class_words in _RULE_NAME_CLASSES:
+        for word in words:
+            low = word.lower()
+            # "rat" only as a whole word, or as an upper-case suffix after a
+            # lower-case letter ("ArrowRAT", "VenomRAT"): "generator" is no RAT.
+            if any(low == w or (len(w) > 3 and low.endswith(w)) for w in class_words):
+                return label
+            if label == "Remote access trojan" and re.search(r"[a-z]RAT$", word):
+                return label
+    return None
+
+
+def _strip_class_suffix(word: str) -> str:
+    low = word.lower()
+    for _label, class_words in _RULE_NAME_CLASSES:
+        for w in class_words:
+            if len(w) > 3 and low.endswith(w) and len(low) - len(w) >= 3:
+                return word[: len(word) - len(w)]
+    return word
+
+
+def _family_from_rule(name_parts: list, described: str) -> str | None:
+    """Family name from the rule's description ("Detects Akira Ransomware")
+    or, failing that, from a rule name with exactly one family part."""
+    match = _DETECTS_RE.match(described or "")
+    if match:
+        word = match.group(1).rstrip(".")
+        if word.lower() not in _RULE_NAME_NOISE | _CLASS_WORDS:
+            return word
+    # A part that is only a class word ("ransomware", "infostealer") names no
+    # family; "umbralstealer" does, once the class suffix is taken off.
+    candidates = [p for p in name_parts
+                  if p not in _RULE_NAME_NOISE and p not in _CLASS_WORDS]
+    if len(candidates) == 1 and len(candidates[0]) >= 3:
+        word = _strip_class_suffix(candidates[0])
+        return word[:1].upper() + word[1:]
+    return None
+
+
 def _class_from_community_rule(evidence_items: list) -> tuple | None:
     for item in evidence_items:
         context = _get(item, "context", {}) or {}
@@ -766,15 +831,21 @@ def _class_from_community_rule(evidence_items: list) -> tuple | None:
         if "malware" not in parts:
             continue
         name_parts = parts[parts.index("malware") + 1:]
-        for label, words in _RULE_NAME_CLASSES:
-            for part in name_parts:
-                # "rat" only as a whole part: "generator" or "decorator" are not RATs.
-                if any(part == w or (len(w) > 3 and part.endswith(w)) for w in words):
-                    return label, (
-                        "Named by the community YARA rule '{0}', a rule written for "
-                        "one malware family, whose name marks it as '{1}'. A rule for "
-                        "a named family is more specific than a capability profile."
-                    ).format(rule, label)
+        # The evidence text starts with the rule's own description, e.g.
+        # "Detects Akira Ransomware Windows. Matched 11 string pattern(s)."
+        described = str(_get(item, "description", "") or "").split(" Matched ")[0]
+        label = _rule_class(name_parts) or _rule_class(re.findall(r"[A-Za-z]+", described))
+        if not label:
+            continue
+        family = _family_from_rule(name_parts, described)
+        shown = "{0} ({1})".format(family, label) if family else label
+        quoted = " (\"{0}\")".format(described.rstrip(".")) if described else ""
+        return shown, (
+            "Named by the community YARA rule '{0}'{1}, a rule written for one "
+            "malware family{2}, which marks it as '{3}'. A rule for a named family "
+            "is more specific than a capability profile."
+        ).format(rule, quoted,
+                 " ({0})".format(family) if family else "", label)
     return None
 
 

@@ -52,7 +52,7 @@ from malsight.ml.classifier import get_classifier, sklearn_available
 from malsight.ml.explain import global_importances
 from malsight.ml.ember2024 import active_engine as active_ember2024
 from malsight.reporting import service as report_service
-from malsight.reporting.renderers import available_formats
+from malsight.reporting.renderers import available_formats, classification_view
 from malsight.router.analysis_router import describe_pipelines
 from malsight.tools.base import tool_catalog
 from malsight import presentation, specimen
@@ -384,6 +384,8 @@ def create_app() -> FastAPI:
             "dynamic": run.dynamic_runs[0] if run.dynamic_runs else None,
             "formats": available_formats(),
             "job": get_runner().status(run.run_id),
+            "mc_view": classification_view(run.malware_classification.payload
+                                           if run.malware_classification is not None else None),
             "nav": "samples",
         })
 

@@ -1,0 +1,8 @@
+# Independent ground truth for training/eval_classification.py.
+# One row per sample: sha256 <TAB> true category id <TAB> true family (or -) <TAB> source.
+# Only labels from a source OTHER than MalSight belong here (a sandbox report,
+# MalwareBazaar's signature field, a vendor write-up) - never MalSight's own
+# YARA hits, or the evaluation measures MalSight against itself.
+# Category ids: see rules/classification/taxonomy.yaml.
+0c8d5f2b94ca60616d0db69f31cf4a651ae816e44ef6f807851601c1a4e52d10	ransomware	Akira	ANY.RUN task 5555556d-ccc5-4ca7-9d3b-39e64eb6791c (20 Dec 2026)
+d2dc0b57cb7c70b16a63e39c43450297bd4c475223b7b03b08149d002e6ad239	information_stealer	Umbral Stealer	ANY.RUN report supplied by the students (20 Dec 2026)

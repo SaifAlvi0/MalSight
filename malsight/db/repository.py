@@ -35,6 +35,7 @@ from malsight.db.models import (
     Evidence,
     FeatureVector,
     Ioc,
+    MalwareClassification,
     Report,
     RunStatus,
     Sample,
@@ -518,6 +519,36 @@ def add_dynamic_events(session: Session, dynamic: DynamicRun,
 # ==========================================================================
 # Correlation + intelligence (Component 12)
 # ==========================================================================
+def save_malware_classification(session: Session, run: AnalysisRun,
+                                result: dict) -> MalwareClassification | None:
+    """Store (or replace) the run's category/family classification."""
+    if not result:
+        return None
+    row = session.scalars(select(MalwareClassification).where(
+        MalwareClassification.run_pk == run.id)).first()
+    if row is None:
+        row = MalwareClassification(run_pk=run.id)
+        session.add(row)
+    row.engine_version = str(result.get("engine_version", ""))
+    row.status = str(result.get("status", "not_classified"))
+    row.category_id = result.get("category_id")
+    row.category = result.get("malware_category")
+    row.category_confidence = str(result.get("category_confidence", "insufficient_evidence"))
+    row.category_score = float(result.get("category_score", 0.0) or 0.0)
+    row.family_id = result.get("family_id")
+    row.family = str(result.get("malware_family") or "Unknown")[:96]
+    row.family_confidence = str(result.get("family_confidence", "insufficient_evidence"))
+    row.payload = result
+    session.flush()
+    return row
+
+
+def get_malware_classification(session: Session, run: AnalysisRun) -> dict:
+    row = session.scalars(select(MalwareClassification).where(
+        MalwareClassification.run_pk == run.id)).first()
+    return dict(row.payload) if row is not None else {}
+
+
 def save_attack_mappings(session: Session, run: AnalysisRun,
                          mappings: Iterable[dict]) -> list[AttackMapping]:
     seen: set[tuple[str, str | None]] = set()

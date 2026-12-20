@@ -71,6 +71,10 @@ def build_payload(run: AnalysisRun, *, tier: str = "full") -> dict:
         "run": run.to_dict(),
 
         "classification": classification.to_dict() if classification else None,
+        # Category and family from the classification engine (rule-based,
+        # evidence-linked); "classification" above is the ML model's score.
+        "malware_classification": (dict(run.malware_classification.payload)
+                                   if run.malware_classification is not None else None),
         "explainability": {
             # Taken from the recorded metrics, not inferred from the prose -
             # the engine and the unit the contributions are expressed in are

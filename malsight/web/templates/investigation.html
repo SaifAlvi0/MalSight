@@ -185,6 +185,23 @@
 {% endmacro %}
 {% set side_kinds = ['verification', 'gap', 'recommendation', 'next_step'] %}
 <section data-panel="narrative">
+  {% if mc_view and not running %}
+  <details class="panel insight fold mb-16" open id="malware-classification">
+    <summary class="panel-head"><h3>Malware classification</h3>
+      <span class="meta">category and family, decided separately by MalSight's rule engine</span></summary>
+    <div class="panel-body stack-sm">
+      <div class="kv">
+        {% for label, value in mc_view.rows %}<div><span class="muted">{{ label }}</span><span>{{ value }}</span></div>{% endfor %}
+      </div>
+      {% if mc_view.reason %}<p>{{ mc_view.reason }}</p>{% endif %}
+      {% for title, items in [('Supporting evidence', mc_view.supporting), ('Contradicting evidence', mc_view.contradictory), ('Family signatures matched', mc_view.candidates)] if items %}
+      <h4>{{ title }}</h4>
+      <ul class="findings plain">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endfor %}
+      {% if mc_view.not_counted %}<p class="small muted">{{ mc_view.not_counted }} projected behaviour(s) were shown but not counted: the no-execution backend predicts, it does not observe.</p>{% endif %}
+    </div>
+  </details>
+  {% endif %}
   {% if run.insights %}
   <p class="small muted mb-16">Click a section to open it; click a finding to see where it came from.
     <button type="button" class="btn btn-sm" id="narrativeToggle">Open all</button></p>

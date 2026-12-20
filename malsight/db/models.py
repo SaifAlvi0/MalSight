@@ -333,6 +333,9 @@ class AnalysisRun(Base, TimestampMixin):
     reports: Mapped[list["Report"]] = relationship(
         back_populates="run", cascade="all, delete-orphan"
     )
+    malware_classification: Mapped["MalwareClassification | None"] = relationship(
+        back_populates="run", cascade="all, delete-orphan", uselist=False
+    )
 
     __table_args__ = (Index("ix_runs_status_created", "status", "created_at"),)
 
@@ -803,6 +806,31 @@ class DynamicEvent(Base):
 # ==========================================================================
 # Component 12 :: Correlation and intelligence
 # ==========================================================================
+class MalwareClassification(Base, TimestampMixin):
+    """Category and family decided by the classification engine
+    (malsight/intel/classifier.py). One row per run; ``payload`` keeps the
+    full result: matched rules, supporting and contradicting evidence,
+    family candidates, ATT&CK ids and the reasoning."""
+    __tablename__ = "malware_classifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_pk: Mapped[int] = mapped_column(
+        ForeignKey("analysis_runs.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    engine_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    category_id: Mapped[str | None] = mapped_column(String(40), index=True)
+    category: Mapped[str | None] = mapped_column(String(64))
+    category_confidence: Mapped[str] = mapped_column(String(24), nullable=False)
+    category_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    family_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    family: Mapped[str] = mapped_column(String(96), default="Unknown", nullable=False)
+    family_confidence: Mapped[str] = mapped_column(String(24), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+
+    run: Mapped["AnalysisRun"] = relationship(back_populates="malware_classification")
+
+
 class AttackMapping(Base, TimestampMixin):
     __tablename__ = "attack_mappings"
 

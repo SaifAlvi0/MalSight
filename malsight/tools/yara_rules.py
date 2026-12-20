@@ -231,7 +231,11 @@ RULES: tuple[Rule, ...] = (
                  _t("c", "wbadmin", nocase=True, wide=True),
                  _t("d", "bcdedit", nocase=True, wide=True),
                  _t("e", "recoveryenabled no", nocase=True, wide=True),
-                 _t("f", "shadowcopy delete", nocase=True, wide=True)],
+                 _t("f", "shadowcopy delete", nocase=True, wide=True),
+                 # PowerShell / WMI form used by Akira and others:
+                 # Get-WmiObject Win32_Shadowcopy | Remove-WmiObject
+                 _t("g", "Win32_ShadowCopy", nocase=True, wide=True),
+                 _t("h", "Remove-WmiObject", nocase=True, wide=True)],
         min_matches=2,
     ),
     Rule(
