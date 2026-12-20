@@ -8,7 +8,7 @@ database "Vault +\ndatabase" as Store
 participant "Runner +\nagent" as Agent
 participant "Static\ntools" as Tools
 participant "Assess-\nment" as Assess
-participant "ML +\ncorrelation" as Intel
+participant "ML, correlation,\nclassification" as Intel
 
 Analyst -> Web : upload file or zip
 Web -> Store : identify, hash,\nseal, new run
@@ -30,8 +30,8 @@ loop until sufficient or no tools left
   end
 end
 Agent -> Intel : features, evidence
-Intel --> Agent : probability, SHAP,\nverdict, ATT&CK
-Agent -> Store : narrative, verdict
+Intel --> Agent : verdict, ATT&CK,\ncategory, family
+Agent -> Store : verdict,\nnarrative
 Analyst -> Web : poll status
 Web -> Store : read steps
 Web --> Analyst : live trace, result

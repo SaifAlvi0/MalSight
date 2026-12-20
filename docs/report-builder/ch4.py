@@ -21,7 +21,7 @@ DATA_DICTIONARY = [
         ("started_at, completed_at, duration_ms", "TIMESTAMP / INT", "", "Timing"),
         ("iterations, stop_reason, sufficiency_score", "INT / VARCHAR / FLOAT", "", "Agent loop outcome"),
         ("verdict, confidence, threat_score, severity", "VARCHAR / FLOAT", "", "Final judgement (0-100 score)"),
-        ("malware_family", "VARCHAR(96)", "NULL", "Family class: from a counted malware-specific rule, else from capability profiles"),
+        ("malware_family", "VARCHAR(96)", "NULL", "Short label from the classification engine, e.g. Akira (Ransomware)"),
         ("dynamic_requested, dynamic_performed, dynamic_reason", "BOOL / TEXT", "", "Dynamic analysis decision"),
         ("error, config_snapshot", "TEXT / JSON", "", "Failure detail; settings in force for the run"),
     ]),
@@ -48,6 +48,13 @@ DATA_DICTIONARY = [
         ("direction", "VARCHAR(16)", "", "supporting, contradictory or neutral"),
         ("weight, confidence, severity", "FLOAT / VARCHAR", "", "How much it counts"),
         ("attack_technique, context", "VARCHAR / JSON", "", "ATT&CK id and tool-specific detail"),
+    ]),
+    ("malware_classifications", [
+        ("run_pk", "INTEGER", "FK -> analysis_runs.id, UNIQUE", "One classification per run"),
+        ("engine_version, status", "VARCHAR", "NOT NULL", "Rule-set version; classified or not classified"),
+        ("category_id, category, category_confidence, category_score", "VARCHAR / FLOAT", "INDEX", "Category and its band"),
+        ("family_id, family, family_confidence", "VARCHAR", "INDEX", "Family (Unknown when not supported) and its band"),
+        ("payload", "JSON", "", "Matched rules, supporting and contradicting evidence, family candidates, reasoning"),
     ]),
     ("classifications / shap_values", [
         ("model_name, model_version, model_source", "VARCHAR", "", "e.g. xgboost / ember"),
@@ -190,6 +197,18 @@ def ch4_blocks():
               "seconds: the link is strong when the command line or file contains the answer exactly, and "
               "inferred when only the time and process match. An answer that is run as a command is a high "
               "finding (T1059). The VM still has no network adapter."),
+        ("p", "**Classification engine.** Once correlation has decided the verdict, a separate engine decides "
+              "what kind of malware the file is and which family it belongs to. It never changes the verdict. "
+              "Its rules are data files: a taxonomy of 21 categories and 54 families with their aliases, 34 "
+              "indicators with 3 contradictions, and 20 category rules (MS-CLS-001 to MS-CLS-020). An indicator "
+              "is one underlying behaviour, such as deleting shadow copies, and counts once, at the most reliable "
+              "source that reported it: observed in the VM 1.0, YARA 0.9, capa 0.8, threat intelligence 0.7, file "
+              "structure and strings 0.6, projected behaviour 0. A rule's score is the sum of weight times source "
+              "factor, minus contradictions such as a valid signature. The confidence is high only with a score "
+              "of at least 6 and two kinds of evidence, so one tool alone can never reach it. A family is named "
+              "only from a signature written for that family; two rules by different authors give high "
+              "confidence, and capabilities never name a family. The result is stored per run and shown in the "
+              "trace, the run page and the reports."),
 
         ("h2", "4.2 Domain Model"),
         ("p", "Figure 4.2 shows the main concepts. An analyst submits samples, and each sample can be analysed in "
@@ -198,7 +217,7 @@ def ch4_blocks():
               "it produces ATT&CK mappings, indicators, reports and at most one dynamic run. A dynamic run may be "
               "scored by the behaviour engine and may record AI exchanges. On the monitoring side a sensor sends "
               "file events and raises alerts; an alert groups events and can hand a sample to the agent."),
-        ("figure", D + "/domain.png", "Domain model", 6.5),
+        ("figure", D + "/domain.png", "Domain model", 6.0),
 
         ("h2", "4.3 Entity Relationship Diagram (ERD)"),
         ("p", "The database has 20 tables (Figure 4.3). To keep the figure readable it shows only the keys of "
@@ -242,7 +261,8 @@ def ch4_blocks():
               "the investigation live. The page shows the step in plain words first (what the agent is checking "
               "and why) and keeps the exact command under Technical details. Assessment and escalation repeat until the evidence is sufficient, no tool "
               "can close the remaining gaps, or eight rounds have been used. If a senior analyst approved a live "
-              "run, the agent performs it before classification and adds the behaviour and AI evidence."),
+              "run, the agent performs it before classification and adds the behaviour and AI evidence. After "
+              "correlation has decided the verdict, the classification engine adds the category and family."),
         ("figure", D + "/sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
 
         ("h2", "4.6 Activity Diagram"),
@@ -263,8 +283,9 @@ def ch4_blocks():
         ("p", "Figure 4.10 shows the software components (Python packages) and their dependencies. Native tools are "
               "reached only through the execution guard (security control SC-2), and the vault (SC-1) and path "
               "checks (SC-3) are in malsight.core. The packages added in FYP-II are malsight.behaviour, "
-              "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic. The orchestrator calls the relay module "
-              "of malsight.monitor after each VM run."),
+              "malsight.llm_engine, malsight.monitor, the guest_fim and llm_lab modules of malsight.dynamic, and "
+              "the classifier module of malsight.intel with its rule files. The orchestrator calls the relay "
+              "module of malsight.monitor after each VM run."),
         ("figure", D + "/component.png", "Component diagram", 6.5),
 
         ("h2", "4.9 Deployment Diagram"),

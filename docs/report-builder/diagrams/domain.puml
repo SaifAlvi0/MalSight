@@ -1,5 +1,6 @@
 @startuml domain
 !include common.iuml
+skinparam nodesep 12
 hide methods
 hide circle
 skinparam linetype ortho
@@ -36,9 +37,14 @@ class Evidence {
   weight
   ATT&CK technique
 }
-class Classification {
+class "ML Prediction" as Classification {
   model
   probability
+}
+class "Malware Classification" as MCls {
+  category
+  family
+  confidence
 }
 class "SHAP Value" as Shap {
   feature
@@ -97,6 +103,7 @@ Run "1" -- "*" Step : records >
 Run "1" -- "*" Exec : runs >
 Exec "1" -- "*" Evidence : produces >
 Run "1" -- "0..1" Classification
+Run "1" ---- "0..1" MCls
 Classification "1" -- "*" Shap : explained by >
 Run "1" ---- "*" Attack
 Run "1" ---- "*" Indicator

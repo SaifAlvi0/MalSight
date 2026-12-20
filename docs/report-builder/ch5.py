@@ -45,15 +45,15 @@ def ch5_blocks():
         ("h2", "5.1 Introduction to Threat Modeling"),
         ("p", "Threat modelling is a structured way of finding what can go wrong in a system before an attacker "
               "does. It asks four questions: what are we building, what can go wrong, what are we doing about it, "
-              "and did we do a good job [26]. For MalSight these questions matter more than usual, because its "
+              "and did we do a good job [24]. For MalSight these questions matter more than usual, because its "
               "normal input is hostile. Every sample is data controlled by an attacker, and some samples are "
               "written to attack analysis tools. In FYP-II the platform also receives events from monitored "
               "machines through a sensor API, runs approved samples in a VM on the analyst's own workstation, and "
               "answers samples that try to reach an AI service."),
         ("p", "This chapter models the platform itself, not the malware it analyses. It lists the assets and "
               "security objectives, analyses the attack surface, identifies threats with STRIDE and maps them to "
-              "MITRE ATT&CK and the OWASP Top 10 [18], [32], rates risk with a likelihood-times-impact matrix "
-              "following NIST SP 800-30 [33], and describes the controls and how they were checked. Two threats "
+              "MITRE ATT&CK and the OWASP Top 10 [17], [30], rates risk with a likelihood-times-impact matrix "
+              "following NIST SP 800-30 [31], and describes the controls and how they were checked. Two threats "
               "in this chapter are not hypothetical: a sample filled the host drive and a failed stop left the "
               "VM running during the real-malware evaluation of 19-20 December 2026. Both are described in "
               "Section 5.6 together with the fixes. Figure 5.1 shows the data flows and the five trust boundaries "
@@ -197,7 +197,7 @@ def ch5_blocks():
 
         ("h2", "5.5 Risk Assessment (Likelihood × Impact Matrix)"),
         ("p", "Each threat was rated for likelihood and impact from 1 (very low) to 5 (very high). The inherent "
-              "risk score is their product: 1-4 Low, 5-9 Medium, 10-14 High and 15-25 Critical [33]. The risk "
+              "risk score is their product: 1-4 Low, 5-9 Medium, 10-14 High and 15-25 Critical [31]. The risk "
               "register lists each risk, the controls applied and the residual risk after them. R21 and R22 were "
               "given a likelihood of 3 because both happened during the evaluation."),
         ("table", "Risk register", ["ID", "Threat", "L", "I", "Score", "Level", "Controls", "Residual"],
@@ -257,14 +257,18 @@ def ch5_blocks():
             ["Native parser memory safety", "Accepted", "LIEF, YARA and the native tools are written in C and C++. "
              "They run in the container as a non-root user with time and memory limits, and native tools get only "
              "a temporary non-executable copy."],
-            ["Sandbox evasion", "Partly fixed", "Two real samples were compared with ANY.RUN, whose machine "
-             "has internet. In MalSight's VM, sample db28d5d2 exited 0.02 s after it started and Umbral Stealer "
-             "showed no network, registry or persistence activity, while ANY.RUN saw both persist and Umbral "
-             "send data out. MalSight used to start samples as C:\\malsight\\<id>.exe, an unusual folder and an "
+            ["Sandbox evasion", "Partly fixed", "About half of the 43 real samples run in the VM exited within "
+             "nine seconds; sample db28d5d2 exited 0.02 s after it started and Umbral Stealer showed no network, "
+             "registry or persistence activity, although static analysis had found both capabilities. MalSight "
+             "used to start samples as C:\\malsight\\<id>.exe, an unusual folder and an "
              "obviously renamed file; it now starts them from the guest user's Temp folder under their own "
              "name. In one run each after the change, db28d5d2 still exited at once (0.05 s) and Umbral wrote 7 "
              "registry values that Windows records when a program loads its network library. The VM is still "
-             "recognisable as VMware and has no network, which remain the main reasons."],
+             "recognisable as VMware and has no network, which are the likely reasons."],
+            ["Wrong malware family in the report", "Fixed", "Families were guessed from capabilities: Akira "
+             "was labelled a process injector and Umbral Stealer a remote access trojan. The classification "
+             "engine now names a family only from family-specific signatures, needs two rule authors for high "
+             "confidence, reports Unknown when two families tie, and states its confidence."],
             ["Over-trust in one indicator", "Fixed", "A rule fired on legitimate crash reporters and debuggers. "
              "Rules now require the deciding API, and a malicious verdict needs confirmation from independent "
              "tools."],
@@ -399,19 +403,19 @@ def ch5_blocks():
              "taken from the guest", "Pass"],
             ["VM isolation", "vm-check on the hardened VM reports it safe; a VM with a network adapter or shared "
              "folder is refused", "Pass"],
-            ["Full test suite", "591 passed and 6 skipped on the development machine (20 Dec 2026), the skipped tests need "
-             "real Windows System32 files; GitHub Actions run 50619824274 on commit c0b918b: 589 passed, 8 skipped", "Pass"],
+            ["Full test suite", "631 passed and 6 skipped on the development machine (20 Dec 2026), the skipped tests need "
+             "real Windows System32 files; GitHub Actions run 50636395356 on commit fcbf26d: 629 passed, 8 skipped", "Pass"],
         ], [1.4, 3.9, 1.2]),
 
         ("h2", "5.10 Compliance and Regulatory Considerations"),
-        ("p", "Under the Prevention of Electronic Crimes Act 2016 of Pakistan [35], possessing and handling "
+        ("p", "Under the Prevention of Electronic Crimes Act 2016 of Pakistan [33], possessing and handling "
               "malicious code is lawful only for research and defence. MalSight keeps samples encrypted, never "
               "distributes them and requires a recorded approval for every execution. Live malware was analysed "
               "only with the supervisor's approval; samples arrived as password-protected archives and were never "
               "unpacked on the host."),
-        ("p", "The risk assessment follows NIST SP 800-30 [33], malware handling follows the isolation practices "
-              "of NIST SP 800-83 [34], and the event and alert design follows the log management guidance of NIST "
-              "SP 800-92 [47]. Nothing about a sample leaves the analysis machine. A monitored machine sends file "
+        ("p", "The risk assessment follows NIST SP 800-30 [31], malware handling follows the isolation practices "
+              "of NIST SP 800-83 [32], and the event and alert design follows the log management guidance of NIST "
+              "SP 800-92 [43]. Nothing about a sample leaves the analysis machine. A monitored machine sends file "
               "paths, hashes and content statistics, but no file contents except the new programs and scripts it "
               "hands to the agent. EMBER2024 and the vendored thrember extractor are under the Apache 2.0 licence, "
               "and third-party tools and rule sets are downloaded under their own licences, not redistributed."),

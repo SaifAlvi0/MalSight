@@ -252,7 +252,7 @@ title(s, "Architecture: how a file moves through MalSight", "System design")
 main = [("1  Upload", "dashboard or CLI"),
         ("2  Intake", "hash, encrypted vault, router"),
         ("3  Orchestrator", "rule-based: scores evidence, picks tools"),
-        ("4  Verdict", "score, ATT&CK, family"),
+        ("4  Verdict", "score, ATT&CK; then category, family"),
         ("5  Report", "PDF, HTML, JSON")]
 for i, (h, d) in enumerate(main):
     x = 0.6 + i * 2.47
@@ -292,7 +292,8 @@ notes(s, "Read the top row from left to right. A file is uploaded as an encrypte
          "in the vault, and the router picks the pipeline. The orchestrator agent then gathers evidence "
          "round by round: static tools and the ML model first, and the isolated VM only after a person "
          "approves. The behaviour engines read what happens in the VM. Correlation gives the verdict with "
-         "ATT&CK techniques and a family, and a report is written. The orchestrator is rule-based: it "
+         "ATT&CK techniques; a separate rule step then names the category and family with a confidence "
+         "band, and a report is written. The orchestrator is rule-based: it "
          "scores the evidence with a fixed formula and does not use a language model. In Mode B a sensor watches a live machine, and an alert "
          "hands the dropped file to the same agent.")
 
@@ -326,7 +327,7 @@ notes(s, "This is what makes MalSight agentic. The decisions are rule-based, wit
 
 # ---------------------------------------------------------------- ML comparison
 s = slide_base()
-title(s, "Machine learning trained on EMBER2024, tested honestly", "Classification")
+title(s, "Machine learning trained on EMBER2024, tested honestly", "Machine learning")
 data = CategoryChartData()
 data.categories = ["Logistic", "Neural net", "Random forest", "LightGBM", "XGBoost (tuned)"]
 data.add_series("Malware caught at 1% false alarms (%)", (77.8, 84.2, 88.0, 92.9, 94.4))
@@ -366,6 +367,42 @@ notes(s, "Five model types were trained on EMBER2024, split by time. XGBoost cat
          "unsigned programs score high, likely dataset bias, so the evidence can overrule the model. "
          "The challenge set is much harder: 50.4 percent of its Windows programs are caught. "
          "Logistic regression and the neural net learned from a 100,000-row sample.")
+
+# ---------------------------------------------------------------- category and family
+s = slide_base()
+title(s, "After the verdict: category and family, each with a confidence", "Category and family")
+flow = [("Verdict", "correlation decides; never changed afterwards"),
+        ("Category", "20 rules over 34 evidence indicators (ransomware, RAT, stealer, loader ...)"),
+        ("Family", "only from family-specific signatures; a tie gives Unknown")]
+for i, (h, d) in enumerate(flow):
+    x = 0.6 + i * 2.55
+    r = rect(s, x, 1.85, 2.3, 1.75, fill=RED if i == 2 else TINT)
+    label_in(r, [[(h, {"bold": True, "size": 17, "color": WHITE if i == 2 else INK})],
+                 [(d, {"size": 12, "color": WHITE if i == 2 else SLATE})]])
+    if i < 2:
+        arrow(s, x + 2.3, 2.72, x + 2.55, 2.72)
+bullets(s, 0.6, 3.95, 7.4, 2.7, [
+    ("Weighted by source: ", "VM behaviour 1.0, YARA 0.9, capa 0.8, strings 0.6; contradicting evidence subtracts"),
+    ("High: ", "net score 6+ from two independent kinds of evidence; one tool alone cannot reach it"),
+    ("Moderate / Low / Insufficient: ", "one strong indicator / a weak one / no category claimed"),
+    ("Every label lists ", "the rules and evidence behind it")], size=14)
+stat(s, 8.4, 1.85, 2.1, "39 / 53", "threats given a specific category", color=TEAL, vsize=34)
+stat(s, 10.65, 1.85, 2.05, "26 / 53", "given a family (5 high, 21 moderate)", color=TEAL, vsize=34)
+stat(s, 8.4, 3.55, 4.3, "0 / 4", "benign controls given a category or family", color=TEAL, vsize=34)
+rect(s, 8.4, 5.05, 4.3, 1.6, fill=REDTINT)
+text(s, 8.65, 5.15, 3.9, 1.45, [[("Stated limits", {"bold": True, "color": RED})],
+     "Independent labels for only 2 samples (both correct); a repacked or new family gets a "
+     "category and Unknown family"], size=12)
+footer(s)
+notes(s, "Before this step, a family was guessed from capability profiles, and Akira was called a process "
+         "injector. Now three questions are answered in order. Correlation decides the verdict, and the "
+         "classification step never changes it. Twenty rules decide the category from weighted evidence, "
+         "and a family is named only when a signature written for that family matches; when two families "
+         "tie, the answer is Unknown. Each label has a confidence band and lists the rules behind it. "
+         "On the 59 stored runs, 39 of 53 threats got a specific category, 26 a family, and none of the 4 "
+         "benign controls got either. Only 2 samples have independent labels, both correct, so we do not "
+         "claim an accuracy figure. Agreement with the signatures themselves is circular, so we do not "
+         "count it as accuracy.")
 
 # ---------------------------------------------------------------- 7 dynamic
 s = slide_base()
@@ -512,14 +549,14 @@ stat(s, 3.75, 1.9, 3.0, "43 / 55", "fully run in the VM; 24 active within 60 s; 
 stat(s, 6.9, 1.9, 2.8, "69", "ATT&CK techniques mapped (median 9 per sample)")
 stat(s, 9.85, 1.9, 2.85, "21 + 12", "all ransomware and all RATs flagged")
 rect(s, 0.6, 4.1, 7.3, 2.55, fill=TINT)
-text(s, 0.9, 4.28, 6.8, 2.3, [[("Families named by matched YARA rules (25 of 55)", {"bold": True, "color": INK, "size": 17})],
-     "Akira 5, AsyncRAT 4, DragonForce 4, LockBit 4.0 4, XWorm 3, Qilin 2, Chaos, LockBit 3.0, "
-     "AstraLocker, MedusaLocker, Umbral Stealer",
-     [("Missed 2: ", {"bold": True, "color": RED}),
+text(s, 0.9, 4.28, 6.8, 2.3, [[("Category for 39 and family for 26 of 53 threats", {"bold": True, "color": INK, "size": 17})],
+     "Categories: ransomware 22, RAT 7, trojan 4, loader 3, stealer 2, backdoor 1",
+     "Akira and Umbral Stealer match independently labelled reports",
+     [("Static analysis missed 2: ", {"bold": True, "color": RED}),
       ("a 69 MB signed program and a 274-byte script", {})]], size=14)
 rect(s, 8.2, 4.1, 4.5, 2.55, fill=TINT)
 text(s, 8.5, 4.28, 4.0, 2.3, [[("Also measured", {"bold": True, "color": INK, "size": 17})],
-     "591 tests pass, 6 skipped (CI: 589 / 8)",
+     "631 tests pass, 6 skipped (CI: 629 / 8)",
      "195 / 195 static acceptance checks",
      "21 / 21 AI-malware lab runs correct"], size=14)
 footer(s)
@@ -560,11 +597,13 @@ text(s, 0.9, 2.05, 5.5, 4.4, [[("Limitations", {"bold": True, "color": RED, "siz
      "VMware can be recognised; about half of the 43 VM runs ended within 9 s",
      "Some ransomware needs the attacker's password (Qilin, The Gentlemen): static detection only",
      "For 7 of 55 real samples the event log could not be collected; the verdict rests on static evidence",
-     "ML: 50.4% on the challenge set; small unsigned programs score high"], size=14)
+     "ML: 50.4% on the challenge set; small unsigned programs score high",
+     "Family names: only 2 independently labelled samples so far"], size=14)
 rect(s, 6.9, 1.85, 5.8, 4.75, fill=TINT)
 text(s, 7.2, 2.05, 5.3, 4.4, [[("Future work", {"bold": True, "color": INK, "size": 18})],
      "Simulated internet (INetSim) and a VM that is harder to recognise",
      "Live event streaming from the VM over an isolated network, with a token per sensor and TLS",
+     "Link programs started through WMI, Task Scheduler or services back to the sample",
      "Linux and Android analysis pipelines",
      "Keep a missing event log as evidence; a live view of each VM run",
      "SIEM forwarding (Wazuh)"], size=14)

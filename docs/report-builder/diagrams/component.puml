@@ -1,7 +1,7 @@
 @startuml component
 !include common.iuml
 skinparam linetype polyline
-skinparam nodesep 22
+skinparam nodesep 10
 skinparam ranksep 38
 hide stereotype
 skinparam componentStyle rectangle
@@ -16,7 +16,8 @@ component "malsight.router\nanalysis router" as Router
 component "malsight.tools\n14 static tools" as Tools
 component "malsight.assessment\nevaluator" as Eval
 component "malsight.ml\nEMBER2024 model,\nSHAP" as ML
-component "malsight.intel\ncorrelation, ATT&CK,\nIOCs, Sigma" as Intel
+component "malsight.intel\ncorrelation, classifier,\nATT&CK, IOCs, Sigma" as Intel
+artifact "rules/classification\ntaxonomy, indicators,\ncategory rules" as ClsRules
 component "malsight.dynamic\nvmware, guest_fim,\nllm_lab" as Dyn
 component "malsight.behaviour\nfeatures, 15 rules,\nrisk score" as Beh
 component "malsight.llm_engine\nemulator, evidence,\ntimeline" as LLM
@@ -37,6 +38,7 @@ Agent --> Tools
 Agent --> Eval
 Agent ---> ML
 Agent ---> Intel
+Intel --> ClsRules : loads
 Agent ---> Dyn
 Tools --> Core
 Core --> Native

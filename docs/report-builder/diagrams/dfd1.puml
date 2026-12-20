@@ -10,7 +10,7 @@ usecase "2.0\nRoute" as P2
 usecase "3.0\nAgentic\nstatic\nanalysis" as P3
 usecase "4.0\nDynamic\nanalysis,\nengines" as P4
 usecase "5.0\nClassify,\nexplain" as P5
-usecase "6.0\nCorrelate,\nnarrate" as P6
+usecase "6.0\nCorrelate,\ncategorise,\nnarrate" as P6
 usecase "7.0\nMonitor,\nalert" as P7
 usecase "8.0\nReport,\npresent" as P8
 database "D1 Vault" as D1
@@ -36,7 +36,7 @@ P3 --> P5 : features
 D3 --> P5 : model
 P5 --> D2 : probability,\nSHAP
 D2 --> P6 : evidence
-P6 --> D2 : verdict,\nATT&CK
+P6 --> D2 : verdict, ATT&CK,\ncategory, family
 M --> P7 : events,\nfiles
 P7 --> D5 : events,\nalerts
 P7 --> P1 : dropped\nfile

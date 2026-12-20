@@ -160,7 +160,9 @@ class Converter:
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             w, h = max(xs) - min(xs), max(ys) - min(ys)
             filled = color(st.get("fill")) != "none"
-            if closed and w * h < 420 and max(w, h) < 30:
+            corners = len(set((round(p[0]), round(p[1])) for p in pts))
+            # an arrowhead: small, or a UML inheritance triangle (larger, three corners)
+            if closed and ((w * h < 420 and max(w, h) < 30) or (corners == 3 and max(w, h) < 45)):
                 self.heads.append(dict(pts=pts, st=st, cx=sum(xs) / len(xs), cy=sum(ys) / len(ys)))
             elif closed and (filled or w * h > 400):
                 axis = len(set(round(p[0]) for p in pts)) <= 2 and len(set(round(p[1]) for p in pts)) <= 2
@@ -280,7 +282,7 @@ class Converter:
 
         def near_head(pt):
             for hd in self.heads:
-                if math.hypot(hd["cx"] - pt[0], hd["cy"] - pt[1]) < 20:
+                if math.hypot(hd["cx"] - pt[0], hd["cy"] - pt[1]) < 24:
                     return hd
             return None
 

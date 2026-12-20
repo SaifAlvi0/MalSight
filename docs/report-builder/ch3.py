@@ -30,10 +30,8 @@ FR = [
     ("FR-16", "Documents", "Analyse macros and active content in Office and PDF files.", "High"),
     ("FR-17", "Classification", "Classify PE files with a trained model and give a probability.", "High"),
     ("FR-18", "Explanation", "Show the five features that contributed most to each prediction.", "High"),
-    ("FR-19", "Verdict", "Produce a verdict, confidence, threat score (0-100), severity, a family class and a "
-     "written reason composed by MalSight's own local investigator from the stored evidence. The family "
-     "class comes from a malware-specific rule that counted towards the verdict when there is one, and "
-     "otherwise from the capability profiles.", "High"),
+    ("FR-19", "Verdict", "Produce a verdict, confidence, threat score (0-100), severity and a written reason "
+     "composed by MalSight's own local investigator from the stored evidence.", "High"),
     ("FR-20", "ATT&CK mapping", "Map findings to MITRE ATT&CK techniques, linked to the evidence.", "High"),
     ("FR-21", "Indicators", "Extract indicators of compromise and separate actionable ones from known-benign "
      "ones.", "High"),
@@ -83,6 +81,10 @@ FR = [
      "Medium"),
     ("FR-49", "VM relay", "Replay the file changes and command lines of every analysis-VM run into the monitoring "
      "console as the sensor win10-sandbox, judging each run by its own event times.", "Medium"),
+    ("FR-50", "Category and family", "After the verdict, decide the malware category and the family "
+     "separately, each with a confidence band (high, moderate, low, insufficient), the matched rules and the "
+     "supporting and contradicting evidence. Name a family only from family-specific signatures, never from "
+     "capabilities, and never change the verdict.", "High"),
 ]
 
 NFR = [
@@ -243,7 +245,7 @@ FR_TRACE = {
     13: ("Escalation rounds of the orchestrator", "UC-02, UC-18"), 14: ("UPX static unpacker", "UC-18"),
     15: ("Script analyser", "UC-18"), 16: ("oletools and PDF analyser", "UC-18"),
     17: ("EMBER2024 XGBoost classifier", "UC-03, UC-18"), 18: ("SHAP explainer", "UC-03"),
-    19: ("Correlation engine, family label and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
+    19: ("Correlation engine and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
     21: ("Indicator extraction and defanging", "UC-03, UC-05"), 22: ("TLSH and ssdeep comparison", "UC-03"),
     23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend, approval record and Temp-folder launch",
                                                                   "UC-08"),
@@ -261,6 +263,7 @@ FR_TRACE = {
     45: ("Stand-in AI service in the VM", "UC-08, UC-17"), 46: ("Hash-chained AI log", "UC-17"),
     47: ("Answer-to-action timeline", "UC-17"), 48: ("Scheduled-task check in the guest scan", "UC-06"),
     49: ("VM-to-Monitor relay (sensor win10-sandbox)", "UC-06, UC-11"),
+    50: ("Classification engine (category, family, confidence)", "UC-03"),
 }
 
 NFR_TRACE = {
@@ -370,8 +373,10 @@ def ch3_blocks():
              "in the VM"],
             ["16", "Relay of every VM run into the monitoring console", "Relay tests; real ransomware run in the "
              "VM"],
-            ["17", "Sample started from the guest Temp folder; family class from malware-specific rules",
-             "New unit tests; two real samples run again and compared with ANY.RUN"],
+            ["17", "Sample started from the guest Temp folder under its own name",
+             "New unit tests; two real samples run again in the VM"],
+            ["18", "Classification engine: malware category and family, each with a confidence",
+             "30 unit tests; evaluation on the stored runs of 55 real samples and 4 benign controls"],
         ], [0.9, 3.6, 2.0]),
 
         ("h2", "3.4 Use Case Description"),

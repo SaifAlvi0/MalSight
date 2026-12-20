@@ -80,9 +80,28 @@ function CORRELATE(evidence, model_probability, rules)
     one confirmed technique or self-evident finding
         on a benign or unknown verdict              -> suspicious
     contents never inspected (unknown password)     -> unknown
-    family_class <- class named by a counted malware rule (stealer,
-                    ransomware, RAT, ...), else capability profiles
-    return verdict, score, attack_mappings, indicators, family_class
+    category, family <- CLASSIFY(evidence, verdict, rules)
+    return verdict, score, attack_mappings, indicators, category, family
+"""
+
+CLASSIFY = """
+function CLASSIFY(evidence, verdict, rules)
+    if verdict is benign: return no category, no family
+    for each indicator in rules.indicators:      # 34, + 3 contradictions
+        sources <- evidence items that show this indicator
+        if sources: matched[indicator] <- best source factor
+            # VM 1.0, YARA 0.9, capa 0.8, intel 0.7, strings 0.6
+    for each rule in rules.categories:           # MS-CLS-001..020
+        if every require group has a matched indicator:
+            net <- sum(weight * factor) - contradictions
+            band <- high if net >= 6 and layers >= 2
+                    moderate if net >= 3, else low
+    category <- highest band, then highest net score
+    family <- family-specific signatures only (never capabilities)
+        high if >= 2 rule authors agree and no rival ties
+        Unknown if two families tie, or category disagrees
+    if no rule fired and verdict is malicious: "unknown malware"
+    return category, family, bands, matched rules, reasoning
 """
 
 SEAL = """
@@ -214,24 +233,24 @@ def ch6_blocks():
               "it uses, the deployment environment, the tools and techniques applied, the secure coding practices "
               "followed, version control, and the final system as the analyst sees it. The testing and "
               "evaluation of the system are reported in Chapter 8."),
-        ("p", "MalSight is mostly the project's own code. Counted from Git at commit c0b918b (20 December 2026), "
-              "it has 36,317 lines of Python written for the project, not counting 1,116 lines vendored from the "
-              "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,369 lines of tests, 896 lines of C# (390 for the "
-              "guest event collector and 506 for eight test programs, counted with wc -l), and 19 rule files (15 ransomware rules, one "
-              "thresholds file and three Sigma rules). Table 6.1 shows how the Python code is divided. External "
+        ("p", "MalSight is mostly the project's own code. Counted from Git at commit fcbf26d (20 December 2026), "
+              "it has 37,211 lines of Python written for the project, not counting 1,116 lines vendored from the "
+              "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,783 lines of tests, 896 lines of C# (390 for the "
+              "guest event collector and 506 for eight test programs, counted with wc -l), and 22 rule files (15 ransomware rules, one "
+              "thresholds file, three Sigma rules and three classification files). Table 6.1 shows how the Python code is divided. External "
               "tools such as capa, FLOSS, Ghidra and YARA are evidence sources: each has an internal fallback "
               "parser, so an analysis still runs when a tool is missing, and their results are weighted and "
               "cross-checked by MalSight's own assessment and correlation."),
         ("table", "Lines of Python written for MalSight, by part", ["Part", "Lines", "What it decides"], [
-            ["Static analysis parsers and rules", "9,158", "Fallback parsers, rule sets, evidence from each "
+            ["Static analysis parsers and rules", "9,169", "Fallback parsers, rule sets, evidence from each "
              "source"],
             ["AI-malware lab", "4,285", "Stand-in AI service, hash-chained log, answer-to-action links"],
             ["Dynamic analysis and VM control", "3,114", "Detonation, isolation and safety checks, in-VM FIM"],
             ["ML", "2,520", "Features, trained models, SHAP"],
             ["Monitoring", "2,575", "FIM, signed baseline, decoys, ransomware score, alerts, hand-off"],
             ["Core security", "2,132", "Vault (SC-1), execution guard (SC-2), path containment (SC-3)"],
-            ["Correlation and intelligence", "2,066", "Verdict, threat score, ATT&CK, family, Sigma matcher"],
-            ["Agent", "1,188", "Which evidence source to run next, and when to stop"],
+            ["Correlation and intelligence", "2,798", "Verdict, threat score, ATT&CK, category and family, Sigma matcher"],
+            ["Agent", "1,203", "Which evidence source to run next, and when to stop"],
             ["Behaviour engine", "999", "Features over time windows, 15 rules, risk score"],
             ["Assessment", "450", "Sufficiency score and named gaps"],
         ], [2.2, 0.8, 3.5]),
@@ -352,54 +371,79 @@ def ch6_blocks():
             ["Start-up", "python3 tools_fetch.py, then docker compose up -d, then http://localhost:8000"],
         ], [1.5, 5.0]),
 
-        ("h3", "6.3.1 Starting the Sample in the VM, and a Comparison with ANY.RUN"),
-        ("p", "On 20 December 2026 two real samples from the evaluation set were compared with the reports of "
-              "the public sandbox ANY.RUN, whose Windows machine has internet access. Table 6.7 summarises the "
-              "comparison. MalSight's static analysis found many of the capabilities that ANY.RUN then saw at run "
-              "time, but MalSight's own VM saw little: one sample (db28d5d2) exited 0.02 s after it started, and "
-              "Umbral Stealer kept running without any network, registry or persistence activity. A review of the "
-              "43 VM runs of the evaluation showed that about half of the samples exited within nine seconds."),
-        ("table", "Two real samples in MalSight and in ANY.RUN (20 Dec 2026)", ["Sample and finding", "ANY.RUN",
-                                                                                "MalSight static",
-                                                                                "MalSight VM"], [
-            ["Umbral Stealer (d2dc0b57): verdict", "Malicious", "Malicious, score 81.46, ML 0.9999",
-             "Started, then no visible activity"],
-            ["Family", "Umbral, stealer", "YARA rule for Umbral Stealer", "-"],
-            ["Turns off Defender (T1562.001)", "Seen", "Found (Add-MpPreference)", "Not seen"],
-            ["Checks for a VM or analysis tools (T1497.001)", "Seen", "Found (VMware, VirtualBox, QEMU, Xen "
-             "strings)", "Probable reason for the quiet run"],
-            ["Hidden PowerShell, self-delete", "Seen", "Found (T1059.001, T1070.004)", "Not seen"],
-            ["Sends stolen data out", "Seen (POST to Discord)", "Found (send data to a server)", "Not possible: no "
-             "network"],
-            ["Startup persistence, hosts file, public-IP lookup", "Seen", "Not found", "Not seen"],
-            ["db28d5d2: verdict", "Malicious", "Suspicious, score 36.04, ML 0.9994", "Suspicious, score 36.66"],
-            ["Run-key persistence (T1547.001)", "Seen", "Predicted from the code", "Not seen: exited after "
-             "0.02 s"],
-        ], [2.0, 1.3, 1.8, 1.4]),
-        ("p", "Two changes followed. First, the static family label of Umbral Stealer was wrong: capa's \"send "
-              "data to a server\" matched MalSight's remote access trojan profile, although a community YARA rule "
-              "written for Umbral Stealer had fired. The correlation engine now takes the class from a "
-              "malware-specific rule that counted towards the verdict (stealer, ransomware, keylogger, clipper, "
-              "RAT or loader) before guessing from capabilities. Re-checked against all 162 stored runs, this "
-              "changed the label of Umbral's three runs only. Second, MalSight used to start every sample as "
-              "C:\\malsight\\<sample id>.exe, an unusual folder and an obviously renamed file. It now asks the "
-              "guest for the user's Temp folder and starts the sample there under its submitted name, as "
-              "ANY.RUN does; any failure falls back to the old location, and a setting turns the change off."),
+        ("h3", "6.3.1 Starting the Sample in the VM"),
+        ("p", "A review of the 43 real samples run in the VM showed that about half of them exited within nine "
+              "seconds, and that for two of them the static analysis had found more than the VM saw: Umbral "
+              "Stealer (d2dc0b57) contains Defender tampering, checks for VMware, VirtualBox, QEMU and Xen, hidden "
+              "PowerShell and code that sends data to a server, but in the VM it kept running with no network, "
+              "registry or persistence activity; db28d5d2 contains Run-key persistence but exited 0.02 s after it "
+              "started. MalSight used to start every sample as C:\\malsight\\<sample id>.exe, an unusual folder "
+              "and an obviously renamed file. It now asks the guest for the user's Temp folder and starts the "
+              "sample there under its submitted name, as a user would open it from a download; any failure falls "
+              "back to the old location, and a setting turns the change off."),
         ("p", "Both samples were run again after the change, once each. db28d5d2 still exited at once (0.05 s), "
               "so its start location was not the reason. Umbral Stealer wrote 7 registry values under "
               "HKLM\\SOFTWARE\\Microsoft\\Tracing\\RASAPI32, which Windows records when a program loads its "
               "network library, where it had written none before. Neither verdict changed. With one run per "
-              "sample this does not prove that the new location caused the difference. The comparison shows "
-              "that the main reasons MalSight's VM sees less than ANY.RUN are that it has no network and that it "
-              "can be recognised as VMware. Both are deliberate or not yet addressed: a simulated internet and a "
-              "hidden VM are future work. Until then the verdict rests on the static evidence, which flagged "
-              "both samples."),
+              "sample this does not prove that the new location caused the difference. The likely reasons the "
+              "VM sees little are that it has no network and that it can be recognised as VMware; a simulated "
+              "internet and a less recognisable VM are future work. Until then the verdict rests on the static "
+              "evidence, which flagged both samples."),
+        ("h3", "6.3.2 Classification Engine: Malware Category and Family"),
+        ("p", "Before this engine, the family label was guessed from eight capability profiles, and it was "
+              "often wrong: Akira ransomware was labelled a process injector, and Umbral Stealer and StormKitty "
+              "remote access trojans, with no confidence and no list of the rules behind the label. The "
+              "classification engine (malsight/intel/classifier.py, rules in rules/classification/) now decides "
+              "three things in order and with separate evidence: the verdict, which correlation decides and the "
+              "engine never changes; the category; and the family, for which only family-specific evidence "
+              "counts. The pseudocode below shows the procedure. A failure inside the engine is logged and the run completes "
+              "unclassified, so a label can never fail an investigation."),
+        ("code", "Pseudocode of the classification engine (malsight/intel/classifier.py)", CLASSIFY),
+        ("table", "Confidence bands of the classification engine", ["Band", "Condition", "Meaning"], [
+            ["High", "Net score >= 6.0 and >= 2 evidence layers", "Two independent kinds of evidence, e.g. a "
+             "family signature (3.6) and a capa capability (2.4); one tool alone cannot reach it"],
+            ["Moderate", "Net score >= 3.0", "One strong, specific indicator: a family signature (4 x 0.9) or "
+             "observed ransomware behaviour (5.0)"],
+            ["Low", "Required groups met, net score > 0", "One generic indicator, e.g. keylogging seen only in "
+             "strings (2.5 x 0.6)"],
+            ["Insufficient", "Required groups not met", "No category is claimed"],
+        ], [1.0, 2.3, 3.2]),
+        ("p", "These thresholds are design choices derived from the cases in the table and checked on the tests "
+              "and the stored runs; they were not fitted to a labelled dataset, because none large enough is "
+              "available to the project. The same work corrected two rules found while reviewing the Akira "
+              "sample: a community YARA rule written for a ransomware family now adds T1486 (data encrypted for "
+              "impact) by attribution, and shadow-copy deletion through PowerShell and WMI (Win32_ShadowCopy with "
+              "Remove-WmiObject) now maps to T1490. Akira is now labelled \"Akira (Ransomware)\". Stored runs "
+              "are classified again from their saved evidence with python main.py reclassify, which runs no tool "
+              "and opens no sample."),
+        ("table", "Classification of the stored runs (20 Dec 2026, training/eval_classification.py)",
+         ["Measure", "Result"], [
+            ["Samples", "59: 55 real malware (53 judged a threat) and 4 benign controls"],
+            ["Specific category", "39 of 53 threats: ransomware 22, RAT 7, trojan 4, loader 3, information "
+             "stealer 2, backdoor 1"],
+            ["No specific category", "14 of 53: 1 \"unknown malware\", 13 suspicious files left unclassified"],
+            ["Family named", "26 of 53 threats (5 high, 21 moderate confidence); 27 without a family"],
+            ["Benign controls", "0 of 4 given a category or a family, including the two benign test programs "
+             "that the ML model rates suspicious"],
+            ["Independent labels", "2 samples (Akira, Umbral Stealer): category 2 of 2 and family 2 of 2 "
+             "correct. Two samples are not a measure of accuracy"],
+            ["Agreement with family signatures", "26 of 26. This is circular, because the signature is the "
+             "input; it shows that the policy works as designed, not that it is accurate"],
+        ], [1.8, 4.7]),
+        ("p", "The engine has clear limits. Family names depend on the coverage of community YARA rules, so a "
+              "repacked or new family gets a category and an Unknown family. Static capabilities are "
+              "possibilities, not observed actions, and the report labels the layer of each indicator. Without "
+              "a network in the VM, botnet, worm and banking categories can only be reached from strings and "
+              "capabilities. A further gap was found during the same review: dynamic events are linked to the "
+              "sample's own process tree, so a program that the sample starts through WMI, the Task Scheduler or "
+              "a service, or a dropped or injected program, is not yet linked back to it. Linking these "
+              "launches is the next step; it is not built."),
         ("h2", "6.4 Tools and Techniques"),
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "597 tests. Development machine (20 Dec 2026): 591 passed, 6 skipped, because they need real "
-             "Windows System32 files. GitHub Actions run 50619824274 on commit c0b918b: 589 passed, 8 skipped, the same 6 plus "
+            ["pytest", "637 tests in 40 files. Development machine (20 Dec 2026): 631 passed, 6 skipped, because they need "
+             "real Windows System32 files. GitHub Actions run 50636395356 on commit fcbf26d: 629 passed, 8 skipped, the same 6 plus "
              "one that needs the VM test programs built and one that needs the optional tlsh library"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
             ["PlantUML, Graphviz, draw.io", "UML, architecture and data-flow diagrams from text sources; "
@@ -432,8 +476,8 @@ def ch6_blocks():
               "tests, and tests with hostile input check that pathological files cannot stall the analysis."),
 
         ("h2", "6.6 Version Control"),
-        ("p", "The project is managed with Git and hosted on GitHub (github.com/SaifAlvi0/MalSight), with 57 "
-              "commits on the main branch at commit c0b918b (20 December 2026). The repository holds the application, tests, test-corpus build "
+        ("p", "The project is managed with Git and hosted on GitHub (github.com/SaifAlvi0/MalSight), with 59 "
+              "commits on the main branch at commit fcbf26d (20 December 2026). The repository holds the application, tests, test-corpus build "
               "scripts, training scripts, rules, documentation and this report's generator. Samples, datasets, "
               "models, the database and secrets are excluded by .gitignore."),
         ("bullets", [
@@ -476,8 +520,8 @@ def ch6_blocks():
               "showed it."),
         ("figure", str(Path(IMG) / "attack.png"), "ATT&CK coverage across all analysed samples", 6.3),
         ("h3", "6.7.5 Monitoring Console and Alert Page"),
-        ("p", "The Monitor page shows the sensors, the open alerts and a timeline of file events. Figure 6.15 "
-              "and Figure 6.16 were taken on 20 December 2026 during a run of the project's harmless ransomware "
+        ("p", "The Monitor page shows the sensors, the open alerts and a timeline of file events. Figure 6.16 "
+              "and Figure 6.17 were taken on 20 December 2026 during a run of the project's harmless ransomware "
               "simulator against a 120-file lab folder watched by the sensor. The alert came 0.36 s after the "
               "first suspicious change, with one file encrypted before it. The alert page explains which signals "
               "fired and with what weight, maps the incident to ATT&CK, and links the two files that the sensor "

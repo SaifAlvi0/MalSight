@@ -3,7 +3,7 @@
 hide empty members
 hide circle
 skinparam linetype ortho
-skinparam nodesep 18
+skinparam nodesep 8
 skinparam ranksep 34
 skinparam classAttributeIconSize 0
 
@@ -66,8 +66,16 @@ class Explainer {
 class CorrelationResult {
   verdict : str
   score : float
-  family : str
   attack : list
+}
+class MalwareClassifier {
+  rules : RuleSet
+  +classify(evidence, verdict)
+}
+class ClassificationResult {
+  category : str
+  family : str
+  confidence : str
 }
 class LocalInvestigator {
   +investigate(context)
@@ -87,6 +95,8 @@ StaticTool <|-- Concrete
 StaticTool ..> StaticToolResult
 StaticTool ..> ToolContext
 MalSightClassifier ...> Explainer
+CorrelationResult ..> MalwareClassifier : after verdict
+MalwareClassifier ..> ClassificationResult
 CorrelationResult <... LocalInvestigator
 CorrelationResult <.. ReportService
 @enduml

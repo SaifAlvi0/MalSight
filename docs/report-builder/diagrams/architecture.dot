@@ -13,7 +13,7 @@ digraph G {
     Agent [label="Orchestrator agent\n(collect, assess,\nescalate)", penwidth=2];
     Tools [label="14 static\nevidence sources"];
     Assess [label="Sufficiency\nand gaps"]; }
-  subgraph cluster_d { label="Detection engines (project's own work)"; style="rounded,bold";
+  subgraph cluster_d { label="Detection engines"; style="rounded,bold";
     Dyn [label="VM control\n(approval, disk\nguard, revert)"];
     Beh [label="Behaviour engine\n(15 rules, 0-100)"];
     GFim [label="In-VM FIM\n(lab files, decoys)"];
@@ -22,7 +22,8 @@ digraph G {
   VM [label="Windows 10 VM\n(no network,\nSysmon, ETW)", shape=box3d];
   subgraph cluster_n { label="Intelligence layer";
     ML [label="EMBER2024\nXGBoost + SHAP"];
-    Corr [label="Correlation\n(verdict, ATT&CK,\nfamily, IOCs)"];
+    Corr [label="Correlation\n(verdict, score,\nATT&CK, IOCs)"];
+    Cls [label="Classification\n(category, family,\nconfidence)"];
     AI [label="Rule-based\nnarrative"]; }
   subgraph cluster_o { label="Output and storage layer";
     Rep [label="Reports\n(PDF, HTML, JSON)"]; DB [label="PostgreSQL /\nSQLite", shape=cylinder]; }
@@ -33,7 +34,7 @@ digraph G {
   {rank=same; Dyn; Mon; VM}
   {rank=same; Beh; GFim; LLM}
   {rank=same; ML; Corr; AI}
-  {rank=same; Rep; DB}
+  {rank=same; Cls; Rep; DB}
 
   Sensor -> Mon [label="events\n+ token"];
   Web -> Pre; CLI -> Pre; API -> Pre;
@@ -47,5 +48,5 @@ digraph G {
   Beh -> Corr; GFim -> Corr; LLM -> Corr;
   GFim -> ML [style=invis];
   ML -> Corr [constraint=false]; Corr -> AI [constraint=false];
-  Corr -> DB; AI -> Rep;
+  Corr -> Cls; Cls -> DB [constraint=false]; AI -> Rep;
 }

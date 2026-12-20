@@ -3,7 +3,7 @@
 hide circle
 hide methods
 skinparam linetype ortho
-skinparam nodesep 16
+skinparam nodesep 6
 skinparam ranksep 30
 
 ' Keys only; every column is listed in the data dictionary tables.
@@ -37,6 +37,9 @@ entity "classifications" as cls {
 }
 entity "shap_values" as shap {
   * classification_pk <<FK>>
+}
+entity "malware_classifications" as mcls {
+  * run_pk <<FK, UQ>>
 }
 entity "attack_mappings" as att {
   * run_pk <<FK>>
@@ -91,6 +94,7 @@ runs ||---o{ att
 runs ||----o{ ioc
 runs ||----o{ sim
 runs ||--o| dyn
+runs ||-----o| mcls
 dyn ||--o{ dev
 runs ||-----o{ ai
 runs ||-----o{ rep
