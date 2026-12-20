@@ -4,7 +4,7 @@ MalSight :: pure-Python TLSH (Trend Micro Locality Sensitive Hash).
 A line-for-line port of the reference implementation's default mode
 (128 buckets, 1-byte checksum, "T1" version prefix), so a digest computed
 here is identical to ``tlsh.hash()`` from py-tlsh and comparable with TLSH
-values published by MalwareBazaar, VirusTotal and others.
+values published by MalwareBazaar and others.
 
 It exists for hosts where the py-tlsh C extension cannot be used - on Windows
 there is no prebuilt wheel, and a locally compiled one is unsigned, which

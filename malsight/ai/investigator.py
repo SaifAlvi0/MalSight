@@ -523,7 +523,7 @@ class LocalInvestigator:
         if indicators:
             steps.append(
                 "Pivot on the extracted indicators in your threat-intel platform "
-                "(VirusTotal, MISP) to check for a known family attribution and "
+                "(for example MISP) to check for a known family attribution and "
                 "related campaign activity."
             )
 

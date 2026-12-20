@@ -43,7 +43,7 @@ def tlsh_comparable(impl_a: str, impl_b: str) -> bool:
 
 # ssdeep: prefer the libfuzzy binding, then ppdeep - a pure-Python port of the
 # same algorithm whose digests are byte-identical to ssdeep's, so they compare
-# against hashes from VirusTotal, MalwareBazaar or any other ssdeep user.
+# against hashes published by MalwareBazaar or any other ssdeep user.
 _SSDEEP_IMPL = "unavailable"
 try:  # pragma: no cover - optional native binding
     import ssdeep as _ssdeep_lib

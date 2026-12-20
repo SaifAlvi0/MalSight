@@ -281,7 +281,7 @@ def _import_evidence(pe: PEStructure) -> list:
             "import", "pe.imphash", pe.imphash,
             description=(
                 "Import hash {0}. Shared across samples built from the same source "
-                "tree; a high-value pivot on VirusTotal and MISP."
+                "tree; a high-value pivot in threat-intelligence platforms."
             ).format(pe.imphash),
             confidence=0.95, weight=0.0, direction=Direction.NEUTRAL,
         ))

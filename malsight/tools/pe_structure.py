@@ -636,7 +636,7 @@ def compute_imphash(pe: PEStructure) -> str | None:
     extension is stripped only for the extensions pefile strips, and
     ordinal-only imports are rendered as ``dll.ord<N>`` - matching the
     reference implementation matters, because imphash is a pivot value shared
-    with VirusTotal and MISP.
+    with threat-intelligence platforms.
     """
     parts: list[str] = []
     for library in pe.imports:

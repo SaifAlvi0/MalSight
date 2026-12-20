@@ -31,7 +31,6 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/router/` | Picks the pipeline (PE, Office, PDF, script) |
 | `malsight/tools/` | The 13 static tools (below) and rule sets (`capa_tool.py`, `yara_rules.py`, `api_intel.py`, ...) |
 | `malsight/intel/correlation.py` | Verdict, threat score, family profiles ("\|" concept groups; RAT needs `communication/c2\|T1219\|T1095`), `overruled` sentence, public-IP raw-socket marker T1095 |
-| `malsight/intel/virustotal.py` | VirusTotal comparison: hash only, on request, audited, **never changes MalSight's verdict** |
 | `malsight/ml/` | Classifier, datasets (EMBER loader), synthetic data, SHAP explainer |
 | `malsight/dynamic/vmware.py` | VMware backend: `vmrun` revert/start/copy/run, Sysmon log export (`wevtutil epl`), `.evtx` -> events (process, network, file, registry, DNS); `vm-check` / `vm-harden` isolation checks of the `.vmx` |
 | `malsight/dynamic/guest_fim.py` | **Mode A FIM + ransomware in the VM (13 Dec 2026):** seeds a lab (55 office files + 3 decoys) into the guest, PowerShell/C# scan before and after the sample (SHA-256, entropy, first-4-KB entropy, chi-square, header), diff + rename pairing, replay through the ransomware engine with Sysmon command lines; evidence `RansomwareBehaviour` (T1486, decisive), `DecoyFileTouched`, `RansomNoteDropped`. Guide: `docs/DYNAMIC_RANSOMWARE.md` |
@@ -59,9 +58,9 @@ scan), script analyser (decodes PowerShell / JScript / VBScript / batch / HTA / 
 Office, PDF, Script.
 
 **Web routes:** `/` overview, `/submit`, `/samples`, `/sample/{id}`, `/run/{id}` (investigation page
-with tabs incl. VirusTotal and live trace), `/run/{id}/trace`, `/agent`, `/intel`, `/audit`,
+with tabs incl. the live trace), `/run/{id}/trace`, `/agent`, `/intel`, `/audit`,
 `/system`, `/tools`, `/search`; POST `/upload`, `/run/{id}/report`, `/run/{id}/dynamic`,
-`/run/{id}/reanalyze`, `/run/{id}/virustotal`, `/sample/{id}/label`, `/model/retrain`; JSON under
+`/run/{id}/reanalyze`, `/sample/{id}/label`, `/model/retrain`; JSON under
 `/api/...` (`/api/health`, `/api/stats`, `/api/run/{id}/status` with `trace` and `current`, ...).
 
 **Security controls (described in Chapter 5):**
@@ -92,13 +91,15 @@ with tabs incl. VirusTotal and live trace), `/run/{id}/trace`, `/agent`, `/intel
 - Trained model files are **not in git** (`data/` is ignored). On the Ubuntu machine they are on the
   Windows drive: `/mnt/e/Malsight/data/models/` (`malsight_xgboost_v1-ember.joblib` + `_card.json`,
   also random forest and gradient boosting). Copy them into the container's `/data/models/` and restart.
-- `.env` holds secrets (VirusTotal key, VM guest credentials, AES key). The user copies it from
+- `.env` holds secrets (VM guest credentials, AES key). The user copies it from
   `/mnt/e/Malsight/.env`. Never print, commit or ask for its values.
 
 ## 4. Recent history (git)
 
 - `7294f81` EMBER2024 download script, Ubuntu training steps, FYP-II report builder, first CLAUDE.md
 - `034032c` Sharper rules from a real trojan (VirusTotal 14/68 vs MalSight comparison), VirusTotal tab
+  (the VirusTotal tab, routes and module were removed on 20 Dec 2026 at the students' request;
+  the thesis chapters still describe it until they are updated)
 - `7de1782` Agent transparency: which tool, why, what ran, what it found (live trace)
 - `656f5b0` ML training scripts and step-by-step training guide
 - `18a25ed` Script pipeline, README

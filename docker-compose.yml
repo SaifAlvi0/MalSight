@@ -53,8 +53,6 @@ services:
       MALSIGHT_DYNAMIC_BACKEND: projection
       MALSIGHT_AI_BACKEND: ${MALSIGHT_AI_BACKEND:-local}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Optional: enables the VirusTotal comparison tab (hash lookups only).
-      MALSIGHT_VT_API_KEY: ${MALSIGHT_VT_API_KEY:-}
       # Behaviour monitoring: sensors authenticate with this shared token.
       # Empty switches the sensor API off.
       MALSIGHT_SENSOR_TOKEN: ${MALSIGHT_SENSOR_TOKEN:-}
