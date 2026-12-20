@@ -488,7 +488,7 @@ for i, (h, d) in enumerate(flow):
         arrow(s, x + 2.75, 2.67, x + 3.1, 2.67)
 bullets(s, 0.6, 3.9, 6.2, 2.8, [
     ("Baseline per file: ", "SHA-256, size, owner, entropy, real type from magic bytes"),
-    ("Tamper-proof: ", "baseline signed with an HMAC key from the vault"),
+    ("Tamper-proof: ", "baseline signed with HMAC-SHA-256; the server checks its digest"),
     ("Watched: ", "documents, Startup folders, scheduled tasks, drivers, hosts file, web root"),
     ("Mapped to ATT&CK: ", "T1547 persistence, T1053 tasks, T1565, T1486, T1490")], size=14)
 stat(s, 7.4, 3.95, 2.6, "40 / 40", "attacks detected (5 repeats)", color=TEAL, vsize=36)
