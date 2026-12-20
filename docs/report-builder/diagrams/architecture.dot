@@ -1,32 +1,46 @@
-digraph architecture {
-  graph [rankdir=TB, splines=ortho, nodesep=0.35, ranksep=0.45, fontname="DejaVu Sans", fontsize=13, dpi=170, newrank=true, pad=0.2];
-  node  [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=11, margin="0.15,0.07"];
-  edge  [color="#333333", fontname="DejaVu Sans", fontsize=10, arrowsize=0.7];
+digraph G {
+  rankdir=TB; newrank=true; nodesep=0.25; ranksep=0.45; dpi=170;
+  node [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=10];
+  edge [color="#333333", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
+  graph [fontname="DejaVu Sans", fontsize=11, style="rounded", color="#888888"];
 
-  subgraph cluster_p { label="Presentation layer"; style="rounded"; color="#888888";
-    web [label="Web dashboard\nFastAPI + Jinja2"]; api [label="REST API\n/api/*"]; cli [label="Command line\nmain.py"]; }
-  subgraph cluster_i { label="Intake layer"; style="rounded"; color="#888888";
-    input [label="1  Sample input\nupload, encrypted zip (in memory)"];
-    pre [label="2  Pre-processing\nmagic bytes, hashes, AES-256-GCM seal"];
-    router [label="3  Analysis router\nPE | Office | PDF | Script"]; }
-  subgraph cluster_a { label="Agentic analysis layer (the loop)"; style="rounded"; color="#888888";
-    agent [label="4  Orchestrator agent\ncollect -> assess -> choose -> escalate", fillcolor="#FFF3B0"];
-    tools [label="5  Static tool layer\nreputation, DIE, LIEF, pefile, YARA, FLOSS, capa,\nUPX unpack, Ghidra, similarity, oletools, PDF, script"];
-    assess [label="10  Evidence assessment\nsufficiency, named gaps"];
-    dyn [label="11  Dynamic analysis\nprojection | isolated VMware VM (approved)"]; }
-  subgraph cluster_n { label="Intelligence layer"; style="rounded"; color="#888888";
-    feat [label="7  Feature engineering\n89-feature schema"]; ml [label="8  ML classification\nXGBoost (EMBER)"]; xai [label="9  Explainability\nSHAP"];
-    corr [label="12  Correlation and intelligence\nverdict, ATT&CK, IOCs, family"]; ai [label="13  Narrative\nlocal | Claude"]; }
-  subgraph cluster_o { label="Output and storage layer"; style="rounded"; color="#888888";
-    rep [label="14  SOC reporting\nPDF, HTML, JSON"];
-    db [label="6  Evidence store\nPostgreSQL | SQLite", shape=cylinder];
-    vault [label="Quarantine vault\nsealed .vir files", shape=cylinder]; }
+  subgraph cluster_p { label="Presentation layer";
+    Web [label="Web console\n(investigations, Monitor, alerts)"]; API [label="JSON API\n(/api/*, sensor API)"]; CLI [label="Command line\n(main.py)"]; }
+  Sensor [label="Monitoring sensor\n(watched folders, decoys)", shape=box3d];
+  subgraph cluster_i { label="Intake layer";
+    Input [label="Sample input\n(upload, encrypted zip)"]; Pre [label="Pre-processing\n(real type, hashes, AES-256-GCM vault)"]; Router [label="Analysis router\n(PE / Office / PDF / Script)"]; Vault [label="Quarantine vault", shape=cylinder]; }
+  subgraph cluster_a { label="Agentic analysis layer";
+    Agent [label="Orchestrator agent\n(collect - assess - escalate)", penwidth=2];
+    Tools [label="14 static tools\nreputation, DIE, LIEF, pefile, YARA, FLOSS, capa,\nUPX unpack, Ghidra, similarity, oletools, PDF,\nscript, AI-service finder"];
+    Assess [label="Evidence assessment\n(sufficiency, gaps)"];
+    Dyn [label="Dynamic analysis\n(VMware, approval,\ndisk guard, revert)"]; }
+  VM [label="Isolated Windows 10 VM\n(no network adapter,\nSysmon, ETW collector)", shape=box3d];
+  subgraph cluster_d { label="Detection engines (project's own work)"; style="rounded,bold";
+    Beh [label="Behaviour engine\n(ETW + Sysmon, 15 rules,\nrisk score 0-100)"];
+    GFim [label="In-VM FIM\n(lab files, decoys,\nbefore / after scan)"];
+    LLM [label="LLM-malware engine\n(stand-in AI service,\nanswer-to-action links)"];
+    Mon [label="Monitoring service\n(signed FIM baseline,\nransomware score, alerts)"]; }
+  subgraph cluster_n { label="Intelligence layer";
+    ML [label="Features + ML\n(EMBER2024 XGBoost)"]; XAI [label="SHAP explanation"];
+    Corr [label="Correlation\n(verdict, ATT&CK, IOCs)"]; AI [label="Narrative\n(local rule-based\ninvestigator)"]; }
+  subgraph cluster_o { label="Output and storage layer";
+    Rep [label="Reports\n(PDF, HTML, JSON)"]; DB [label="Database\n(PostgreSQL / SQLite)", shape=cylinder]; }
 
-  {web api cli} -> input; input -> pre; pre -> router; pre -> vault;
-  router -> agent [xlabel="pipeline + tool plan"];
-  agent -> tools [xlabel="run"]; tools -> assess [xlabel="evidence"]; assess -> agent [xlabel="gaps"];
-  agent -> dyn [style=dashed, xlabel="if approved"];
-  agent -> feat; feat -> ml; ml -> xai;
-  agent -> corr; corr -> ai; ai -> rep;
-  agent -> db [style=dashed]; rep -> web [style=dashed, constraint=false];
+  {rank=same; Web; API; CLI; Sensor}
+  {rank=same; Input; Pre; Router; Vault}
+  {rank=same; Beh; GFim; LLM; Mon}
+  {rank=same; ML; XAI; Corr; AI}
+  {rank=same; Rep; DB}
+
+  Web -> Input; CLI -> Input; API -> Input;
+  Sensor -> API [label="events + token"];
+  Input -> Pre; Pre -> Router; Pre -> Vault;
+  Router -> Agent;
+  Agent -> Tools; Tools -> Assess; Assess -> Agent [label="gaps", constraint=false];
+  Agent -> Dyn [label="if approved"]; Dyn -> VM;
+  Dyn -> Beh; Dyn -> GFim; Dyn -> LLM;
+  API -> Mon; Mon -> Agent [label="dropped file\n(hand-off)", style=dashed];
+  Beh -> Corr; GFim -> Corr; LLM -> Corr;
+  Agent -> ML [constraint=false]; Agent -> Corr [style=invis]; ML -> XAI [constraint=false]; Corr -> AI [constraint=false];
+  Corr -> DB; Mon -> DB [constraint=false]; AI -> Rep;
 }

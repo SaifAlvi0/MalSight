@@ -1,102 +1,205 @@
-"""Chapter 3: Requirement Analysis."""
+"""Chapter 3: Requirement Analysis (FYP-II scope: analysis, detection engines,
+monitoring and LLM-enabled malware). Requirements follow docs/FYP_PROJECT_SUMMARY.md."""
 D = str(__import__("pathlib").Path(__file__).resolve().parent / "diagrams")
 
+# id, short name, description, priority, implemented in
 FR = [
-    ("FR-01", "Sample submission", "The system shall accept a single file or an AES/ZipCrypto-encrypted ZIP archive (default password *infected*) through the web interface, the REST API and the command line.", "High"),
-    ("FR-02", "Safe archive handling", "The system shall open archives in memory, reject zip bombs, cap the member count and sizes, and reduce member paths to a base name.", "High"),
-    ("FR-03", "Content identification", "The system shall identify every file by its magic bytes and content, not by its extension, and flag extension mismatches.", "High"),
-    ("FR-04", "Hashing", "The system shall compute MD5, SHA-1, SHA-256, SHA-512, TLSH and ssdeep for every sample.", "High"),
-    ("FR-05", "Quarantine sealing", "The system shall seal every sample with AES-256-GCM before storage so that no runnable copy exists on disk.", "High"),
-    ("FR-06", "Pipeline routing", "The system shall route each file to the PE, Office, PDF or script pipeline and reject unsupported formats with a reason.", "High"),
-    ("FR-07", "Baseline static analysis", "The system shall run the baseline tools of the chosen pipeline (e.g. reputation, DIE, LIEF, pefile, YARA, FLOSS, capa and UPX unpacking for PE files).", "High"),
-    ("FR-08", "Evidence assessment", "The system shall score evidence sufficiency from separation, category coverage and volume, and name the gaps that remain.", "High"),
-    ("FR-09", "Agentic escalation", "The system shall choose further tools (e.g. Ghidra, similarity) only to close named gaps, cheapest first, at most three per round, within an iteration budget.", "High"),
-    ("FR-10", "Decision transparency", "The system shall record and display for every step which tool was chosen, why, the exact command or library, its version and its strongest findings, live during the run.", "High"),
-    ("FR-11", "Document analysis", "The system shall detect VBA and Excel 4.0 macros, auto-run triggers, DDE, remote templates, embedded objects and RTF exploits in Office files.", "High"),
-    ("FR-12", "PDF analysis", "The system shall detect JavaScript, reader-exploit APIs, heap sprays, launch and auto-run actions, attachments and obfuscated names in PDF files.", "High"),
-    ("FR-13", "Script analysis", "The system shall decode nested encodings (base64, character codes, escapes, carets, split strings) and detect downloader, execution and defence-evasion behaviour in scripts.", "High"),
-    ("FR-14", "Feature extraction", "The system shall build a versioned feature vector for every Windows program.", "High"),
-    ("FR-15", "ML classification", "The system shall score Windows programs with a calibrated classifier trained on a real corpus (EMBER) and report the model, its source and confidence band.", "High"),
-    ("FR-16", "Explainability", "The system shall compute SHAP attributions and show the features that raised or lowered the score.", "High"),
-    ("FR-17", "Verdict and threat score", "The system shall combine evidence, corroboration rules and the model score into a verdict (benign, suspicious, malicious, unknown), a 0-100 threat score and a severity.", "High"),
-    ("FR-18", "ATT&CK and IOCs", "The system shall map evidence to MITRE ATT&CK techniques and extract defanged indicators of compromise.", "High"),
-    ("FR-19", "Family inference", "The system shall infer a behavioural family class (e.g. ransomware, RAT, injector) and state that it is a class, not an attribution.", "Medium"),
-    ("FR-20", "Similarity", "The system shall find previously analysed samples with similar fuzzy hashes.", "Medium"),
-    ("FR-21", "Narrative", "The system shall write an analyst narrative grounded only in stored evidence, using a local engine or, optionally, the Claude API.", "Medium"),
-    ("FR-22", "Reporting", "The system shall export reports in PDF, HTML and JSON.", "High"),
-    ("FR-23", "Search and intelligence views", "The system shall provide search across samples and indicators, an ATT&CK coverage view and an indicator view.", "Medium"),
-    ("FR-24", "Analyst labels and retraining", "The system shall let analysts label samples and retrain the classifier from labelled samples.", "Medium"),
-    ("FR-25", "VirusTotal comparison", "On request, the system shall look up only the SHA-256 on VirusTotal with the analyst's key and display the engines' results beside its own verdict, without changing it.", "Medium"),
-    ("FR-26", "Dynamic analysis (extension)", "On recorded approval, the system shall detonate a Windows program in an isolated VM, collect Sysmon events and revert the VM; without approval it shall show a labelled behavioural projection.", "Medium"),
-    ("FR-27", "Audit log", "The system shall record uploads, re-analyses, labels, exports, lookups and approvals with actor, time and outcome.", "High"),
-    ("FR-28", "REST API", "The system shall expose all main functions as JSON endpoints.", "Medium"),
+    ("FR-01", "File submission", "Accept a file upload through the web interface and the command line.", "High"),
+    ("FR-02", "Encrypted archives", "Accept a password-protected zip (default password infected) and process each "
+     "member in memory, without writing it to disk unencrypted.", "High"),
+    ("FR-03", "Input validation", "Reject files that are empty, too small, too large (over 128 MB) or of an "
+     "unsupported type, and state the reason.", "High"),
+    ("FR-04", "Type identification", "Identify the file type from its content and report a mismatch with the "
+     "extension.", "High"),
+    ("FR-05", "Hashing", "Calculate MD5, SHA-1, SHA-256, SHA-512, TLSH, ssdeep, entropy and chi-square.", "High"),
+    ("FR-06", "Duplicates", "Detect a repeated upload by SHA-256 and return the existing sample.", "Medium"),
+    ("FR-07", "Encrypted storage", "Store every sample only in encrypted form (AES-256-GCM).", "High"),
+    ("FR-08", "Pipeline selection", "Select the PE, Office, PDF or script pipeline for each file.", "High"),
+    ("FR-09", "Baseline tools", "Run the baseline static tools of the selected pipeline.", "High"),
+    ("FR-10", "Fallback parsers", "Use an internal parser when a native tool is missing or fails, and record which "
+     "one was used.", "High"),
+    ("FR-11", "Evidence records", "Store each finding with its source, weight, confidence, direction and "
+     "severity.", "High"),
+    ("FR-12", "Sufficiency", "Calculate whether the evidence is sufficient and list what is missing.", "High"),
+    ("FR-13", "Agent escalation", "Choose further tools from the missing evidence, at most three per round and "
+     "at most eight rounds.", "High"),
+    ("FR-14", "Static unpacking", "Unpack UPX-packed files without running them and analyse the content.",
+     "Medium"),
+    ("FR-15", "Script decoding", "Decode hidden layers in scripts and report the behaviour of each layer.",
+     "High"),
+    ("FR-16", "Documents", "Analyse macros and active content in Office and PDF files.", "High"),
+    ("FR-17", "Classification", "Classify PE files with a trained model and give a probability.", "High"),
+    ("FR-18", "Explanation", "Show the five features that contributed most to each prediction.", "High"),
+    ("FR-19", "Verdict", "Produce a verdict, confidence, threat score (0-100), severity and a written reason "
+     "composed by MalSight's own local investigator from the stored evidence.", "High"),
+    ("FR-20", "ATT&CK mapping", "Map findings to MITRE ATT&CK techniques, linked to the evidence.", "High"),
+    ("FR-21", "Indicators", "Extract indicators of compromise and separate actionable ones from known-benign "
+     "ones.", "High"),
+    ("FR-22", "Similarity", "Compare a sample with earlier samples by fuzzy hash.", "Medium"),
+    ("FR-23", "Live trace", "Show the agent's steps while the analysis is running.", "High"),
+    ("FR-24", "Approved execution", "Run a Windows program (.exe, .dll or .cpl) in an isolated VM only after an "
+     "approval is recorded for that sample.", "High"),
+    ("FR-25", "Isolation check", "Refuse live execution if the VM fails the isolation check.", "High"),
+    ("FR-26", "Snapshot revert", "Revert the VM to a clean snapshot before each run, power it off after each "
+     "run and confirm that the VM process has stopped.", "High"),
+    ("FR-27", "VM disk guard", "Refuse to start a run when less than 8 GB is free on the drive that holds the "
+     "VM.", "High"),
+    ("FR-28", "In-VM ransomware lab", "Place 55 office files and 3 decoy files in the guest, scan them before "
+     "and after the sample runs, pair renamed files with their originals and report what changed.", "High"),
+    ("FR-29", "Behaviour risk score", "Score ransomware behaviour in the VM from 0 to 100 with a confidence, a "
+     "breakdown and the rules that fired.", "High"),
+    ("FR-30", "FIM baseline", "Create an HMAC-signed baseline of watched folders (SHA-256, size, owner, entropy, "
+     "real type) and report changes, mapped to ATT&CK.", "High"),
+    ("FR-31", "Decoy files", "Place decoy files in watched folders and treat any change to them as a strong "
+     "sign of ransomware.", "High"),
+    ("FR-32", "Real-time watching", "Watch folders in real time and rescan them in full at intervals.", "High"),
+    ("FR-33", "Sensor registration", "Register a sensor only with the shared token, check its baseline digest, "
+     "and show it offline when its 30-second heartbeat stops.", "High"),
+    ("FR-34", "Ransomware alerts", "Raise an alert when file activity on a watched folder matches ransomware "
+     "behaviour, and report the time to detect and the files changed before the alert.", "High"),
+    ("FR-35", "Alert hand-off", "Send a new executable or script found by a sensor to the agent for "
+     "investigation.", "High"),
+    ("FR-36", "Alert handling", "Let an analyst change the status of an alert.", "Medium"),
+    ("FR-37", "Sigma rules", "Express the recovery-inhibition, ransom-note and decoy detections as Sigma rules.",
+     "Medium"),
+    ("FR-38", "Reports", "Produce reports in JSON, HTML and PDF.", "High"),
+    ("FR-39", "Search", "Search samples and indicators.", "Medium"),
+    ("FR-40", "Labels and retraining", "Let an analyst label a sample, and retrain a model from labelled "
+     "samples.", "Medium"),
+    ("FR-41", "Re-analysis", "Let an analyst re-analyse a sample as a new run.", "Medium"),
+    ("FR-42", "Audit log", "Record important actions in an audit log.", "High"),
+    ("FR-43", "JSON API", "Provide a JSON API for results, monitoring and sensors.", "Medium"),
+    ("FR-44", "AI-service finder", "Find AI services, model names, keys and prompts in programs and scripts.",
+     "High"),
+    ("FR-45", "Stand-in AI service", "Imitate an AI service inside the VM when a sample names one, without "
+     "connecting the VM to a network.", "High"),
+    ("FR-46", "AI evidence log", "Record every prompt and answer in a hash-chained log and show them.", "High"),
+    ("FR-47", "Answer to action link", "Link each AI answer to the commands and files that follow, and state how "
+     "strong the link is.", "High"),
+    ("FR-48", "Scheduled tasks", "Tell Windows' own scheduled-task updates apart from new or changed tasks.",
+     "Medium"),
 ]
 
 NFR = [
-    ("NFR-01", "Security", "Samples are never stored or written in runnable form; native tools run with an allowlist, no shell, scrubbed environment and timeouts."),
-    ("NFR-02", "Isolation", "Live execution happens only inside a VM that passes an isolation pre-flight check, after recorded approval, followed by a snapshot revert."),
-    ("NFR-03", "Privacy", "Only a hash leaves the machine, and only on request; API keys never reach child processes or logs."),
-    ("NFR-04", "Explainability", "Every verdict names the evidence, the tool and the implementation (native, library or fallback) behind it."),
-    ("NFR-05", "Accuracy", "Zero false alarms on the crafted clean documents and scripts; time-split ROC AUC of at least 0.95 for the PE model."),
-    ("NFR-06", "Performance", "Documents and scripts are analysed in seconds; a typical PE file in under three minutes including Ghidra; the web page stays responsive while analyses run."),
-    ("NFR-07", "Reliability", "A failing tool never aborts an investigation; it is recorded and the fallback parser takes over. Runs interrupted by a restart are closed honestly."),
-    ("NFR-08", "Robustness", "Hostile input (truncated, corrupted, huge or deliberately pathological files) must never crash or stall the analysis."),
-    ("NFR-09", "Usability", "A Tier-1 analyst can read the verdict, decisive finding and next steps without consulting tool documentation; light and dark themes; responsive layout."),
-    ("NFR-10", "Portability", "One `docker compose up` brings up the complete system; the application also runs natively on Windows with Python 3.11+."),
-    ("NFR-11", "Maintainability", "Tools are plug-ins behind one interface; configuration lives in one settings module; automated tests cover every component."),
-    ("NFR-12", "Scalability", "Analyses run on a bounded thread pool; the database can be PostgreSQL for multi-user use."),
-    ("NFR-13", "Auditability", "Security-relevant actions are written to an append-only audit table."),
-    ("NFR-14", "Honesty of results", "Models are evaluated on a later period than their training data; uncertainty is reported as 'unknown', never as 'benign'."),
+    ("NFR-01", "Security", "A sample is never stored or written in runnable form. Native tools run without a "
+     "shell, from an allow-list, with a cleaned environment, a time limit and, on Linux, a 6 GB memory limit."),
+    ("NFR-02", "Isolation", "Live execution happens only in a VM that passes the isolation check (no network "
+     "adapter, no shared folders, clipboard or drag-and-drop), after a recorded approval, followed by a "
+     "snapshot revert."),
+    ("NFR-03", "Privacy", "The analysis runs offline: no sample, hash or evidence leaves the machine. Keys "
+     "never reach child processes or logs. The AI-service finder stores only the first characters and the SHA-256 of a key."),
+    ("NFR-04", "Integrity of evidence", "The FIM baseline is HMAC-signed, AI prompts and answers are kept in a "
+     "hash-chained log, and the audit log records who did what."),
+    ("NFR-05", "Explainability", "Every verdict names the evidence, the tool and the implementation (native, "
+     "library or fallback) behind it; every behaviour score lists the rules and events behind it."),
+    ("NFR-06", "Detection quality", "The PE model is tested once on a later time period and reports the malware "
+     "caught at 1% false alarms. The behaviour engines report detection rate, false alarms, time to detect and "
+     "files lost."),
+    ("NFR-07", "Performance", "An upload returns before the analysis ends. Tools have time limits (120 s by "
+     "default, 600 s for Ghidra and FLOSS, 900 s for capa). A ransomware alert in monitoring mode should come "
+     "within a few seconds."),
+    ("NFR-08", "Reliability", "A failing tool never stops an investigation. Runs cut off by a restart are "
+     "closed as failed, a frozen VM is forced off and the run repeated, and missing telemetry gives "
+     "Inconclusive, never Benign."),
+    ("NFR-09", "Robustness", "Damaged, truncated, very large or deliberately hostile files must not crash or "
+     "stall the analysis."),
+    ("NFR-10", "Usability", "An analyst can read the verdict, the deciding finding and the next steps without "
+     "reading tool documentation. Light and dark themes are available."),
+    ("NFR-11", "Portability", "One docker compose command starts the system. It also runs directly on Linux and "
+     "Windows, and works with internal parsers when native tools are missing."),
+    ("NFR-12", "Maintainability", "Tools are plug-ins behind one interface, ransomware rules and thresholds are "
+     "YAML files, settings come from environment variables, and automated tests run on every push."),
+    ("NFR-13", "Scalability", "Two analyses run at a time on a thread pool; PostgreSQL can hold more data than "
+     "SQLite. The system is designed for one workstation."),
 ]
 
 UC = [
-    ("UC-01", "Submit sample", "SOC Analyst", "The analyst can open the dashboard.",
-     ["The analyst opens Submit and chooses a file or an encrypted ZIP and its password.",
-      "The system validates size and name, opens archives in memory and identifies each member.",
-      "The system hashes and seals each accepted file and creates an analysis run.",
-      "The system queues the run (UC-02) and redirects to the investigation list with a notice of accepted and rejected files."],
-     "Wrong password, zip bomb, empty or unsupported file: the system rejects it by name with the reason; nothing is stored.",
-     "Each accepted sample is sealed and has a queued run."),
-    ("UC-02", "Run agentic investigation", "System (Orchestrator agent); Analysis tools", "A sealed sample and a queued run exist.",
-     ["The agent identifies and routes the sample and records the tool plan and the tools left out.",
-      "The agent runs each baseline tool, recording why it runs, the command, version and findings.",
-      "The agent assesses sufficiency; if not sufficient it chooses tools that close named gaps and runs them.",
-      "For Windows programs the agent builds features, classifies and computes SHAP values.",
-      "The agent correlates all evidence into a verdict, maps ATT&CK, extracts IOCs, writes the narrative and stores the result."],
-     "A tool fails or times out: the failure is recorded and the fallback parser is used. Budget reached: the agent concludes and records the gaps.",
+    ("UC-01", "Submit file or encrypted zip", "SOC analyst", "The analyst can open the web console.",
+     ["The analyst opens Submit and chooses a file, or an encrypted zip and its password.",
+      "The system checks size and name, opens archives in memory and identifies each member by its content.",
+      "The system hashes and encrypts each accepted file and creates an analysis run.",
+      "The system starts the run (UC-18) and opens the investigation page."],
+     "Wrong password, zip bomb, empty or unsupported file: the system rejects that file by name and gives the "
+     "reason; nothing is stored for it.",
+     "Each accepted sample is encrypted in the vault and has a run."),
+    ("UC-18", "Run agent investigation", "Orchestrator agent (system)", "An encrypted sample and a run exist.",
+     ["The agent identifies the file, chooses the pipeline and records the tool plan.",
+      "The agent runs each baseline tool and records why it runs, the command, the version and the findings.",
+      "The agent measures sufficiency; if the evidence is not sufficient it runs tools that close the named "
+      "gaps, or asks for dynamic analysis.",
+      "For PE files the agent builds the features, scores the file with the model and stores the SHAP values.",
+      "The agent correlates all evidence into a verdict, maps ATT&CK, extracts indicators, writes the "
+      "narrative and stores the result."],
+     "A tool fails or times out: the failure is recorded and the internal parser is used. Eight rounds "
+     "reached: the agent concludes and records the remaining gaps.",
      "The run is completed with a verdict, or failed with the reason."),
-    ("UC-04", "Watch agent trace", "SOC Analyst", "A run exists.",
-     ["The analyst opens the investigation while it runs.",
-      "The page shows a live console with the step in progress, the reason it was chosen and elapsed time.",
-      "When the run ends the page reloads with the full result; the Agent trace tab keeps every step."],
-     "The server restarts during the run: the run is closed as interrupted and can be re-analysed.",
-     "The analyst can explain every tool choice."),
-    ("UC-05", "Export report", "SOC Analyst", "A completed run exists.",
-     ["The analyst chooses PDF, HTML or JSON and presses Export report.",
-      "The system renders the report and stores it by identifier.",
-      "The system records the export in the audit log and returns the file."],
-     "Renderer unavailable: only the available formats are offered.",
-     "A report file is stored and downloaded."),
-    ("UC-09", "Compare with VirusTotal", "SOC Analyst; VirusTotal", "A VirusTotal API key is configured; a run exists.",
-     ["The analyst opens the VirusTotal tab and requests a lookup.",
-      "The system sends only the SHA-256 to VirusTotal.",
-      "The system stores the result separately from the evidence and shows engines flagged, names, first-seen date and an agreement sentence.",
-      "The system records the lookup in the audit log."],
-     "No key, file unknown to VirusTotal, rate limit or network error: a plain message is shown; the verdict is unchanged.",
-     "A comparison is visible; MalSight's verdict is unchanged."),
-    ("UC-10/11", "Request and approve dynamic analysis", "SOC Analyst; Senior Analyst / Supervisor", "The VMware backend is configured and the VM passes the isolation check.",
-     ["The analyst requests dynamic analysis with an approval note (ticket reference).",
-      "The system re-checks VM isolation and the clean snapshot, and records the approval.",
-      "The system reverts the VM, copies the sample in, runs it for the configured time and exports Sysmon events.",
-      "The system powers off and reverts the VM, stores the observed events and re-assesses the evidence."],
-     "Isolation check fails or no approval: execution is refused and a projection is shown instead. Revert fails: an alert is logged and shown.",
-     "Behaviour evidence is attached to the run; the VM is back at its clean snapshot."),
-    ("UC-07/12", "Label sample and retrain", "SOC Analyst; Senior Analyst", "Completed runs exist.",
-     ["The analyst marks samples as confirmed malicious or confirmed benign.",
-      "The senior analyst starts retraining from the System page.",
-      "The system refuses if fewer than the minimum labelled samples exist; otherwise it trains, calibrates and stores the model with a model card."],
-     "Too few labels: a message states how many more are needed.",
-     "A new model and its metrics are available."),
+    ("UC-08", "Approve live execution in the VM", "Senior analyst", "The VMware backend is configured; the "
+     "sample is a Windows program (.exe, .dll or .cpl).",
+     ["The senior analyst requests dynamic analysis and types an approval note.",
+      "The system checks VM isolation and free disk space (at least 8 GB) and records the approval.",
+      "The system reverts the VM, copies the sample in, starts MalSight's event collector and the stand-in AI "
+      "service if the file names one, and runs the sample for the observation time.",
+      "The system exports Sysmon and collector events and scans the lab files again.",
+      "The behaviour engine scores the run (UC-06); the system powers the VM off, confirms that its process "
+      "has stopped, and adds the observed evidence to the investigation."],
+     "Isolation check fails, too little disk space or no approval: execution is refused and the run keeps its "
+     "static verdict. The VM freezes: it is forced off and reverted.",
+     "Observed behaviour is part of the run, and the VM is back at its clean snapshot."),
+    ("UC-12", "Monitor a machine", "Administrator; monitoring sensor", "The server runs with a sensor token set.",
+     ["The administrator starts the sensor on the folders to watch.",
+      "The sensor builds the baseline (hash, size, owner, entropy, real type), signs it and places decoy files.",
+      "The sensor registers with the server and sends the baseline digest.",
+      "The sensor watches the folders, rescans them at intervals and sends a heartbeat every 30 seconds."],
+     "Wrong token: the server refuses the sensor. Baseline signature invalid on restart: the sensor reports "
+     "tampering. Heartbeat stops: the server shows the sensor offline until it is heard again.",
+     "The folders are watched and the sensor appears on the Monitor page."),
+    ("UC-13", "Send file events and raise alert", "Monitoring sensor", "A registered sensor is running.",
+     ["The sensor sends file changes in batches with its token.",
+      "The server stores the events and passes them to the FIM and ransomware engines.",
+      "The ransomware engine adds up the signal weights in a 10-second window.",
+      "When the score reaches 0.60, or a watched file changes, the server raises an alert with its ATT&CK "
+      "techniques, time to detect and files involved."],
+     "Batch larger than 8 MB or missing token: the request is refused.",
+     "The events are stored and any alert is shown on the Monitor page."),
+    ("UC-14", "Hand dropped file to the agent", "Monitoring sensor", "A new executable or script appears in a "
+     "watched folder.",
+     ["The sensor sends the file content to the hand-off endpoint.",
+      "The server stores it through the normal intake (UC-01 steps 2 and 3).",
+      "The server starts an agent investigation (UC-18) and links it to the alert."],
+     "Hand-off disabled on the sensor: only the event is recorded.",
+     "The alert page links to a full investigation of the file."),
+    ("UC-11", "Investigate an alert", "SOC analyst", "Alerts exist.",
+     ["The analyst opens the Monitor page and selects an alert.",
+      "The alert page shows the signals, their weights, the ATT&CK techniques, the files, the timeline, the "
+      "time to detect and the files changed before the alert.",
+      "If the sensor handed over a file, the analyst opens the linked agent investigation (UC-14, UC-18).",
+      "The analyst sets the status (for example acknowledged or resolved)."],
+     "Alert not found: the page says so.",
+     "The alert has a new status, recorded in the audit log."),
+    ("UC-17", "Review AI-driven behaviour", "SOC analyst", "A run of a sample that names an AI service has "
+     "finished in the VM.",
+     ["The analyst opens the AI tab of the investigation.",
+      "The page shows each prompt, the answer given by the stand-in service and the actions that followed.",
+      "Each link is marked strong (the command or file contains the answer) or inferred (time and process "
+      "only).",
+      "The analyst opens the full AI case, whose log and manifest can be verified."],
+     "The sample asked nothing: the page states that no prompt was received.",
+     "The analyst knows what the sample asked for and what it did with the answer."),
+    ("UC-06", "Detonate and score ransomware behaviour", "Senior analyst; analysis VM", "Live execution was "
+     "approved (UC-08) and the VM passed the isolation check.",
+     ["The system places 55 office files and 3 decoy files in the guest and records their hash, entropy and "
+      "header.",
+      "While the sample runs, MalSight's ETW collector records which process opens, writes, renames and deletes "
+      "which file, and Sysmon records processes, registry changes and command lines.",
+      "After the observation time the system scans the lab files again, pairs renamed files with their "
+      "originals and lists the files that were changed, encrypted or deleted.",
+      "The behaviour engine computes features over 5, 30 and 120 seconds, evaluates its 15 rules and gives a "
+      "risk score from 0 to 100 with a confidence and a breakdown.",
+      "Findings such as ransomware behaviour (T1486), a touched decoy or a dropped ransom note are added as "
+      "evidence, and the correlation engine decides the verdict again."],
+     "The sample deletes the event log: the run keeps its static verdict and the missing log is reported. "
+     "The sample shows no activity: the result says so and the score stays low.",
+     "The investigation shows the risk score, the rules that fired and the changed files."),
 ]
 
 
@@ -104,58 +207,85 @@ def ch3_blocks():
     b = [
         ("cover", 3, "Requirement Analysis"),
         ("h1", "Chapter 3: Requirement Analysis"),
-        ("p", "This chapter identifies the stakeholders of MalSight, specifies its functional and non-functional "
-              "requirements, justifies the software development life cycle model, and describes the use cases with "
-              "a traceability matrix and a use case diagram."),
+        ("p", "This chapter lists the stakeholders of MalSight, specifies its functional and non-functional "
+              "requirements, explains the software development life cycle model used, and describes the main use "
+              "cases with a traceability matrix and a use case diagram. The requirements cover both modes of "
+              "the system: sample analysis (Mode A) and monitoring (Mode B)."),
         ("h2", "3.1 Stakeholders List (Actors)"),
         ("table", "Stakeholders and actors", ["Stakeholder / actor", "Type", "Interest and responsibilities"], [
-            ["SOC Analyst (Tier-1)", "Primary actor", "Submits samples, reads verdicts and evidence, exports reports, labels samples, compares with VirusTotal."],
-            ["Senior Analyst / Incident Responder", "Primary actor", "Reviews escalated cases, approves detonation in the isolated VM, retrains the model, reviews the audit log."],
-            ["System Administrator", "Primary actor", "Deploys and configures MalSight, native tools, the VM backend and API keys."],
-            ["SOC Manager", "Stakeholder", "Needs faster triage, fewer false positives and auditable decisions."],
-            ["Project Supervisor / Evaluators", "Stakeholder", "Approve live-malware handling; assess correctness and methodology."],
-            ["Orchestrator agent", "System actor", "Plans and runs the analysis, records every decision."],
-            ["Analysis tools (capa, FLOSS, Ghidra, YARA, DIE, oletools)", "Secondary actor", "Produce evidence when invoked."],
-            ["VirusTotal", "External system", "Returns engine detections for a hash, on request."],
-            ["Claude API (optional)", "External system", "Writes a richer narrative from evidence only, when enabled."],
-            ["Dataset providers (EMBER, EMBER2024)", "External stakeholder", "Provide labelled feature data for training."],
-        ], [1.9, 1.2, 3.4]),
+            ["SOC analyst", "Primary actor", "Submits files, follows and reads investigations, exports reports, "
+             "reviews alerts and AI-driven behaviour."],
+            ["Senior analyst", "Primary actor", "Also approves live execution in the VM, labels samples, "
+             "retrains the model and reviews the audit log."],
+            ["Administrator", "Primary actor", "Installs and configures MalSight, native tools, the VM, keys and "
+             "sensors; checks VM isolation."],
+            ["Monitoring sensor", "System actor", "Watches folders, sends file events and hands new programs or "
+             "scripts to the server."],
+            ["Orchestrator agent", "System actor", "Plans and runs each investigation and records every "
+             "decision."],
+            ["Analysis VM", "Secondary actor", "Isolated Windows 10 machine that runs approved samples and "
+             "returns Sysmon and collector events."],
+            ["SOC manager", "Stakeholder", "Wants faster triage, fewer false alarms and decisions that can be "
+             "audited."],
+            ["Supervisor and evaluators", "Stakeholder", "Approve the handling of malware and judge the method "
+             "and results."],
+        ], [1.6, 1.2, 3.7]),
+        ("p", "The system has no login, so the three human roles describe who does what; MalSight does not "
+              "enforce them. This is stated again in Chapter 5."),
 
         ("h2", "3.2 System Requirements"),
         ("h3", "3.2.1 Functional Requirements"),
-        ("p", "Table 3.2 lists the functional requirements. Priority *High* marks requirements needed for the core "
-              "investigation; *Medium* marks requirements that extend it."),
-        ("table", "Functional requirements", ["ID", "Requirement", "Description", "Priority"],
+        ("p", "Table 3.2 lists the functional requirements. Each one states what the system shall do. High "
+              "priority marks requirements needed for an investigation or a detection; Medium marks requirements "
+              "that support them. FR-01 to FR-29 cover static and dynamic analysis, FR-30 to FR-37 file integrity "
+              "monitoring, alerts and Sigma rules, FR-38 to FR-43 reporting and management, FR-44 to FR-47 "
+              "LLM-enabled malware, and FR-48 scheduled tasks in the VM."),
+        ("table", "Functional requirements (the system shall ...)", ["ID", "Requirement", "Description",
+                                                                     "Priority"],
          [list(r) for r in FR], [0.6, 1.3, 3.9, 0.7]),
         ("h3", "3.2.2 Non-Functional Requirements"),
         ("table", "Non-functional requirements", ["ID", "Quality attribute", "Requirement"],
          [list(r) for r in NFR], [0.7, 1.3, 4.5]),
 
         ("h2", "3.3 Software Development Life Cycle Model"),
-        ("p", "MalSight was developed with an **incremental and iterative model**. The full system was divided into "
-              "increments that each delivered working, tested functionality; every increment passed through "
-              "requirements, design, implementation, automated testing and manual verification before the next "
-              "began, and feedback from testing on real files fed into the next iteration."),
-        ("p", "This model was chosen over the waterfall model because the requirements of a research system evolve: "
-              "testing on real software revealed false alarms that changed the correlation rules, and the decision "
-              "to add document and script pipelines was made after the PE pipeline worked. It was chosen over a "
-              "pure prototyping model because each increment had to be secure and production-quality: the platform "
-              "handles live malware, so security controls could not be added later."),
+        ("p", "MalSight was built with an incremental and iterative model. The system was divided into "
+              "increments, each of which delivered working and tested functions. Every increment went through "
+              "requirements, design, implementation, automated tests and a manual check before the next one "
+              "started, and what was learned from testing on real files went into the next iteration."),
+        ("p", "The waterfall model was not suitable because the requirements changed during the project. Tests "
+              "on real software showed false alarms that changed the correlation rules, the document and script "
+              "pipelines were added after the PE pipeline worked, and the supervisor's feedback in FYP-II added "
+              "the detection engines. A throw-away prototype was not suitable either, because the platform "
+              "handles live malware and its security controls had to be in place from the first increment."),
         ("table", "Development increments", ["Increment", "Deliverable", "Verification"], [
-            ["1", "Secure intake, sealing vault, PE static pipeline with native tools", "Inert C test corpus, 124 checks"],
+            ["1", "Secure intake, encrypted vault, PE static pipeline with native tools", "Inert C test corpus"],
             ["2", "Orchestrator agent, evidence assessment, escalation", "Agent unit tests, decision path review"],
             ["3", "Feature schema, ML classifier, SHAP", "EMBER 2018 time-split evaluation"],
-            ["4", "Correlation, ATT&CK, IOCs, narrative, reports, dashboard", "Clean-software false-alarm sweep"],
+            ["4", "Correlation, ATT&CK, indicators, narrative, reports, dashboard", "False-alarm sweep on clean "
+             "software"],
             ["5", "Office, PDF and script pipelines", "134, 175 and 195 acceptance checks"],
-            ["6", "Agent transparency (live trace), VirusTotal comparison, rule refinement from a real trojan", "Trace tests; real sample comparison"],
-            ["7", "EMBER2024 training and model comparison", "Later-period test set and challenge set"],
-            ["8", "Approval-gated VMware dynamic analysis", "Isolation pre-flight; harmless-file detonation first"],
-        ], [0.9, 3.5, 2.1]),
+            ["6", "Live agent trace, rules refined on a real trojan", "Trace tests, real sample analysis"],
+            ["7", "EMBER2024 training, comparison and tuning", "Later test weeks and challenge set"],
+            ["8", "Approval-gated VMware dynamic analysis", "Isolation check, harmless programs first"],
+            ["9", "Event store and FIM engine with signed baseline and decoys", "FIM unit tests"],
+            ["10", "Ransomware engine, harmless simulator and benign workloads (Mode B)", "40 attack and 40 benign "
+             "runs"],
+            ["11", "FIM and ransomware detection inside the analysis VM (Mode A)", "9 attack and 6 benign runs in "
+             "the VM"],
+            ["12", "Behaviour engine: own ETW collector, 15 YAML rules, risk score", "16 attack and 10 benign runs "
+             "in the VM"],
+            ["13", "Sigma rules and alert console", "Sigma rule tests"],
+            ["14", "LLM-enabled malware: AI-service finder and stand-in AI service", "21 runs in the VM, 12,471 "
+             "ordinary files"],
+            ["15", "Evaluation on real malware; VM disk guard and power-off check", "55 real samples, static and "
+             "in the VM"],
+        ], [0.9, 3.6, 2.0]),
 
         ("h2", "3.4 Use Case Descriptions"),
-        ("p", "The fully dressed descriptions of the principal use cases follow. The remaining use cases (view "
-              "investigation, search, re-analyse, review audit log, configure, use the REST API) follow the same "
-              "pattern and appear in the use case diagram and the traceability matrix."),
+        ("p", "The main use cases are described in full below. The other use cases (follow the agent live, review "
+              "an investigation, export a report, search, re-analyse, label, retrain, review the audit log and "
+              "check VM isolation) follow the same pattern and are shown in the use case diagram and the "
+              "traceability matrix."),
     ]
     for uid, name, actors, pre, steps, alt, post in UC:
         rows = [["Use case ID", uid], ["Name", name], ["Actors", actors], ["Pre-condition", pre],
@@ -165,29 +295,45 @@ def ch3_blocks():
 
     b += [
         ("h3", "3.4.1 Requirement Traceability Matrix"),
-        ("p", "Table 3.12 traces each objective of Chapter 1 to the functional requirements, the use cases that "
-              "realise them and the tests that verify them."),
-        ("table", "Requirement traceability matrix", ["Objective", "Functional requirements", "Use cases", "Verified by"], [
-            ["O1 Automated safe pipeline", "FR-01 to FR-06", "UC-01, UC-02", "test_security, test_archive, acceptance tests"],
-            ["O2 Multi-source extraction", "FR-07, FR-11 to FR-13", "UC-02", "Static, Office, PDF and script acceptance (628 checks)"],
-            ["O3 Agentic orchestration", "FR-08 to FR-10", "UC-02, UC-04", "test_agent_trace, decision path"],
-            ["O4 Feature vector and ML", "FR-14, FR-15, FR-24", "UC-02, UC-07/12", "test_datasets, EMBER time-split evaluation"],
-            ["O5 Explainable AI", "FR-10, FR-16, FR-21", "UC-03, UC-04", "SHAP tests, trace tests"],
-            ["O6 Reduce false positives", "FR-17, FR-19, FR-20, FR-25", "UC-02, UC-09", "Clean-software sweep, test_corroboration, test_fp_regressions"],
-            ["O7 SOC reporting", "FR-18, FR-22, FR-23, FR-27, FR-28", "UC-03, UC-05, UC-06", "Report renderer tests, web page tests"],
-            ["O8 Controlled dynamic analysis", "FR-26, FR-27", "UC-10/11", "test_vmware_backend, isolation pre-flight"],
-        ], [1.6, 1.6, 1.2, 2.1]),
+        ("p", "The traceability matrix links each objective of Chapter 1 to the functional requirements, the use "
+              "cases that realise them and the tests or measurements that verify them."),
+        ("table", "Requirement traceability matrix", ["Objective", "Functional requirements", "Use cases",
+                                                      "Verified by"], [
+            ["O1 Secure multi-format static analysis", "FR-01 to FR-10, FR-14 to FR-16", "UC-01, UC-18",
+             "Security and archive tests; acceptance on 628 checks"],
+            ["O2 Agentic orchestration", "FR-11 to FR-13, FR-23", "UC-02, UC-18", "Agent and trace tests"],
+            ["O3 Explainable machine learning", "FR-17, FR-18, FR-40", "UC-03, UC-09, UC-10",
+             "EMBER2024 later test weeks; SHAP tests"],
+            ["O4 File integrity monitoring", "FR-30 to FR-33, FR-35", "UC-12, UC-13, UC-14", "FIM tests; signed "
+             "baseline check"],
+            ["O5 Behaviour-based ransomware detection", "FR-28, FR-29, FR-34", "UC-06, UC-13", "monitor-eval "
+             "(Mode B); live runs in the VM"],
+            ["O6 LLM-enabled malware analysis", "FR-44 to FR-47", "UC-08, UC-17", "21 live runs; 12,471 "
+             "ordinary files"],
+            ["O7 SIEM-style console", "FR-34 to FR-37, FR-43", "UC-11, UC-14", "Sigma rule tests, web tests"],
+            ["O8 Controlled dynamic analysis", "FR-24 to FR-27, FR-48", "UC-08, UC-16", "VMware backend tests; "
+             "vm-check"],
+            ["O9 Measurement and SOC reporting", "FR-19 to FR-22, FR-38, FR-39, FR-41, FR-42", "UC-03 to UC-05, "
+             "UC-07, UC-15", "Report renderer tests; evaluation reports"],
+            ["O10 Evaluation on real malware", "FR-02, FR-09, FR-17, FR-19, FR-24", "UC-01, UC-08, UC-18",
+             "55 real samples (Chapter 6)"],
+        ], [1.75, 1.55, 1.2, 2.0]),
 
         ("h2", "3.5 Use Case Design"),
-        ("p", "Figure 3.1 shows the use case diagram. The Senior Analyst specialises the SOC Analyst and adds the "
-              "approval, retraining and audit use cases. Submitting and re-analysing a sample include the agentic "
-              "investigation; requesting dynamic analysis includes the approval step, which the system enforces."),
-        ("figure", D + r"\usecase.png", "Use case diagram of MalSight", 6.0),
+        ("p", "Figure 3.1 shows the use case diagram. The senior analyst is a specialised SOC analyst who can "
+              "also approve live execution, label samples, retrain the model and review the audit log. The "
+              "monitoring sensor is a system actor that sends file events and hands dropped files to the "
+              "server. The analysis VM is a secondary actor in the detonation use case. Submitting, re-analysing, "
+              "approving a live run and the sensor hand-off all include the agent investigation (UC-18), and an "
+              "approved live run includes the detonation and behaviour scoring (UC-06). The system has no "
+              "external actors: no part of an analysis is sent to an outside service."),
+        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 4.6),
 
         ("h2", "3.6 Chapter Summary"),
-        ("p", "This chapter identified ten stakeholders and actors, specified 28 functional and 14 non-functional "
-              "requirements, justified the incremental and iterative life cycle with its eight increments, described "
-              "the principal use cases and traced every objective to requirements, use cases and tests. The next "
-              "chapter presents the design that satisfies these requirements."),
+        ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "
+              "non-functional requirements, explained the incremental and iterative life cycle with its 15 "
+              "increments, described the main use cases of both modes, and traced every objective to "
+              "requirements, use cases and tests. Chapter 4 presents the design that meets these "
+              "requirements.".format(len(FR), len(NFR))),
     ]
     return b

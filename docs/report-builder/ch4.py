@@ -62,19 +62,21 @@ DATA_DICTIONARY = [
         ("evidence_refs, rationale", "JSON / TEXT", "", "Evidence behind the mapping"),
     ]),
     ("dynamic_runs / dynamic_events", [
-        ("backend, simulated, status", "VARCHAR / BOOL", "", "projection or vmware"),
+        ("backend, simulated, status", "VARCHAR / BOOL", "", "vmware; projection when no VM is configured"),
         ("approval_required, approved_by, approved_at, approval_note", "BOOL / VARCHAR / TIMESTAMP / TEXT", "", "Recorded approval"),
         ("vm_name, snapshot, reverted", "VARCHAR / BOOL", "", "VM used and revert confirmation"),
-        ("events: category, operation, process_name, target, offset_ms", "VARCHAR / INT", "FK -> dynamic_runs.id", "Observed Sysmon events"),
+        ("events: category, operation, process_name, target, offset_ms", "VARCHAR / INT", "FK -> dynamic_runs.id", "Observed Sysmon and collector events"),
     ]),
-    ("external_lookups", [
-        ("sample_pk", "INTEGER", "FK -> samples.id", "Sample looked up"),
-        ("provider, status", "VARCHAR", "", "virustotal; found, not_found or error"),
-        ("summary, detections", "JSON", "", "Engines flagged, labels, per-engine names"),
-        ("requested_by, created_at", "VARCHAR / TIMESTAMP", "", "Who asked and when"),
+    ("monitor_sensors / monitor_events / monitor_alerts", [
+        ("sensor_id, hostname, platform, roots", "VARCHAR / JSON", "sensor_id UNIQUE", "Registered sensor and the folders it watches"),
+        ("baseline_digest, baseline_files, decoys", "VARCHAR / INT", "", "Digest of the HMAC-signed baseline; number of files and decoys"),
+        ("events: event_time, category, action, path, old_path", "TIMESTAMP / VARCHAR", "FK -> monitor_sensors.id", "One file change sent by a sensor"),
+        ("events: sha256, real_type, entropy_before, entropy_after, decoy", "VARCHAR / FLOAT / BOOL", "", "Content facts used by the FIM and ransomware engines"),
+        ("alerts: alert_id, engine, title, severity, score, status", "VARCHAR / FLOAT", "alert_id UNIQUE", "Alert, e.g. AL-2026-XXXXX, raised by the fim or ransomware engine"),
+        ("alerts: attack, handoffs, first_event_at, detected_at", "JSON / TIMESTAMP", "", "ATT&CK techniques, linked investigations, time to detect"),
     ]),
     ("audit_log", [
-        ("actor, action", "VARCHAR", "INDEX(action)", "Who did what, e.g. intel.virustotal.lookup"),
+        ("actor, action", "VARCHAR", "INDEX(action)", "Who did what, e.g. dynamic.request or monitor.handoff"),
         ("target_type, target_id", "VARCHAR", "", "Object acted on"),
         ("outcome, source_ip, control", "VARCHAR", "", "Result, origin and security control involved"),
         ("detail, created_at", "JSON / TIMESTAMP", "", "Context and time"),
@@ -82,116 +84,189 @@ DATA_DICTIONARY = [
 ]
 
 
+
+
 def ch4_blocks():
     b = [
         ("cover", 4, "System Design"),
         ("h1", "Chapter 4: System Design"),
-        ("p", "This chapter presents the design of MalSight from the architecture down to the database, using the "
-              "UML views required for the project. All diagrams describe the implemented system."),
+        ("p", "This chapter presents the design of MalSight, from the architecture down to the database, using the "
+              "UML views required by the template. Every diagram describes the system as it is built. The design of "
+              "the three detection engines, which are the project's own work in FYP-II, is explained in Section "
+              "4.1.1."),
 
         ("h2", "4.1 Architecture Diagram"),
-        ("p", "MalSight uses a layered architecture of fifteen components (Figure 4.1). The **presentation layer** "
-              "(web dashboard, REST API, command line) passes files to the **intake layer**, which identifies, hashes "
-              "and seals them and routes each to a pipeline. The **agentic analysis layer** is the core: the "
-              "orchestrator agent runs the pipeline's baseline tools, asks the evidence assessor whether the record "
-              "is sufficient, and chooses further tools or dynamic analysis only to close named gaps. The "
-              "**intelligence layer** turns evidence into features, a model score, SHAP attributions, a correlated "
-              "verdict, ATT&CK mappings, indicators and a narrative. The **output and storage layer** holds the "
-              "sealed vault and the evidence store and renders reports."),
-        ("figure", D + r"\architecture.png", "Layered architecture of MalSight (numbers are component numbers)", 6.5),
-        ("table", "Architectural components", ["#", "Component", "Responsibility", "Module"], [
-            ["1", "Sample input", "Upload, encrypted ZIP intake, validation", "ingest/pipeline.py, web/app.py"],
-            ["2", "Pre-processing", "Magic-byte identification, hashing, sealing", "ingest/magic.py, core/hashing.py"],
-            ["3", "Analysis router", "Pipeline and tool plan per file type and variant", "router/analysis_router.py"],
-            ["4", "Orchestrator agent", "Collect, assess, choose, escalate; records every decision", "agent/orchestrator.py"],
-            ["5", "Static tool layer", "13 tools behind one interface", "tools/"],
-            ["6", "Evidence store", "18 tables, PostgreSQL or SQLite", "db/models.py, db/repository.py"],
-            ["7", "Feature engineering", "Versioned 89-feature schema", "features/"],
-            ["8", "ML classification", "Calibrated XGBoost / Random Forest", "ml/classifier.py"],
-            ["9", "Explainability", "SHAP tree explainer", "ml/explain.py"],
-            ["10", "Evidence assessment", "Sufficiency score and named gaps", "assessment/evaluator.py"],
-            ["11", "Dynamic analysis", "Projection or isolated VMware detonation", "dynamic/sandbox.py"],
-            ["12", "Correlation and intelligence", "Verdict, ATT&CK, IOCs, family, VirusTotal", "intel/"],
-            ["13", "Investigation narrative", "Evidence-grounded insights (local or Claude)", "ai/investigator.py"],
-            ["14", "SOC reporting", "PDF, HTML, JSON", "reporting/"],
-            ["15", "Web dashboard", "Pages, live trace, search, audit", "web/"],
-        ], [0.35, 1.6, 2.7, 1.85]),
+        ("p", "MalSight is a modular monolith: one Python process holds the web server, the JSON API, the agent and "
+              "the detection engines, and analyses run on a thread pool with two workers. The database, the "
+              "analysis VM and the monitoring sensor are separate. Figure 4.1 shows the layers. The presentation "
+              "layer (web console, JSON API and command line) passes files to the intake layer, which identifies, "
+              "hashes and encrypts them and chooses a pipeline. In the agentic analysis layer the orchestrator "
+              "agent runs the pipeline's baseline tools, asks the evidence assessor whether the evidence is "
+              "sufficient, and runs further tools or an approved VM run only to close named gaps. The detection "
+              "engines turn VM telemetry and sensor events into behaviour evidence and alerts. The intelligence "
+              "layer turns all evidence into a model score, SHAP values, a verdict with ATT&CK mappings and "
+              "indicators, and a narrative written by MalSight's own rule-based investigator. No part of an "
+              "analysis is sent to an outside service. The output and storage layer holds the database and renders reports."),
+        ("landscape_figure", D + "/architecture.png", "Layered architecture of MalSight", 9.0),
+        ("table", "Architectural components", ["Component", "Responsibility", "Module"], [
+            ["Sample input and pre-processing", "Upload, encrypted zip, validation, real type, hashes, vault",
+             "ingest/, core/security.py"],
+            ["Analysis router", "Pipeline and tool plan for each file type", "router/analysis_router.py"],
+            ["Orchestrator agent", "Collect, assess, escalate; records every decision", "agent/orchestrator.py"],
+            ["Static tool layer", "14 tools behind one interface, each with a fallback", "tools/"],
+            ["Evidence assessment", "Sufficiency score and named gaps", "assessment/evaluator.py"],
+            ["Features and ML", "EMBER2024 vectors, XGBoost model, SHAP", "features/, ml/"],
+            ["Dynamic analysis", "VMware control, isolation check, approval, revert", "dynamic/sandbox.py, "
+             "dynamic/vmware.py"],
+            ["In-VM FIM", "Lab files and decoys, scans before and after the run", "dynamic/guest_fim.py"],
+            ["Behaviour engine", "Telemetry, features over time windows, 15 rules, risk score", "behaviour/"],
+            ["LLM-malware engine", "Stand-in AI service, hash-chained log, answer-to-action links",
+             "dynamic/llm_lab.py, llm_engine/"],
+            ["Monitoring", "Sensor, signed baseline, ransomware score, alerts, hand-off", "monitor/"],
+            ["Correlation", "Verdict, threat score, ATT&CK, indicators, Sigma matcher", "intel/"],
+            ["Narrative", "Plain-English summary written by MalSight's own rule-based investigator from the stored evidence", "ai/investigator.py"],
+            ["Reporting", "PDF, HTML and JSON from one data structure", "reporting/"],
+            ["Web console", "Pages, live trace, Monitor and alert pages, API", "web/"],
+            ["Database", "20 tables, PostgreSQL or SQLite", "db/"],
+        ], [1.7, 2.9, 1.9]),
+
+        ("h3", "4.1.1 Design of the Detection Engines"),
+        ("p", "File integrity monitoring. For each watched file the sensor stores the path, SHA-256, size, "
+              "modification time, owner, Shannon entropy and real type read from the first bytes. The baseline is "
+              "signed with HMAC-SHA-256 using a key derived from the sensor's secret token, and the server keeps the digest it "
+              "received at registration, so an edited baseline is detected on either side. Changes arrive in real "
+              "time from inotify (ReadDirectoryChangesW on Windows) and from a periodic rescan. A rename is paired "
+              "with its source, and changes in sensitive locations are mapped to ATT&CK, for example the Startup "
+              "folder to T1547 and the hosts file or a web root to T1565."),
+        ("p", "Ransomware in monitoring mode. The detector looks at a 10-second window per sensor and adds the "
+              "weights of the signals present. No single signal except a touched decoy can reach the alert "
+              "threshold of 0.60 alone. A change counts as encryption only when a file of a known type has also "
+              "lost its header: either its content (or its first 4 KB) now looks random, or its entropy rose by "
+              "at least 1.5 bits per byte, which catches intermittent encryption. This is how compressed files are kept from raising alarms."),
+        ("table", "Signal weights of the monitoring ransomware detector", ["Signal", "Weight"], [
+            ["Decoy file touched", "0.70"], ["Encrypted content (entropy rise and header lost)", "0.45"],
+            ["Recovery inhibition command (T1490)", "0.30"], ["Mass modification (more than 20 files in 10 s)", "0.20"],
+            ["Same new extension on many files", "0.15"], ["Same ransom note in many folders", "0.15"],
+        ], [4.5, 1.0]),
+        ("p", "Behaviour engine in the analysis VM. A small C# collector written for this project uses Event "
+              "Tracing for Windows to record which process created, wrote, renamed or deleted each file. Its "
+              "events are joined with Sysmon records and the lab-file scans, and every event is linked to its "
+              "process. Features are computed over windows of 5, 30 and 120 seconds, and each change is placed in "
+              "one of three encryption classes: A (overwritten in place), B (moved, encrypted and moved back) or "
+              "C (encrypted copy written and original deleted). Fifteen YAML rules (RDX-001 to RDX-015) fire on "
+              "these features, and all thresholds are kept in one file. The risk score is 100 x (1 - e^(-S/41)), "
+              "where S is the sum of six capped categories plus a bonus of 10 when three or more categories have "
+              "evidence. A score of 75 or more is Ransomware, 50 to 74 Suspicious and below 50 Benign; a confidence "
+              "below 0.6 gives Inconclusive."),
+        ("table", "Score categories of the behaviour engine", ["Category", "Cap", "Example rules"], [
+            ["File impact", "30 (15 without content or decoy evidence)", "RDX-002 mass high-entropy rewrite, "
+             "RDX-003 mass extension change"],
+            ["Content", "30", "RDX-005 copy, encrypt, delete; RDX-015 slow encryption"],
+            ["Decoy files", "25", "RDX-001 canary file tampered"],
+            ["Recovery", "20", "RDX-004 shadow copy deletion, RDX-007 recovery disabled"],
+            ["Process", "10", "RDX-008 service stop burst, RDX-013 script written then executed"],
+            ["Persistence", "10", "RDX-010 Run key, RDX-011 wallpaper change"],
+        ], [1.3, 2.0, 3.2]),
+        ("p", "LLM-enabled malware. The AI-service finder looks for AI hostnames, API paths, model names, keys and "
+              "prompts in the file; a prompt that asks for code or commands makes the file suspicious. When an "
+              "approved sample names an AI service, the VM's hosts file points that name to the VM itself, a "
+              "certificate is made for that run only, and a stand-in service that speaks the OpenAI and Ollama "
+              "formats answers with harmless marker commands. Every prompt and answer is stored by SHA-256 in a "
+              "hash-chained log. Each answer is then linked to the processes and files that follow within 30 "
+              "seconds: the link is strong when the command line or file contains the answer exactly, and "
+              "inferred when only the time and process match. An answer that is run as a command is a high "
+              "finding (T1059). The VM still has no network adapter."),
 
         ("h2", "4.2 Domain Model"),
-        ("p", "Figure 4.2 shows the conceptual domain. An analyst submits samples; each sample can be analysed in "
-              "several runs (re-analysis creates a new run so history is preserved). A run records agent steps and "
-              "tool executions; each execution produces evidence. A run may have one classification, explained by "
-              "SHAP values, and produces ATT&CK mappings, indicators, at most one dynamic run and any number of "
-              "reports. External lookups belong to the sample rather than the run, because they describe the file, "
-              "not an investigation of it."),
-        ("figure", D + r"\domain.png", "Domain model", 5.8),
+        ("p", "Figure 4.2 shows the main concepts. An analyst submits samples, and each sample can be analysed in "
+              "several runs, so re-analysis keeps the history. A run records agent steps and tool executions, and "
+              "each execution produces evidence. A run may have one classification explained by SHAP values, and "
+              "it produces ATT&CK mappings, indicators, reports and at most one dynamic run. A dynamic run may be "
+              "scored by the behaviour engine and may record AI exchanges. On the monitoring side a sensor sends "
+              "file events and raises alerts; an alert groups events and can hand a sample to the agent."),
+        ("figure", D + "/domain.png", "Domain model", 6.3),
 
         ("h2", "4.3 Entity Relationship Diagram with Data Dictionary"),
-        ("p", "The evidence store has 18 tables (Figure 4.3). `analysis_runs` is the hub: every finding, step, "
-              "classification and report references the run that produced it, which gives every result complete "
-              "provenance. JSON columns hold tool-specific detail so that new tools do not require schema changes. "
-              "The same model runs on PostgreSQL 16 in Docker and on SQLite for single-user use."),
-        ("figure", D + r"\erd.png", "Entity relationship diagram of the evidence store", 6.3),
-        ("p", "The data dictionary of the principal tables follows. Every table also has an integer primary key "
-              "`id` and a `created_at` timestamp."),
+        ("p", "The database has 20 tables (Figure 4.3). analysis_runs is the centre of the analysis side: every "
+              "finding, step, classification and report refers to the run that produced it, so each result can be "
+              "traced. The three monitor tables hold sensors, file events and alerts. JSON columns keep "
+              "tool-specific detail so that a new tool needs no schema change. The same models run on PostgreSQL "
+              "16 in Docker and on SQLite for single-user use; tables are created at start-up and there are no "
+              "migrations."),
+        ("figure", D + "/erd.png", "Entity relationship diagram", 5.6),
+        ("p", "The data dictionary of the main tables follows. Every table also has an integer primary key id and "
+              "a created_at time."),
     ]
     for table_name, rows in DATA_DICTIONARY:
-        b.append(("table", "Data dictionary: {0}".format(table_name), ["Field(s)", "Type", "Constraint", "Description"],
+        b.append(("table", "Data dictionary: {0}".format(table_name), ["Field(s)", "Type", "Constraint",
+                                                                       "Description"],
                   [list(r) for r in rows], [2.1, 1.3, 1.2, 1.9]))
     b += [
         ("h2", "4.4 Class Diagram"),
-        ("p", "Figure 4.4 shows the principal classes. `AnalysisRunner` executes investigations on a bounded thread "
-              "pool and creates an `OrchestratorAgent` per run. The agent keeps an `InvestigationState` and works "
-              "through abstractions: every analysis tool extends `StaticTool` and returns a `StaticToolResult` from "
-              "a `ToolContext`, so adding a tool requires no change to the agent (open/closed principle). Dynamic "
-              "backends (`ProjectionBackend`, `VMwareBackend`) and narrative engines (`LocalInvestigator`, "
-              "`AnthropicInvestigator`) are likewise interchangeable through a common base class."),
-        ("landscape_figure", D + r"\class.png", "Class diagram of the analysis core", 9.0),
+        ("p", "Figure 4.4 shows the main classes. AnalysisRunner runs investigations on a thread pool and creates "
+              "an OrchestratorAgent for each run. The agent keeps an InvestigationState and works through "
+              "abstractions: every analysis tool extends StaticTool and returns a StaticToolResult from a "
+              "ToolContext, so a new tool needs no change to the agent. Dynamic backends and narrative engines "
+              "can be swapped through a common base class in the same way. The VMware backend passes telemetry "
+              "to the BehaviourEngine and, when the sample names an AI service, to the LlmLab with its "
+              "EvidenceStore. On the monitoring side, MonitorService owns a RansomwareDetector, checks the "
+              "sensor's signed Baseline and hands dropped files to the AnalysisRunner."),
+        ("landscape_figure", D + "/class.png", "Class diagram", 9.0),
 
         ("h2", "4.5 Sequence / Collaboration Diagram"),
         ("p", "Figure 4.5 shows the sequence for submitting a sample. The web request returns as soon as the sample "
-              "is sealed and the run queued; the analysis runs on a worker thread. Before each tool starts, the agent "
-              "commits a step marked *running* with the reason for the choice, so the analyst's page can show the "
-              "investigation live. The loop of assessment and escalation repeats until the evidence is sufficient, "
-              "no tool can close the remaining gaps, or the iteration budget is spent."),
-        ("figure", D + r"\sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
+              "is encrypted and the run created; the analysis runs on a worker thread. Before each tool starts, the "
+              "agent saves a step marked running, with the reason for the choice, so the analyst's page can show "
+              "the investigation live. Assessment and escalation repeat until the evidence is sufficient, no tool "
+              "can close the remaining gaps, or eight rounds have been used. If a senior analyst approved a live "
+              "run, the agent performs it before classification and adds the behaviour and AI evidence."),
+        ("figure", D + "/sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
 
         ("h2", "4.6 Activity Diagram"),
-        ("p", "Figure 4.6 shows the investigation workflow as an activity diagram, including the decision points of "
-              "the agent loop: whether the evidence is sufficient, whether tools remain that could close the named "
-              "gaps, and whether approved dynamic analysis is available."),
-        ("figure", D + r"\activity.png", "Activity diagram of an investigation", 3.3),
+        ("p", "Figure 4.6 shows the investigation as an activity diagram, with the decision points of the agent "
+              "loop: whether the evidence is sufficient, whether tools remain that could close the named gaps, and "
+              "whether an approved dynamic run is available."),
+        ("figure", D + "/activity.png", "Activity diagram of an investigation", 3.0),
 
         ("h2", "4.7 State Transition Diagram"),
-        ("p", "Figure 4.7 shows the states of an analysis run. A run is queued when its sample is sealed, runs through "
-              "collecting, assessing, escalating, weighing and concluding sub-states, and ends completed or failed. "
-              "A run left queued or running by a server restart is closed as failed at start-up with an explanation, "
-              "rather than appearing to run forever. Re-analysis creates a new run."),
-        ("figure", D + r"\state.png", "State transition diagram of an analysis run", 6.0),
+        ("p", "Figure 4.7 shows the states of an analysis run. A run is queued when its sample is encrypted, goes "
+              "through collecting, assessing, escalating, weighing and concluding, and ends completed or failed. A "
+              "run left queued or running by a server restart is closed as failed at start-up with an explanation "
+              "and can be re-analysed."),
+        ("figure", D + "/state.png", "State transition diagram of an analysis run", 6.0),
 
         ("h2", "4.8 Component Diagram"),
         ("p", "Figure 4.8 shows the software components (Python packages) and their dependencies. Native tools are "
               "reached only through the execution guard (security control SC-2), and the vault (SC-1) and path "
-              "containment (SC-3) live in `malsight.core`."),
-        ("figure", D + r"\component.png", "Component diagram", 6.5),
+              "checks (SC-3) are in malsight.core. The packages added in FYP-II are malsight.behaviour, "
+              "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic."),
+        ("figure", D + "/component.png", "Component diagram", 6.5),
 
         ("h2", "4.9 Deployment Diagram"),
-        ("p", "Figure 4.9 shows the deployment. MalSight runs in two Docker containers (application and PostgreSQL) on "
-              "the analyst workstation, bound to 127.0.0.1. Sample material lives on a named volume that the web "
-              "server never serves; encrypted sample archives are mounted read-only. For dynamic analysis a native "
-              "run controls a Windows 10 VM in VMware Workstation through `vmrun`; the VM shares an isolated host-only "
-              "network (VMnet3, no host adapter) with a Kali VM running INetSim. VirusTotal is contacted over HTTPS "
-              "only when an analyst requests a hash lookup."),
-        ("figure", D + r"\deployment.png", "Deployment diagram", 6.5),
+        ("p", "Figure 4.9 shows the deployment. In the normal set-up MalSight runs in two Docker containers "
+              "(application and PostgreSQL 16) on the analyst's workstation, published only on 127.0.0.1:8000. The "
+              "application container runs as user 10001 with all Linux capabilities dropped. Live VM analysis "
+              "needs VMware on the host, so for it the server is started directly on the host (port 8001) and "
+              "controls the Windows 10 VM with vmrun (VMware Workstation 17.6.4 on Ubuntu). The VM has no network "
+              "adapter and there is no second VM or simulated internet. Sysmon 15.3 with PowerShell script-block "
+              "logging, the ETW collector and the stand-in AI service run inside it. Before a run the server "
+              "checks that at least 8 GB is free on the VM's drive; after a run it powers the VM off, confirms "
+              "that the VM process has stopped and reverts to the snapshot clean-baseline. The monitoring sensor "
+              "runs on a separate monitored machine and sends events, heartbeats and dropped files to the server "
+              "over HTTP with a shared token. No external cloud service is part of the deployment."),
+        ("figure", D + "/deployment.png", "Deployment diagram", 6.5),
 
         ("h2", "4.10 Data Flow Diagram (Level 0 & 1)"),
-        ("p", "Figure 4.10 is the context diagram (level 0): analysts send samples, labels and queries and receive "
-              "verdicts, evidence and reports; a senior analyst supplies detonation approvals; VirusTotal receives "
-              "only hashes. Figure 4.11 decomposes the system into six processes and four data stores."),
-        ("figure", D + r"\dfd0.png", "Data flow diagram, level 0 (context)", 5.5),
-        ("figure", D + r"\dfd1.png", "Data flow diagram, level 1", 5.6),
-        ("p", "Two properties are visible in the level-1 diagram. First, sample bytes leave the vault (D1) only "
-              "into memory for process 3.0, never back to an executable file. Second, every process that changes "
-              "state also writes to the audit log (D4), which supports the accountability goals in Chapter 5."),
+        ("p", "Figure 4.10 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
+              "changes and receive verdicts, evidence, alerts and reports. A senior analyst supplies approvals for "
+              "live execution. The sensor sends file events and dropped files, the analysis VM exchanges an "
+              "approved sample for telemetry. There is no external service in the diagram. Figure 4.11 breaks the "
+              "system into eight processes and five data stores."),
+        ("figure", D + "/dfd0.png", "Data flow diagram, level 0 (context)", 6.0),
+        ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 6.3),
+        ("p", "Two properties can be seen in the level-1 diagram. Sample bytes leave the vault (D1) only into "
+              "memory for analysis, or to the isolated VM after approval; they are never written back as a "
+              "runnable file on the host. And the processes that change state also write to the audit log (D4), "
+              "which supports the accountability goals in Chapter 5."),
     ]
     return b

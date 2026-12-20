@@ -68,6 +68,32 @@ class "Audit Entry" as Audit {
   actor
 }
 
+class "Monitoring Sensor" as Sensor {
+  sensor id, watched folders
+  signed baseline digest, decoys
+}
+class "File Event" as FEvent {
+  action, path, real type
+  entropy before / after
+}
+class "Alert" as Alert {
+  engine, score, severity
+  ATT&CK techniques, status
+}
+class "Behaviour Result" as Beh {
+  risk score 0-100, class A/B/C
+  rules fired, confidence
+}
+class "AI Exchange" as AIx {
+  prompt, answer
+  linked action, link strength
+}
+Sensor "1" -- "*" FEvent : sends >
+Sensor "1" -- "*" Alert : raises >
+Alert "1" -- "*" FEvent : groups >
+Alert "1" -- "*" Sample : hands off >
+Dyn "1" -- "0..1" Beh : scored as >
+Dyn "1" -- "*" AIx : records >
 Analyst "1" -- "*" Sample : submits >
 Sample "1" -- "*" Run : analysed in >
 Run "1" -- "*" Step : records >

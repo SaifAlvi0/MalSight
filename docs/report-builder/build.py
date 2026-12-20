@@ -58,13 +58,33 @@ CHAPTERS = [
     ("Chapter 06 Implementation", ch6.ch6_blocks),
 ]
 
+def to_pdf(path):
+    """Convert a Word file to PDF with LibreOffice, when it is installed."""
+    import shutil
+    import subprocess
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    if office:
+        subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", os.path.dirname(path), path],
+                       check=False, capture_output=True, timeout=300)
+
+
 if __name__ == "__main__":
-    for name, blocks in CHAPTERS:
+    # python build.py            -> all chapters and the combined report
+    # python build.py 1 3 --pdf  -> only Chapters 1 and 3, each also as PDF
+    wanted = {int(a) for a in sys.argv[1:] if a.isdigit()}
+    pdf = "--pdf" in sys.argv
+    for number, (name, blocks) in enumerate(CHAPTERS, 1):
+        if wanted and number not in wanted:
+            continue
         b = docbuild.Builder()
         b.add(blocks())
         references(b)
         b.save(os.path.join(OUT, name + ".docx"))
+        if pdf:
+            to_pdf(os.path.join(OUT, name + ".docx"))
         print("saved", name)
+    if wanted:
+        sys.exit(0)
     b = docbuild.Builder()
     title_page(b)
     b.toc()
@@ -73,4 +93,6 @@ if __name__ == "__main__":
     b.pagebreak()
     references(b)
     b.save(os.path.join(OUT, "MalSight FYP-II Report (Chapters 1-6).docx"))
+    if pdf:
+        to_pdf(os.path.join(OUT, "MalSight FYP-II Report (Chapters 1-6).docx"))
     print("saved combined")

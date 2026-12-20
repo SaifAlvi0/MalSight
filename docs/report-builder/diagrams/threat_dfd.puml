@@ -10,32 +10,35 @@ skinparam rectangle {
 rectangle "Analyst" as A
 rectangle "Untrusted sample\n(attacker-controlled bytes)" as M
 
-rectangle "TB1: Browser to server (localhost only)" <<boundary>> {
+rectangle "TB1: Browser to server (127.0.0.1 only, no login)" <<boundary>> {
   rectangle "Web app / API" as W
 }
 rectangle "TB2: Application to stored data" <<boundary>> {
-  database "Vault (sealed)" as V
-  database "Evidence DB" as DB
+  database "Vault (AES-256-GCM)" as V
+  database "Database\n(evidence, alerts, audit)" as DB
 }
-rectangle "TB3: Parser / tool sandbox" <<boundary>> {
-  rectangle "Native tools via exec guard\n(timeouts, allowlist, scrubbed env)" as T
+rectangle "TB3: Parser / tool boundary" <<boundary>> {
+  rectangle "Native tools via exec guard\n(no shell, allow-list, limits)" as T
   rectangle "In-process parsers\n(LIEF, pefile, oletools, pypdf)" as Pz
 }
-rectangle "TB4: Detonation VM (isolated VMnet3)" <<boundary>> {
-  rectangle "Windows 10 VM" as VM
+rectangle "TB4: Host to analysis VM" <<boundary>> {
+  rectangle "Windows 10 VM, no network adapter\nSysmon, ETW collector,\nstand-in AI service (127.0.0.1)" as VM
+  storage "Host disk holding the VM\n(8 GB free-disk check)" as HD
 }
-rectangle "TB5: Internet" <<boundary>> {
-  rectangle "VirusTotal API" as VT
+rectangle "TB5: Monitored machine to server" <<boundary>> {
+  rectangle "Sensor\n(HMAC-signed baseline, decoys,\nheartbeat)" as S
 }
 
 A --> W : HTTP request
 M --> W : upload
-W --> V : seal
+S --> W : register, events, dropped files\n(token, 8 MB / 5,000 events per batch)
+W --> V : encrypt
 W --> DB : records
 V --> Pz : bytes in memory
 V --> T : temporary non-executable copy
 T --> DB : evidence
 Pz --> DB : evidence
-W --> VM : approved detonation only
-W --> VT : hash only
+W --> VM : approved sample only\n(vmrun)
+VM --> W : telemetry, prompts
+VM --> HD : change disk grows\nwith what the sample writes
 @enduml

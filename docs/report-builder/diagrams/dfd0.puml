@@ -3,12 +3,14 @@
 left to right direction
 rectangle "SOC Analyst" as A
 rectangle "Senior Analyst" as S
-rectangle "VirusTotal" as VT
-circle "0\nMalSight" as P
-A --> P : sample / encrypted zip,\nlabels, queries
-P --> A : verdict, evidence, ATT&CK,\nIOCs, trace, reports
-S --> P : detonation approval
+rectangle "Monitoring sensor" as M
+rectangle "Analysis VM" as V
+usecase "0\nMalSight" as P
+A --> P : file / encrypted zip,\nlabels, queries, alert status
+P --> A : verdict, evidence, ATT&CK,\nIOCs, trace, alerts, reports,\nlinked investigations
+S --> P : approval for live execution
 P --> S : audit log, behaviour report
-P --> VT : SHA-256 (on request)
-VT --> P : engine detections
+M --> P : registration (token), file events,\nbaseline digest, heartbeat,\ndropped files
+P --> V : approved sample, lab files,\nAI-service answers
+V --> P : Sysmon and ETW events,\nscans, prompts
 @enduml

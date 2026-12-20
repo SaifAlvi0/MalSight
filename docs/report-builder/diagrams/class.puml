@@ -52,11 +52,12 @@ class StaticToolResult {
   version : str
 }
 
-class "Concrete tools (13)" as Concrete {
+class "Concrete tools (14)" as Concrete {
   reputation, DIE, LIEF, pefile
   YARA, FLOSS, capa, UPX unpack
   Ghidra, similarity
   oletools, PDF, script
+  ai_service
 }
 class AssessmentResult {
   sufficiency_score : float
@@ -86,10 +87,44 @@ abstract class DynamicBackend {
 }
 class ProjectionBackend
 class VMwareBackend
+class BehaviourEngine {
+  rules : list<Rule>
+  +analyse(telemetry) : BehaviourResult
+}
+class BehaviourResult {
+  score : int
+  verdict : str
+  encryption_class : str
+  rules_fired : list
+  confidence : float
+}
+class LlmLab {
+  +find_endpoints(findings)
+  +start() / stop()
+  +analyse(events) : AiCase
+}
+class EvidenceStore {
+  +add(prompt, answer)
+  +verify() : bool
+}
+class MonitorService {
+  +register(sensor)
+  +ingest(events) : list<Alert>
+  +handoff(file) : run
+}
+class RansomwareDetector {
+  window_s : 10
+  threshold : 0.60
+  +observe(event) : Incident
+}
+class Baseline {
+  files : dict
+  signature : HMAC
+  +compare(snapshot) : changes
+}
 class LocalInvestigator {
   +investigate(context) : list<Insight>
 }
-class AnthropicInvestigator
 class ReportService {
   +generate(run, fmt) : Report
 }
@@ -109,6 +144,12 @@ OrchestratorAgent --> DynamicBackend
 DynamicBackend <|-- ProjectionBackend
 DynamicBackend <|-- VMwareBackend
 OrchestratorAgent --> LocalInvestigator
-LocalInvestigator <|-- AnthropicInvestigator
 ReportService ..> CorrelationResult
+VMwareBackend --> BehaviourEngine : telemetry
+BehaviourEngine ..> BehaviourResult : returns
+VMwareBackend --> LlmLab : if AI service named
+LlmLab *-- EvidenceStore
+MonitorService *-- RansomwareDetector
+MonitorService --> Baseline : checks digest
+MonitorService --> AnalysisRunner : hand-off
 @enduml
