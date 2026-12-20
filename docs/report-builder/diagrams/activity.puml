@@ -24,7 +24,7 @@ repeat
   if (Tools left?) then (yes)
     :Run escalation tools;
   elseif (Behaviour needed and\ndynamic approved?) then (yes)
-    :Detonate in isolated VM\n(or project behaviour);
+    :Check disk space and isolation,\ndetonate in the isolated VM,\nscore behaviour, revert;
   else (no)
     :Record gaps;
     break

@@ -1,35 +1,39 @@
 # FYP-II report builder
 
-Builds Chapters 1-6 of the FYP-II report as Word files, plus one combined
-report, on top of the approved FYP-I Word template.
+Builds the full FYP-II report and each of its nine chapters as Word files,
+in the plain layout of the department's final report template
+(FYP-grandFinal): US Letter, 1 inch margins, Times New Roman 12, no page header,
+"Department of Computer Science, Air University Multan"
+and the page number in the footer, and figures and tables numbered through
+the whole report. No Word template file is needed any more.
 
 | File | Content |
 |---|---|
-| `docbuild.py` | Word styles, numbering, tables, figures, captions, contents field |
+| `docbuild.py` | Page layout, styles, tables, figures, global captions, contents lists |
+| `front.py` | Front pages: title pages, approval and proposal forms, defence sheet, attestation, completion certificate, binding form, plagiarism notice, dedication, acknowledgement, abstract. Student details are at the top |
 | `ch1_2.py` | Chapters 1-2 and the reference list |
-| `ch3.py` ... `ch6.py` | Chapters 3-6. Chapter 6 reads the ML results from `runs/*/results.json` |
-| `build.py` | Title page, contents, all chapters, references |
+| `ch3.py` ... `ch9.py` | Chapters 3-9 (7 Business Plan, 8 Testing & Evaluation, 9 Conclusion) |
+| `build.py` | Builds the full report and the separate chapters |
+| `assets/` | University logo and Bismillah image, taken from the template |
 | `diagrams/` | PlantUML / Graphviz sources and the rendered PNGs |
 | `shots/` | Screenshots of the running system |
 
-Needs `python-docx` and `Pillow`. Paths can be changed with environment variables:
+Needs `python-docx` and `Pillow`. LibreOffice and `pdftotext` (poppler) are
+optional: with them `--pdf` writes PDFs and the contents lists get their page
+numbers; without them, open the Word file, right-click each list and choose
+Update Field.
 
 | Variable | Default |
 |---|---|
-| `MALSIGHT_REPORT_TEMPLATE` | `D:\FYP approved\approved\Chapter 01 & 02 for FYP-I.docx` |
 | `MALSIGHT_REPORT_OUT` | `D:\FYP approved\FYP-II` |
-| `MALSIGHT_RUNS` | `E:\Malsight\data\ml_lab\runs` |
 | `MALSIGHT_IMAGES` | `E:\Malsight\docs\images` (screenshots used in Chapter 6) |
-
-On Ubuntu, for example:
 
 ```bash
 pip install python-docx pillow
-export MALSIGHT_REPORT_TEMPLATE="/mnt/d/FYP approved/approved/Chapter 01 & 02 for FYP-I.docx"
 export MALSIGHT_REPORT_OUT=~/report && mkdir -p ~/report
-export MALSIGHT_RUNS=~/MalSight/data/report-runs   # links ember2018, dotnet, pe
-export MALSIGHT_IMAGES=/mnt/e/Malsight/docs/images
-python docs/report-builder/build.py
+python docs/report-builder/build.py --pdf          # full report and all chapters
+python docs/report-builder/build.py 3 8 --pdf      # only Chapters 3 and 8
+python docs/report-builder/build.py --full --pdf   # only the full report
 ```
 
 Diagrams are rendered with PlantUML (`PLANTUML_LIMIT_SIZE=8192`) and Graphviz.
