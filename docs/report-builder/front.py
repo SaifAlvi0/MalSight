@@ -22,6 +22,16 @@ STUDENTS = [
     ("Saif Ur Rehman Alvi", "233629", "3.11", "", "BSCYS-Fall-2023"),
     ("Usaid Riaz", "233662", "", "", "BSCYS-Fall-2023"),
 ]
+
+# Contact numbers and any missing CGPA stay out of git (the repository is
+# public): put them in students.local.json next to this file, for example
+# {"233662": {"cgpa": "2.82", "contact": "+92 ..."}}. That file is ignored.
+_LOCAL = Path(__file__).resolve().parent / "students.local.json"
+if _LOCAL.is_file():
+    import json
+    _extra = json.loads(_LOCAL.read_text(encoding="utf-8"))
+    STUDENTS = [(n, r, _extra.get(r, {}).get("cgpa") or c, _extra.get(r, {}).get("contact") or t, b)
+                for n, r, c, t, b in STUDENTS]
 DEGREE = "BSCYS"
 SESSION = "2023 - 2027"
 SUPERVISOR = "Abdul Qadeer"
