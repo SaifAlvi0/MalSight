@@ -290,7 +290,7 @@ class Builder:
             section.different_first_page_header_footer = False
         else:
             section = self.doc.sections[0]
-        self._header(section, REPORT_TITLE)
+        self._header(section, "")  # no page header (students asked on 20 Dec)
         self._footer(section)
 
     # ------------------------------------------------------------ inline text

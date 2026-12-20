@@ -2,8 +2,8 @@
 
 Builds the full FYP-II report and each of its nine chapters as Word files,
 in the plain layout of the department's final report template
-(FYP-grandFinal): US Letter, 1 inch margins, Times New Roman 12, the project
-title in the header, "Department of Computer Science, Air University Multan"
+(FYP-grandFinal): US Letter, 1 inch margins, Times New Roman 12, no page header,
+"Department of Computer Science, Air University Multan"
 and the page number in the footer, and figures and tables numbered through
 the whole report. No Word template file is needed any more.
 
