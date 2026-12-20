@@ -528,6 +528,7 @@ class GuestFimResult:
     summary: dict
     ransomware: dict
     dynamic_events: list             # DynamicReport events
+    routine_paths: frozenset = frozenset()   # Windows' own scheduled-task updates
 
 
 def analyse(before: GuestScan, after: GuestScan, commands: list | None = None,
@@ -602,7 +603,31 @@ def analyse(before: GuestScan, after: GuestScan, commands: list | None = None,
         if encrypted else None,
     }
     return GuestFimResult(events=events, summary=summary, ransomware=ransomware,
-                          dynamic_events=_to_dynamic_events(events, summary, ransomware, origin, tasks))
+                          dynamic_events=_to_dynamic_events(events, summary, ransomware, origin, tasks),
+                          routine_paths=frozenset(e.path for e in events if id(e) in routine))
+
+
+def monitor_relay(before: GuestScan, result: GuestFimResult, commands: list | None = None) -> dict:
+    """The run's file changes and command lines in the Monitor's event format,
+    oldest first, with the size of the baseline they were measured against."""
+    events = []
+    for e in result.events:
+        fim = e.to_dict()
+        if e.path in result.routine_paths:
+            # Windows updating its own scheduled task (judged by what the task
+            # runs): kept as an event, but not an ATT&CK location change.
+            fim["attack"] = []
+        events.append({"kind": "file", "fim": fim})
+    events += [{"kind": "command", "command": cmd, "timestamp": ts, "action": "command",
+                "source": "sysmon (analysis VM)"}
+               for ts, cmd in (commands or []) if ts is not None]
+    events.sort(key=lambda i: i["fim"]["timestamp"] if i["kind"] == "file" else i["timestamp"])
+    digest = hashlib.sha256("\n".join(
+        "{0} {1}".format(path, record.sha256) for path, record in sorted(before.files.items())
+    ).encode("utf-8")).hexdigest()
+    return {"baseline_files": len(before.files),
+            "decoys": sum(1 for record in before.files.values() if record.decoy),
+            "baseline_digest": digest, "events": events}
 
 
 def _short(path: str) -> str:

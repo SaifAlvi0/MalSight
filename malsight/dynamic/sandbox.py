@@ -64,6 +64,9 @@ class DynamicReport:
     vm_name: str | None = None
     snapshot: str | None = None
     reverted: bool = False
+    # The VM's file changes for the Monitor (sensor "win10-sandbox"); not stored
+    # with the run, relayed once by the orchestrator.
+    monitor_relay: dict | None = field(default=None, repr=False)
 
     def counts(self) -> dict:
         tally = {"process": 0, "network": 0, "registry": 0, "file": 0, "other": 0}

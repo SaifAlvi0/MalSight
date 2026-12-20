@@ -121,8 +121,9 @@ Two modes:
 - Add new assets and threats of the new parts:
   - **Sensor and its API**: token theft or a fake sensor (Spoofing); forged events
     (Tampering); event flooding (DoS, body limit 8 MB, 5,000 events per batch).
-  - **Baseline tampering**: attacker edits the baseline to hide changes -> HMAC signature with
-    a key from the SC-1 vault plus the server-side digest check, which raises a tamper alert.
+  - **Baseline tampering**: attacker edits the baseline to hide changes -> HMAC-SHA-256 signature
+    with a purpose-bound key derived from the sensor token (HMAC(token, "malsight/fim-baseline/v1"))
+    plus the server-side digest check, which raises a tamper alert.
   - **Decoys**: ransomware that skips decoy-like files (measured: still detected, later).
   - **Detonation VM**: a sample filled the host drive (about 44 GB in minutes) and a failed
     stop left the VM running. Mitigations built and tested: refuse to detonate under 8 GB

@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MalSight: complete defence preparation guide</title>
+<style>
+:root{--ink:#141822;--soft:#3d4555;--mut:#6b7383;--line:#dde0e6;--tint:#f4f5f7;--red:#c8202f;--redt:#fbe7e9;--teal:#16806f;--tealt:#e2f3ef;--amber:#b87800;--ambt:#fdf3dd;--blue:#1f5fbf;--bluet:#e6eefb;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;font:16px/1.6 "Segoe UI",Calibri,system-ui,sans-serif;color:var(--ink);background:#fff}
+nav{position:fixed;top:0;left:0;bottom:0;width:270px;overflow-y:auto;background:var(--ink);color:#cfd4dd;padding:20px 16px 40px;font-size:14px}
+nav b{display:block;color:#fff;font-size:17px;margin-bottom:4px}
+nav .sub{color:#8b93a3;font-size:12px;margin-bottom:16px}
+nav a{display:block;color:#cfd4dd;text-decoration:none;padding:3px 8px;border-radius:5px}
+nav a:hover{background:#262c3a;color:#fff}
+nav a.l2{padding-left:22px;font-size:13px;color:#9aa2b1}
+nav .grp{margin:14px 0 4px;color:#e8a317;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+main{margin-left:270px;padding:28px 48px 80px;max-width:1180px}
+h1{font-size:34px;line-height:1.2;margin:0 0 6px}
+h2{font-size:26px;margin:56px 0 10px;padding-top:14px;border-top:3px solid var(--ink)}
+h3{font-size:20px;margin:34px 0 8px}
+h4{font-size:16px;margin:20px 0 6px}
+p{margin:8px 0}
+.lead{font-size:18px;color:var(--soft)}
+.muted{color:var(--mut)}
+.small{font-size:14px}
+code,.mono{font-family:var(--mono);font-size:.9em;background:var(--tint);padding:1px 5px;border-radius:4px}
+pre{font-family:var(--mono);font-size:13px;background:#0f131b;color:#dfe4ee;padding:14px 16px;border-radius:8px;overflow-x:auto;line-height:1.5}
+table{border-collapse:collapse;width:100%;margin:10px 0 16px;font-size:14.5px}
+th{background:var(--ink);color:#fff;text-align:left;padding:7px 10px;font-weight:600}
+td{border-bottom:1px solid var(--line);padding:7px 10px;vertical-align:top}
+tr:nth-child(even) td{background:#fafbfc}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:14px 0}
+.card{background:var(--tint);border-radius:10px;padding:14px 16px}
+.card .v{font-size:30px;font-weight:700;color:var(--red);line-height:1.1}
+.card .l{font-size:13.5px;color:var(--soft)}
+.card.teal .v{color:var(--teal)}
+.card.ink .v{color:var(--ink)}
+.box{border-radius:10px;padding:14px 18px;margin:14px 0}
+.say{background:var(--redt);border-left:0}
+.say::before{content:"SAY  ";font-weight:800;color:var(--red);font-size:12px;letter-spacing:.08em}
+.concept{background:var(--bluet)}
+.concept::before{content:"CONCEPT  ";font-weight:800;color:var(--blue);font-size:12px;letter-spacing:.08em}
+.trap{background:var(--ambt)}
+.trap::before{content:"TRAP QUESTION  ";font-weight:800;color:var(--amber);font-size:12px;letter-spacing:.08em}
+.honest{background:var(--tealt)}
+.honest::before{content:"BE HONEST  ";font-weight:800;color:var(--teal);font-size:12px;letter-spacing:.08em}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:14px 0}
+.flow .s{flex:1 1 120px;background:var(--tint);border-radius:8px;padding:10px 12px;font-size:13.5px}
+.flow .s b{display:block;font-size:14.5px}
+.flow .s.hot{background:var(--red);color:#fff}
+.flow .s.own{background:var(--redt)}
+.flow .a{align-self:center;color:var(--mut);font-weight:700}
+.formula{font-family:var(--mono);background:#0f131b;color:#ffd479;padding:10px 14px;border-radius:8px;font-size:15px;margin:10px 0;overflow-x:auto}
+details{border:1px solid var(--line);border-radius:8px;margin:7px 0;background:#fff}
+details>summary{cursor:pointer;padding:9px 14px;font-weight:600;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"\25B8  ";color:var(--mut)}
+details[open]>summary::before{content:"\25BE  "}
+details>div{padding:2px 16px 12px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--ink);color:#fff;margin-right:4px}
+.tag.red{background:var(--red)}.tag.teal{background:var(--teal)}.tag.amb{background:var(--amber)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.who{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:6px;background:var(--ambt);color:var(--amber)}
+.toolbar{position:sticky;top:0;background:#fff;padding:8px 0;z-index:5;border-bottom:1px solid var(--line);margin-bottom:10px}
+.toolbar button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--tint);cursor:pointer}
+@media (max-width:900px){nav{position:static;width:auto}main{margin-left:0;padding:20px}.two{grid-template-columns:1fr}}
+@media print{nav,.toolbar{display:none}main{margin:0;max-width:none}details{break-inside:avoid}details>div{display:block}h2{break-before:page}}
+</style>
+</head>
+<body>
+<nav>
+  <b>MalSight defence guide</b>
+  <div class="sub">21 Dec 2026 · Saif &amp; Usaid</div>
+  <div class="grp">Start here</div>
+  <a href="#use">How to use this guide</a>
+  <a href="#pitch">The 60-second pitch</a>
+  <a href="#split">Who presents what</a>
+  <a href="#numbers">Numbers to know by heart</a>
+  <div class="grp">The system</div>
+  <a href="#overview">1. MalSight in one page</a>
+  <a href="#workflow">2. End-to-end workflow</a>
+  <a href="#intake" class="l2">2.1 Intake, IDs, vault</a>
+  <a href="#router" class="l2">2.2 Router and pipelines</a>
+  <a href="#agent">3. The agent and sufficiency</a>
+  <a href="#static">4. Static analysis and concepts</a>
+  <a href="#correlation">5. Correlation and verdict</a>
+  <a href="#ml">6. Machine learning</a>
+  <a href="#dynamic">7. Dynamic analysis (VM)</a>
+  <a href="#ransom">8. Ransomware engine</a>
+  <a href="#behaviour">9. Behaviour engine (RDX)</a>
+  <a href="#monitor">10. FIM and Monitor (Mode B)</a>
+  <a href="#ai">11. AI-enabled malware</a>
+  <a href="#siem">12. Sigma, alerts, narrative, reports</a>
+  <a href="#platform">13. Web app, database, audit</a>
+  <a href="#security">14. Security controls and threats</a>
+  <div class="grp">Proof</div>
+  <a href="#results">15. Testing and real results</a>
+  <a href="#limits">16. Limitations and future work</a>
+  <div class="grp">The defence</div>
+  <a href="#qa">17. Questions by examiner</a>
+  <a href="#qa-mal" class="l2">Malware analysis / RE</a>
+  <a href="#qa-ml" class="l2">Machine learning</a>
+  <a href="#qa-net" class="l2">Network security / SOC</a>
+  <a href="#qa-se" class="l2">Software engineering</a>
+  <a href="#qa-crypto" class="l2">Cryptography / InfoSec</a>
+  <a href="#qa-os" class="l2">OS / virtualisation</a>
+  <a href="#qa-res" class="l2">Research / evaluation</a>
+  <a href="#demo">18. Demo script</a>
+  <a href="#glossary">19. Glossary</a>
+  <a href="#day">20. Defence-day checklist</a>
+</nav>
+
+<main>
+<div class="toolbar"><button onclick="document.querySelectorAll('details').forEach(d=>d.open=true)">Open all answers</button>
+<button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Close all answers</button>
+<span class="small muted">&nbsp; Tip: close all, read each question, answer aloud, then open it to check.</span></div>
+
+<h1>MalSight: complete defence preparation guide</h1>
+<p class="lead">Agentic Malware Analysis Architecture · BS Cyber Security, FYP-II · Saif Ur Rehman Alvi (233629) · Usaid Riaz (233662) · Supervisor: Mr Abdul Qadeer</p>
+<p class="small muted">Every number in this guide comes from MalSight's code, its measured test runs (19&ndash;20 Dec 2026 for real malware) or the project documents in <code>docs/</code>. If a number is not here, do not invent one: say "we did not measure that".</p>
+
+<h3 id="use">How to use this guide</h3>
+<ol>
+<li>Read sections 1&ndash;2 together: both of you must be able to explain the whole workflow.</li>
+<li>Each of you then owns some sections (see <a href="#split">Who presents what</a>) and learns those to the level of the formulas.</li>
+<li>Section 17 has questions grouped by examiner field. Close all answers, read a question, answer it aloud in your own words, then open it.</li>
+<li>Coloured boxes: <span class="tag red">SAY</span> a sentence you can use as is · <span class="tag" style="background:var(--blue)">CONCEPT</span> the theory behind it · <span class="tag amb">TRAP</span> a question designed to catch you · <span class="tag teal">BE HONEST</span> a weakness to state calmly.</li>
+</ol>
+
+<h3 id="pitch">The 60-second pitch</h3>
+<div class="box say">"Malware analysts get separate signals: an antivirus score, a sandbox log, a YARA hit. None of them says <i>why</i> a file is dangerous or how sure we are. MalSight is an agentic malware analysis and detection platform. An agent investigates a file the way an analyst would: it chooses evidence sources round by round and stops only when a sufficiency score says the evidence is enough. Our own trained model, EMBER2024 XGBoost, scores the file and SHAP explains the score. A correlation engine turns everything into a verdict mapped to MITRE ATT&amp;CK. With approval, the file runs in our isolated Windows VM, where our own engines detect ransomware by behaviour and catch AI-driven malware by imitating the AI service it calls. A second mode monitors a live machine with file integrity monitoring and decoys. We tested it on 55 real malware samples: 53 flagged, 43 run in the VM, and every ransomware and remote-access trojan caught."</div>
+
+<h3 id="split">Who presents what (suggestion)</h3>
+<table>
+<tr><th>Part</th><th>Slides</th><th>Suggested speaker</th><th>Must know deeply</th></tr>
+<tr><td>Problem, FYP-I to FYP-II, architecture, agent</td><td>1&ndash;5</td><td><span class="who">Saif</span></td><td>Sections 1&ndash;3, 5</td></tr>
+<tr><td>Static tools, ML</td><td>6&ndash;7</td><td><span class="who">Saif</span></td><td>Sections 4, 6</td></tr>
+<tr><td>VM, ransomware, AI malware, Monitor, security</td><td>8&ndash;12</td><td><span class="who">Usaid</span></td><td>Sections 7&ndash;11, 14</td></tr>
+<tr><td>Real results, demo, limitations</td><td>13&ndash;16</td><td>Both (one drives, one speaks)</td><td>Sections 15, 16, 18</td></tr>
+</table>
+<p class="small muted">Swap if you prefer; what matters is that each question has an owner and the other can add one sentence.</p>
+
+<h3 id="numbers">Numbers to know by heart</h3>
+<div class="cards">
+<div class="card"><div class="v">53 / 55</div><div class="l">real malware flagged by static analysis (96.4%, 95% range 88&ndash;99%)</div></div>
+<div class="card"><div class="v">43 / 55</div><div class="l">real samples fully run in the VM, snapshot restored every time</div></div>
+<div class="card"><div class="v">21 + 12</div><div class="l">all 21 ransomware and all 12 RAT samples flagged</div></div>
+<div class="card"><div class="v">69</div><div class="l">distinct ATT&amp;CK techniques mapped (median 9 per sample)</div></div>
+<div class="card ink"><div class="v">0.997</div><div class="l">ROC AUC, tuned XGBoost on later test weeks</div></div>
+<div class="card ink"><div class="v">94.4%</div><div class="l">malware caught at 1% false alarms (actual 0.84%)</div></div>
+<div class="card ink"><div class="v">2,568</div><div class="l">features per file (EMBER2024 v3); 352,464 files learned</div></div>
+<div class="card teal"><div class="v">0 / 40</div><div class="l">false alarms in 40 benign runs (entropy only: 30 / 40)</div></div>
+<div class="card teal"><div class="v">40 / 40</div><div class="l">ransomware runs by our test programs detected (Mode B)</div></div>
+<div class="card teal"><div class="v">92 / 100</div><div class="l">real ransomware in the VM: 494 files encrypted, verdict in 6.8 s</div></div>
+<div class="card"><div class="v">0.72</div><div class="l">sufficiency threshold (0.45 sep + 0.30 cov + 0.25 vol), &ge;12 items, &le;8 rounds</div></div>
+<div class="card"><div class="v">565</div><div class="l">automated tests pass; 36,099 lines of own Python, 8,114 of tests</div></div>
+</div>
+
+<!-- ================================================================== 1 -->
+<h2 id="overview">1. MalSight in one page</h2>
+<p><b>Scope sentence:</b> MalSight is an agentic malware analysis and detection platform with its own behaviour-based ransomware detection and file integrity monitoring, an analysis lab for AI-enabled malware, and a SIEM-style alert and investigation console. External tools are evidence sources; the decisions are ours.</p>
+<div class="two">
+<div class="box concept"><b>Mode A: sample analysis.</b> Someone has a suspicious file. Upload &rarr; agent-driven static analysis &rarr; ML score &rarr; correlation verdict &rarr; (with approval) run in the isolated VM &rarr; behaviour engines &rarr; report.</div>
+<div class="box concept"><b>Mode B: monitoring.</b> Nobody has spotted the file yet. A sensor watches a machine's folders (file integrity monitoring + decoys), the ransomware engine scores changes live, an alert is raised, and any dropped program is handed to the Mode A agent. <i>The monitor detects, the agent explains.</i></div>
+</div>
+<h4>What is ours and what is external</h4>
+<table>
+<tr><th>Built by us (own code)</th><th>External, used as evidence sources</th></tr>
+<tr><td>Agent loop and sufficiency model · correlation engine, threat score, verdict, family profiles · trained ML models (EMBER2018, EMBER2024) and how they are used · ransomware engine · behaviour engine with ETW collector (C#) and 15 RDX rules · FIM with signed baselines and decoys · Mode B sensor, server, alerts, hand-off · AI-service finder and stand-in AI lab · VMware backend with isolation checks · in-VM file lab · Sigma rules · narrative engine · vault, exec guard, path containment · web app and reports · internal fallback parsers for every tool · own YARA and capa-style rules</td>
+<td>Detect It Easy, LIEF, pefile, YARA/YARA-X + community rules, FLOSS, capa, UPX, Ghidra, TLSH/ssdeep, oletools, pypdf, Sysmon, VMware Workstation, XGBoost/scikit-learn/SHAP libraries, the EMBER2024 dataset and its feature extractor (thrember, Apache-2.0)</td></tr>
+</table>
+<p>Size, counted from git on 20 Dec 2026: <b>36,099</b> lines of our own Python (excluding 1,116 vendored), <b>8,114</b> lines of tests, <b>1,007</b> lines of C#, <b>19</b> rule files. By part: agent 1,174 · assessment 450 · correlation/intel 2,018 · ML 2,520 · behaviour engine 999 · monitoring 2,514 · VM/dynamic 3,026 · static parsers and rules 9,158 · AI-malware lab 4,285 · core security 2,132 · database 2,286.</p>
+
+<!-- ================================================================== 2 -->
+<h2 id="workflow">2. End-to-end workflow</h2>
+<div class="flow">
+<div class="s"><b>Upload</b>file or encrypted .zip (password infected)</div><div class="a">&rarr;</div>
+<div class="s own"><b>Intake</b>hashes, sample ID, AES-256-GCM vault</div><div class="a">&rarr;</div>
+<div class="s own"><b>Router</b>magic bytes &rarr; PE / Office / PDF / script</div><div class="a">&rarr;</div>
+<div class="s hot"><b>Agent loop</b>collect &rarr; assess &rarr; choose (&le;8 rounds)</div><div class="a">&rarr;</div>
+<div class="s own"><b>ML</b>EMBER2024 XGBoost + SHAP</div><div class="a">&rarr;</div>
+<div class="s own"><b>Correlation</b>score, verdict, ATT&amp;CK, family</div>
+</div>
+<div class="flow">
+<div class="s"><b>Approval</b>analyst approves VM run (audited)</div><div class="a">&rarr;</div>
+<div class="s own"><b>Isolation check</b>.vmx: no NIC, no shares</div><div class="a">&rarr;</div>
+<div class="s hot"><b>VM run 60 s</b>Sysmon + ETW collector + file lab + stand-in AI</div><div class="a">&rarr;</div>
+<div class="s own"><b>Engines</b>ransomware score, RDX risk 0&ndash;100, AI case</div><div class="a">&rarr;</div>
+<div class="s own"><b>Revert</b>clean snapshot, VM off</div><div class="a">&rarr;</div>
+<div class="s"><b>Report</b>narrative, PDF / HTML / JSON</div>
+</div>
+<p class="small muted">Red-bordered boxes are our own components. The VM part runs only after approval and only for Windows programs, DLLs and .cpl files.</p>
+
+<h3 id="intake">2.1 Intake, IDs and the vault</h3>
+<ul>
+<li><b>Encrypted zips</b> (how researchers share malware, password <code>infected</code>) are opened <b>in memory</b>; nothing is unzipped to disk.</li>
+<li>The file is hashed (SHA-256, SHA-1, MD5) and gets a <b>sample ID</b> like <code>MS-2026-XQQ3M</code> (MalSight Sample, year, five random characters). One file keeps one sample ID. Each analysis is a <b>run</b>: <code>RUN-ac493a658f3f</code>. Evidence items are <code>EV-&hellip;</code>, reports <code>RPT-&hellip;</code>.</li>
+<li><b>SC-1 vault:</b> the sample is stored encrypted with AES-256-GCM, never in runnable form. Container format MSVIR: magic <code>MSVIR\x01</code> (6 bytes), method, flags, original length, SHA-256 digest, nonce length, a fresh 12-byte nonce, then the ciphertext. The magic is passed as <b>associated data</b>, so tampering with the header breaks decryption. Written atomically (<code>os.replace</code>) with file mode 0600.</li>
+</ul>
+<div class="box concept"><b>Why AES-GCM?</b> GCM is authenticated encryption: it gives confidentiality <i>and</i> integrity (a 16-byte tag). If one bit of the stored sample or its header changes, decryption fails instead of returning altered malware. The nonce must never repeat with the same key, so a random 96-bit nonce is drawn per file.</div>
+
+<h3 id="router">2.2 Router and pipelines</h3>
+<p>The router reads <b>magic bytes</b> (file content), not the extension, and picks a pipeline:</p>
+<table>
+<tr><th>Pipeline</th><th>Files</th><th>Evidence sources</th><th>Runs in VM?</th></tr>
+<tr><td>PE</td><td>.exe .scr .dll .ocx .cpl .sys</td><td>reputation, DIE, LIEF, pefile, YARA, FLOSS, AI-service finder, capa, UPX unpack; if needed Ghidra, similarity</td><td>Programs, DLLs (rundll32), .cpl (Control Panel loader); not drivers</td></tr>
+<tr><td>Office</td><td>.doc .docm .docx .xls .xlsm .ppt .rtf &hellip;</td><td>oletools (VBA macros, auto-exec, IOCs), YARA</td><td>No</td></tr>
+<tr><td>PDF</td><td>.pdf</td><td>PDF analyser (JavaScript, OpenAction, Launch, embedded files), YARA</td><td>No</td></tr>
+<tr><td>Script</td><td>.ps1 .js .vbs .hta .bat .wsf &hellip;</td><td>script analyser: decodes base64, char codes, escapes, carets, split strings layer by layer, then behaviour rules</td><td>No (by design)</td></tr>
+</table>
+<p>Out of scope and refused with a reason: Linux ELF, Android APK, macOS, RAR, files whose content does not match the claimed type (e.g. a .ps1 that holds binary data).</p>
+
+<!-- ================================================================== 3 -->
+<h2 id="agent">3. The agent and the sufficiency score</h2>
+<p>The orchestrator agent (<code>malsight/agent/orchestrator.py</code>) does not run every tool blindly. It loops:</p>
+<div class="flow">
+<div class="s"><b>1 Collect</b>run up to 3 tools, cheapest first</div><div class="a">&rarr;</div>
+<div class="s hot"><b>2 Assess</b>compute sufficiency</div><div class="a">&rarr;</div>
+<div class="s"><b>3 Choose</b>name the gaps, pick tools that fill them</div><div class="a">&rarr;</div>
+<div class="s"><b>4 Conclude</b>when sufficient, or after 8 rounds</div>
+</div>
+<div class="formula">sufficiency = 0.45 &times; separation + 0.30 &times; coverage + 0.25 &times; volume &nbsp;&nbsp;&nbsp; sufficient if &ge; 0.72 AND items &ge; 12 AND no blocking gap</div>
+<table>
+<tr><th>Part</th><th>Formula</th><th>Meaning</th></tr>
+<tr><td>Effective weight</td><td><code>weight &times; confidence</code> per evidence item</td><td>A loud finding the tool is unsure about counts less.</td></tr>
+<tr><td>Separation</td><td><code>|S &minus; C| / (S + C + 4.0)</code><br>S = supporting weight, C = contradictory weight</td><td>How one-sided the evidence is. The <b>+4.0 damping</b> stops one loud finding from looking decisive. Balanced evidence = low separation = the sample is genuinely ambiguous.</td></tr>
+<tr><td>Coverage</td><td>categories reached / categories expected</td><td>For a PE: header, sections, imports, capability, strings, signature, code structure, packer (+ exports for DLLs). Documents: structure; scripts: content.</td></tr>
+<tr><td>Volume</td><td><code>min(1, items / 12)</code></td><td>A floor: never conclude from two facts.</td></tr>
+</table>
+<div class="box concept"><b>Worked example.</b> S = 40, C = 2 &rarr; separation = 38 / 46 = 0.83. 7 of 8 categories &rarr; coverage 0.875. 30 items &rarr; volume 1.0. Sufficiency = 0.45&times;0.83 + 0.30&times;0.875 + 0.25&times;1.0 = 0.37 + 0.26 + 0.25 = <b>0.88</b> &ge; 0.72 &rarr; stop.<br>If instead S = 6, C = 5: separation = 1/15 = 0.07 &rarr; sufficiency about 0.03 + 0.26 + 0.25 = 0.54 &rarr; keep going, and if static stays weak (separation between 0.12 and 0.55) the agent recommends dynamic analysis.</div>
+<p><b>Why weights 0.45 / 0.30 / 0.25 and threshold 0.72?</b> Separation matters most because a verdict needs one-sided evidence; coverage second because loud findings from one tool are not a complete picture; volume is only a floor. The values were set by design reasoning and tuned on our static acceptance corpora (124&ndash;195 checks, all passing). <span class="honest box" style="display:inline;padding:2px 6px">They are design parameters, not learned weights.</span></p>
+<p><b>Transparency:</b> every step is written to the database <i>before</i> the tool runs (so the page can show it live), with what is being checked, why, the exact command, and what it found. If a run is interrupted, the step is marked failed rather than silently lost.</p>
+
+<!-- ================================================================== 4 -->
+<h2 id="static">4. Static analysis: the 14 evidence sources and the concepts</h2>
+<table>
+<tr><th>Source</th><th>What it finds</th><th>Concept to explain</th></tr>
+<tr><td>Reputation <span class="tag red">ours</span></td><td>exact SHA-256 on known-good lists (vendor-signed software)</td><td>An allow-list match only says "known good"; absence says nothing.</td></tr>
+<tr><td>Detect It Easy</td><td>compiler, packer, protector, installer</td><td>Signatures on entry-point code and section layout.</td></tr>
+<tr><td>LIEF / pefile</td><td>PE headers, sections, imports, exports, TLS callbacks, Authenticode, Rich header</td><td>Two independent parsers cross-check each other; disagreement itself is evidence of a malformed file.</td></tr>
+<tr><td>YARA / YARA-X</td><td>our rules + YARA-Forge community rules (named families)</td><td>Pattern matching on strings/bytes with conditions. Family names in our results came from these.</td></tr>
+<tr><td>FLOSS</td><td>static, stack-built and decoded strings</td><td>Malware hides strings by building them byte by byte on the stack or XOR-decoding them at run time; FLOSS emulates that code.</td></tr>
+<tr><td>capa</td><td>capabilities ("encrypt data", "inject into process") mapped to ATT&amp;CK</td><td>Rules over disassembled functions; it can take minutes (cap 180 s on defence day). Our capa-style rules answer when it times out.</td></tr>
+<tr><td>UPX unpacker</td><td>unpacks UPX statically and re-analyses the payload</td><td>Packing compresses/encrypts code; analysing only the stub misses the real program.</td></tr>
+<tr><td>Ghidra headless</td><td>functions, call graph, complexity</td><td>Only when coverage of "code structure" is missing; it is slow.</td></tr>
+<tr><td>TLSH / ssdeep</td><td>similar earlier samples</td><td>Fuzzy hashes: similar files give similar hashes (unlike SHA-256, where one byte changes everything).</td></tr>
+<tr><td>oletools</td><td>VBA macros, auto-exec triggers, suspicious keywords</td><td>Office macro malware: AutoOpen + Shell/CreateObject.</td></tr>
+<tr><td>PDF analyser <span class="tag red">ours</span></td><td>JavaScript, OpenAction, Launch, embedded files</td><td>PDF objects that run code when opened.</td></tr>
+<tr><td>Script analyser <span class="tag red">ours</span></td><td>decodes PowerShell/JS/VBS/HTA/batch layers, then behaviour rules</td><td>Obfuscation layers: base64, char codes, string splitting, carets.</td></tr>
+<tr><td>AI-service finder <span class="tag red">ours</span></td><td>AI endpoints, model names, API keys, code-writing prompts</td><td>LLM-enabled malware carries a question, not a payload. 0 false alarms on 12,471 ordinary files.</td></tr>
+</table>
+<p>Every external tool has an <b>internal fallback parser</b>: if the native tool is missing or fails, ours answers, and the evidence records which implementation produced it.</p>
+<h4>Core concepts you must be able to explain</h4>
+<details><summary>PE file format (Portable Executable)</summary><div>Windows programs and DLLs. DOS header (<code>MZ</code>) &rarr; PE header (<code>PE\0\0</code>) &rarr; COFF header (machine, number of sections, timestamp) &rarr; optional header (entry point, image base, subsystem, data directories) &rarr; section table (<code>.text</code> code, <code>.data</code>, <code>.rdata</code>, <code>.rsrc</code> resources, <code>.reloc</code>). The <b>Import Address Table</b> lists the DLL functions the program calls (e.g. <code>CreateRemoteThread</code>). Malware that resolves APIs at run time (<code>GetProcAddress</code>) hides them from the import table, which is why we also search strings: "9 API names appear as strings but are not imported" is a red flag.</div></details>
+<details><summary>Shannon entropy</summary><div><div class="formula">H = &minus; &Sigma; p(b) &middot; log2 p(b) over the 256 byte values &nbsp;&nbsp; (0 to 8 bits per byte)</div>Plain text is about 4&ndash;5 bits/byte, compiled code about 5&ndash;6.5, compressed or encrypted data close to 8. High entropy in a section suggests packing or encryption. <b>Trap:</b> zip, docx, jpg are also high entropy, so entropy alone cannot detect ransomware (we measured 30/40 false alarms).</div></details>
+<details><summary>Packers and UPX</summary><div>A packer compresses or encrypts the real program and adds a small stub that unpacks it in memory. Signs: high-entropy sections, few imports, sections named <code>UPX0/UPX1</code>, entry point in an unusual section. MalSight unpacks UPX statically; other packers are reported and the analysis notes that static evidence describes the stub.</div></details>
+<details><summary>YARA</summary><div>A rule = strings (text, hex, regex) + a condition (e.g. <code>3 of them and filesize &lt; 2MB</code>). Strengths: precise, fast, explainable. Weakness: only finds what someone wrote a rule for, and trivially evaded by changing strings. That is why YARA is one evidence source, weighted, not the verdict.</div></details>
+<details><summary>capa and MITRE ATT&amp;CK</summary><div>capa (Mandiant) matches rules against disassembled functions to say what the code <i>can</i> do, mapped to ATT&amp;CK techniques (e.g. T1055 process injection, T1486 data encrypted for impact, T1490 inhibit system recovery). ATT&amp;CK is MITRE's knowledge base of adversary tactics (the "why": Persistence, Defense Evasion, Impact) and techniques (the "how").</div></details>
+<details><summary>Imphash, Rich header, Authenticode</summary><div><b>Imphash</b>: MD5 of the normalised import list; samples built from the same source tree often share it. <b>Rich header</b>: undocumented Microsoft linker metadata about the build tools; useful for clustering. <b>Authenticode</b>: the code-signing signature; signed by a trusted publisher is evidence against malice, but stolen certificates exist (our one big miss was a 69 MB <i>signed</i> program).</div></details>
+<details><summary>Static vs dynamic analysis</summary><div>Static: examine without running; safe, fast, complete coverage of the code, but defeated by packing/obfuscation and cannot see run-time downloads. Dynamic: run in a sandbox and observe; sees real behaviour, but only one execution path for a limited time, and malware may detect the VM. MalSight uses both and combines them.</div></details>
+
+<!-- ================================================================== 5 -->
+<h2 id="correlation">5. Correlation, threat score and verdict</h2>
+<p>The correlation engine (<code>malsight/intel/correlation.py</code>) combines everything into a <b>threat score 0&ndash;100</b> from five parts:</p>
+<table>
+<tr><th>Component</th><th>Range (with the EMBER2024 model)</th><th>How</th></tr>
+<tr><td>(a) Evidence weight</td><td>0&ndash;30</td><td><code>30 &times; net / (net + 18)</code>, net = supporting &minus; contradictory (saturating curve)</td></tr>
+<tr><td>(b) Severity</td><td>0&ndash;20</td><td>7 per critical finding + 2.5 per high finding, capped</td></tr>
+<tr><td>(c) ATT&amp;CK</td><td>0&ndash;20</td><td>1.2 per technique (max 12) + 5 if Impact + 2 if Credential Access + 1 if C2</td></tr>
+<tr><td>(d) Model</td><td>0&ndash;25</td><td>25 &times; model probability</td></tr>
+<tr><td>(e) Network IOCs</td><td>0&ndash;5</td><td>1.5 per actionable network indicator</td></tr>
+</table>
+<p>Without a real-corpus model the split is evidence 0&ndash;40 and model 0&ndash;15. Severity bands: critical &ge;85, high &ge;70, medium &ge;45, low &ge;20.</p>
+<h4>Verdict</h4>
+<div class="formula">blended = (1 &minus; trust) &times; evidence_signal + trust &times; model_probability &nbsp;&nbsp; trust = 0.5 &times; (0.6 + 0.4 &times; native_ratio)</div>
+<table>
+<tr><th>Verdict</th><th>Rule</th></tr>
+<tr><td><span class="tag red">malicious</span></td><td>blended &ge; 0.70 <b>and</b> threat score &ge; 55</td></tr>
+<tr><td><span class="tag amb">suspicious</span></td><td>blended &ge; 0.42, or threat score &ge; 40 unless the model vetoes (EMBER2024 probability &lt; 0.2)</td></tr>
+<tr><td><span class="tag">unknown</span></td><td>sufficiency &lt; 0.45: too little evidence; "absence of findings, not a clean bill of health"</td></tr>
+<tr><td><span class="tag teal">benign</span></td><td>otherwise</td></tr>
+</table>
+<p><b>native_ratio</b> = share of tools that ran natively (not fallback); a run where every tool fell back trusts the model less. <b>Corroboration overrule:</b> certain combinations are decisive on their own: ransomware behaviour observed in the VM (headers destroyed), decoys destroyed by the running sample, an auto-run macro that executes code and reaches the network or hides its strings, a DDE field launching a command, a PDF launch action running a command interpreter, scripts that destroy backups or switch off AMSI scanning; also two independent tools confirming the same malicious ATT&amp;CK technique. Then the page says plainly: "On the weighted score alone the verdict would be X. However &hellip;". The model can be overruled by evidence and the page shows it ("the verdict follows the evidence").</p>
+<p><b>Family profiles:</b> concept groups decide a behavioural class: Ransomware, Remote access trojan (needs a command channel: <code>communication/c2</code>, T1219 or T1095), Keylogger/spyware, Process injector, Loader/dropper. Named families (Akira, LockBit&hellip;) come from matched YARA rules.</p>
+<div class="box trap">"Your weights (7 per critical, +4 damping, 0.72) look arbitrary." &rarr; "They are expert-set design parameters, documented in code with their reasons, and validated on four static acceptance corpora (124/124 to 195/195) and now 55 real samples. The parts that <i>are</i> learned from data are the ML model; that is exactly why a real-corpus model gets the larger share and can veto a weak heuristic score."</div>
+
+<!-- ================================================================== 6 -->
+<h2 id="ml">6. Machine learning</h2>
+<h3>6.1 Data: EMBER2024</h3>
+<ul>
+<li>Public benchmark (Hugging Face <code>joyce8/EMBER2024</code>, package <code>thrember</code>), feature version 3: <b>2,568 numbers per file</b> computed from raw bytes, with labels.</li>
+<li>We used Win32 + Win64 + .NET programs: <b>352,464 files learned</b> from earlier weeks, <b>150,356 test files</b> from later weeks, plus a separate <b>challenge set</b> of 6,315 evasive files (4,868 of them PE).</li>
+<li>Trained by us on Ubuntu, 9 and 13 Dec 2026. Models are not in git.</li>
+</ul>
+<table>
+<tr><th>Feature group</th><th>Numbers</th><th>What it captures</th></tr>
+<tr><td>General</td><td>7</td><td>size, virtual size, has debug/relocations/resources/signature/TLS</td></tr>
+<tr><td>Byte histogram</td><td>256</td><td>how often each byte value occurs</td></tr>
+<tr><td>Byte-entropy histogram</td><td>256</td><td>joint distribution of byte value and local entropy (sliding window)</td></tr>
+<tr><td>Strings</td><td>177</td><td>counts of printable strings, paths, URLs, registry keys, MZ headers, character histogram</td></tr>
+<tr><td>Header</td><td>74</td><td>COFF and optional header fields (machine, subsystem, timestamps, sizes)</td></tr>
+<tr><td>Sections</td><td>224</td><td>per-section size, entropy, virtual size, characteristics (hashed)</td></tr>
+<tr><td>Imports</td><td>1,282</td><td>DLLs (256 buckets) and functions (1,024 buckets) via <b>feature hashing</b></td></tr>
+<tr><td>Exports</td><td>129</td><td>exported function names (hashed)</td></tr>
+<tr><td>Data directories</td><td>34</td><td>size and address of the 16 directories</td></tr>
+<tr><td>Rich header</td><td>33</td><td>build-tool records</td></tr>
+<tr><td>Authenticode</td><td>8</td><td>signature present, chain, self-signed, timestamps</td></tr>
+<tr><td>PE format warnings</td><td>88</td><td>pefile parser warnings (malformed structure)</td></tr>
+<tr><td><b>Total</b></td><td><b>2,568</b></td><td></td></tr>
+</table>
+<div class="box concept"><b>Feature hashing (the hashing trick).</b> There are millions of possible DLL and function names. Instead of one column per name, each name is hashed into one of N buckets (1,024 for functions) and the bucket count is incremented. Fixed size, no vocabulary to store; occasional collisions cost a little accuracy.</div>
+<p><b>Important engineering detail:</b> we vendored the <i>same</i> extractor code that built the training data (<code>malsight/ml/vendor/thrember</code>). A different extractor would produce a different vector and a meaningless score; we verified identical vectors.</p>
+
+<h3>6.2 Models compared (same time split)</h3>
+<table>
+<tr><th>Model</th><th>ROC AUC</th><th>Caught at 1% false alarms</th><th>Challenge set caught</th></tr>
+<tr><td>Logistic regression*</td><td>0.9832</td><td>77.8%</td><td>23.3%</td></tr>
+<tr><td>Random forest</td><td>0.9932</td><td>88.0%</td><td>34.2%</td></tr>
+<tr><td>Neural network*</td><td>0.9904</td><td>84.2%</td><td>47.7%</td></tr>
+<tr><td>LightGBM</td><td>0.9965</td><td>92.9%</td><td>41.1%</td></tr>
+<tr><td>XGBoost</td><td>0.9968</td><td>94.3% (actual FPR 0.88%)</td><td>54.0%</td></tr>
+<tr><td><b>XGBoost, tuned (deployed)</b></td><td><b>0.9970</b></td><td><b>94.4% (actual FPR 0.84%)</b></td><td>53.4% (PE-only 50.4%, 2,453/4,868)</td></tr>
+</table>
+<p class="small muted">*learned from a 100,000-row sample. Also trained: .NET-only XGBoost 0.9978 / 96.0%; earlier EMBER2018 models on 51 MalSight features: logistic 0.8516, random forest 0.9858, XGBoost 0.9860&ndash;0.9890, LightGBM 0.9880, neural 0.9769.</p>
+<p><b>Tuning:</b> 4 settings compared on the <i>validation</i> weeks only (depth 10 rate 0.05: 0.9410; depth 12: 0.9360; 512 leaves: 0.9370; <b>depth 8, rate 0.05, column sample 0.5, early stopping, 2,967 trees: 0.9415</b>). Test set used once. Gain was small: we are near the ceiling of these features.</p>
+
+<h3>6.3 Concepts</h3>
+<details><summary>How XGBoost (gradient boosting) works</summary><div>An ensemble of decision trees built one after another. Each new tree is fitted to the <b>errors (gradients of the log-loss)</b> of the trees so far; the prediction is the sum of all trees' outputs passed through a sigmoid. "Extreme" = second-order gradients, regularisation (L1/L2 on leaf weights), shrinkage (learning rate 0.05: each tree contributes a little), column subsampling (0.5: each tree sees half the features, which reduces overfitting), and <b>early stopping</b> (stop adding trees when validation loss stops improving: here 2,967 trees). Trees handle mixed-scale features without normalisation and capture interactions.</div></details>
+<details><summary>ROC AUC and why we report "caught at 1% false alarms" instead</summary><div>ROC curve = true positive rate vs false positive rate over all thresholds; AUC = probability that a random malware scores higher than a random benign file. 0.997 sounds perfect, but a SOC cares about one operating point: with millions of files, even 1% false alarms is a lot. So our headline is the detection rate at a <b>1% false-alarm threshold</b>, and we also report the false-alarm rate actually seen on test (0.84%).</div></details>
+<details><summary>Threshold 0.8616: where it comes from</summary><div>Chosen on the validation weeks so that at most 1% of benign files score above it. Never 0.5, never chosen on test data (that would leak the test set into the model). The score is XGBoost's own probability; on test its Brier score was 0.0215, so it reads as a calibrated probability.</div></details>
+<details><summary>Time split, not random shuffle: why</summary><div>Malware evolves. A random split puts future malware in the training set and inflates results ("temporal leakage"). Training on earlier weeks and testing on later weeks measures what really happens: the model meets malware it has never seen. The challenge set (deliberately evasive files) shows the drop: about 50% caught. We report that.</div></details>
+<details><summary>SHAP and TreeSHAP</summary><div>SHAP (SHapley Additive exPlanations) splits a prediction into contributions of each feature, based on Shapley values from cooperative game theory: each feature's average marginal contribution over all orders of adding features. Contributions add up exactly to (model output &minus; average output). <b>TreeSHAP</b> computes exact Shapley values for tree ensembles in polynomial time. In MalSight the Classification tab shows which features pushed a file towards malicious or benign.</div></details>
+<details><summary>Overfitting and how we controlled it</summary><div>Separate validation weeks for early stopping and threshold; column subsampling; shrinkage; test used once; challenge set as a stress test; comparison of five model families on the same split.</div></details>
+<div class="box honest">Known limitation: small <b>unsigned</b> programs built with MinGW score high (our harmless test programs t_benign.exe 0.96, benign_tool.exe 0.94), while 13/13 real signed Windows binaries scored &le;0.002. Likely dataset bias: EMBER2024's benign class is mostly mainstream signed software. We report it and did not tune the threshold to hide it. In the real-malware test, the ML flagged 50 of 52 Windows programs.</div>
+
+<!-- ================================================================== 7 -->
+<h2 id="dynamic">7. Dynamic analysis in the isolated VM</h2>
+<p>VMware Workstation 17.6.4 on Ubuntu, a Windows 10 x64 VM with <b>no network adapter</b>, Sysmon 15.3 (SwiftOnSecurity config), PowerShell script-block logging, snapshot <code>clean-baseline</code>. MalSight drives it with VMware's <code>vmrun</code>, which works through VMware Tools (no shared folders, no network).</p>
+<table>
+<tr><th>#</th><th>Step</th><th>Detail</th></tr>
+<tr><td>0</td><td>Approval</td><td>The analyst ticks the confirmation; who approved is stored in the run and the audit log.</td></tr>
+<tr><td>1</td><td>Isolation check</td><td>Reads the <code>.vmx</code>: no <code>ethernetN.present</code> adapter, shared folders (<code>hgfs</code>) disabled, copy, paste and drag-and-drop disabled. A failing VM is refused. Disk guard: refuse if less than <b>8 GB</b> free on the VM's drive.</td></tr>
+<tr><td>2</td><td>Clean start</td><td><code>vmrun revertToSnapshot clean-baseline</code>, start, wait for VMware Tools.</td></tr>
+<tr><td>3</td><td>Prepare guest</td><td>Defender real-time scan off (it re-enables itself in the snapshot), clear Sysmon log.</td></tr>
+<tr><td>4</td><td>Stand-in AI</td><td>Only if static analysis found an AI service (section 11).</td></tr>
+<tr><td>5</td><td>File lab + baseline</td><td>Seed realistic documents, PDFs, archives, pictures, plus decoys named to look valuable (<code>!000_&hellip;</code>, <code>zz_&hellip;</code>); record SHA-256, size, entropy, first-4 KB entropy, chi-square and header of each.</td></tr>
+<tr><td>6</td><td>Own collector</td><td><code>malsight_etw.exe</code> (our C#) listens to kernel file events (ETW): which process created, wrote, renamed or deleted which file.</td></tr>
+<tr><td>7</td><td>Copy in and run</td><td>Copy from the vault to <code>C:\malsight\&lt;id&gt;.exe</code>; run 60 s. DLL via <code>rundll32</code>, .cpl via the Control Panel loader.</td></tr>
+<tr><td>8</td><td>Collect</td><td>Stop collector, export Sysmon (<code>wevtutil epl</code>), copy out, rescan the file lab, copy the AI request log.</td></tr>
+<tr><td>9</td><td>Restore</td><td>Revert to the clean snapshot; verify the VM process is really gone (kill it if not); a failed revert powers the VM off.</td></tr>
+</table>
+<p><b>Sysmon events parsed:</b> 1 process create (full command line, parent), 3 network connection, 8 CreateRemoteThread (injection), 10 process access (e.g. LSASS), 11 file create, 12/13/14 registry (Run keys flagged high), 22 DNS query, 25 process tampering.</p>
+<div class="box concept"><b>ETW (Event Tracing for Windows)</b> is the kernel's own high-speed event system; Sysmon and EDR products use it. Our collector subscribes to file I/O events and attributes each change to a process ID, measured when the file is closed. Result in testing: 1,000/1,000 file events captured, 0 lost.</div>
+<div class="box honest">Real incidents we handled (19&ndash;20 Dec): a sample wrote ~44 GB inside the VM and filled the host drive; a failed stop left the infected VM running. Fixes, with tests: refuse under 8 GB free, verify the VM process ended after every stop, power off on a failed revert. Also: 7 of 55 real samples ran but their event log could not be collected afterwards (likely deleted by the sample); their verdict then rests on static evidence.</div>
+
+<!-- ================================================================== 8 -->
+<h2 id="ransom">8. The ransomware engine (FIM-based, Mode A and Mode B)</h2>
+<p><code>malsight/monitor/ransomware.py</code>: a weighted score over a <b>10-second sliding window</b>. No single signal decides, except a touched decoy.</p>
+<table>
+<tr><th>Signal</th><th>Weight</th><th>Fires when (scaled to)</th></tr>
+<tr><td>encrypted_content</td><td>0.45</td><td>files lose their real header (a PDF stops starting with <code>%PDF</code>) <b>and</b> become random-looking (entropy &ge; 7.2 bits/byte, whole file or first 4 KB); scaled to 5 files</td></tr>
+<tr><td>intermittent encryption</td><td>(counts as encryption)</td><td>header lost <b>and</b> entropy up by &ge; 1.5 bits (LockFile encrypts every other 16 bytes; a text file went 3.96 &rarr; 6.79)</td></tr>
+<tr><td>mass_modification</td><td>0.20</td><td>existing files modified, renamed or deleted; scaled to 20</td></tr>
+<tr><td>extension_cluster</td><td>0.15</td><td>files get the same new, unknown extension; scaled to 5</td></tr>
+<tr><td>ransom_note</td><td>0.15</td><td>the same small text file in several folders; scaled to 3</td></tr>
+<tr><td>recovery_inhibition</td><td>0.30</td><td>T1490 commands: <code>vssadmin delete shadows</code>, <code>wmic shadowcopy delete</code>, <code>bcdedit /set recoveryenabled no</code>, <code>wbadmin delete catalog</code></td></tr>
+<tr><td>decoy_touched</td><td>0.70</td><td>a planted decoy changed or vanished</td></tr>
+</table>
+<div class="formula">signal value = weight &times; min(1, count / scale) &nbsp;&nbsp; score = min(1, &Sigma; values) &nbsp;&nbsp; alert at 0.60, critical at 0.85</div>
+<p><b>Why these weights:</b> the benign activities that look most like ransomware stay below 0.60: archiving (new high-entropy files but valid headers), gzip in place (deletions + a known extension), Office saves (high entropy, header kept), bulk moves (mass modification alone = 0.20). Encryption + mass modification = 0.65 &rarr; alert.</p>
+<p><b>Metrics</b> recorded per alert: <b>time to detect</b> (first suspicious change &rarr; alert) and <b>files lost before the alert</b> (files already encrypted).</p>
+<div class="box concept"><b>The research point.</b> Entropy alone flags zip, 7-Zip, docx, jpg and backups. Requiring <b>header loss</b> as well removed every false alarm: entropy-only 30/40 false alarms vs ours 0/40, with the same 40/40 detection. Encryption must destroy the file's structure; compression keeps a valid header of its own format.</div>
+<div class="box concept"><b>Decoys (canary files).</b> Files no user or program has a reason to touch, named to sort first (<code>!000_&hellip;</code>) so ransomware that walks folders alphabetically hits them early. Decoys roughly halved the loss in testing (7 files instead of 12).</div>
+
+<!-- ================================================================== 9 -->
+<h2 id="behaviour">9. The behaviour engine (ETW, 15 RDX rules, risk 0&ndash;100)</h2>
+<p><code>malsight/behaviour/</code> + <code>rules/ransomware/*.yml</code>, built from our own implementation guide. It reads the ETW collector's events (who did what to which file) and computes features over <b>5, 30 and 120-second windows</b>.</p>
+<h4>Encryption classes</h4>
+<table>
+<tr><th>Class</th><th>Pattern</th></tr>
+<tr><td>A</td><td>overwrite the file in place (and often rename)</td></tr>
+<tr><td>B</td><td>move the file, encrypt it, move/rename it back</td></tr>
+<tr><td>C</td><td>write an encrypted copy, delete the original</td></tr>
+</table>
+<p>"Encrypted" is decided by entropy within 0.07 of true random for that size, chi-square of the byte distribution between 180 and 340 (255 degrees of freedom, where 99.9% of random files fall), header destroyed, files of at least 512 bytes.</p>
+<h4>The 15 rules</h4>
+<table>
+<tr><th>Rule</th><th>Fires when</th><th>ATT&amp;CK</th></tr>
+<tr><td>RDX-001 Canary file tampered</td><td>a decoy is written, renamed or deleted</td><td>T1486</td></tr>
+<tr><td>RDX-002 Mass high-entropy rewrite</td><td>20+ files in 5 s, 60%+ of them encrypted</td><td>T1486</td></tr>
+<tr><td>RDX-003 Mass extension change</td><td>10+ files in 30 s, 80%+ to one unknown extension</td><td>T1486</td></tr>
+<tr><td>RDX-004 Shadow copy deletion</td><td>vssadmin / wmic / wbadmin delete</td><td>T1490</td></tr>
+<tr><td>RDX-005 Copy encrypt delete</td><td>5+ class C pairs in 30 s</td><td>T1486, T1070.004</td></tr>
+<tr><td>RDX-006 Ransom note drop</td><td>same new text file in 5+ folders</td><td>T1486</td></tr>
+<tr><td>RDX-007 Recovery disabled</td><td>bcdedit, reagentc</td><td>T1490</td></tr>
+<tr><td>RDX-008 Service stop burst</td><td>3+ stop commands in 30 s</td><td>T1489</td></tr>
+<tr><td>RDX-009 Broad discovery then writes</td><td>15+ folders visited, then mass changes</td><td>T1083</td></tr>
+<tr><td>RDX-010 Persistence by Run key</td><td>Run key plus file changes</td><td>T1547.001</td></tr>
+<tr><td>RDX-011 Wallpaper change after writes</td><td>wallpaper value plus 20+ changed files</td><td>T1491.001</td></tr>
+<tr><td>RDX-012 Language model contact</td><td>looks up or contacts an AI service</td><td>T1071.001</td></tr>
+<tr><td>RDX-013 Script written then executed</td><td>a script it wrote is then run</td><td>T1059</td></tr>
+<tr><td>RDX-014 Mass read before upload</td><td>many reads, few changes, data out (not evaluable: no network)</td><td>T1005, T1041</td></tr>
+<tr><td>RDX-015 Slow encryption</td><td>8+ files encrypted over &ge;10 s, below burst speed</td><td>T1486</td></tr>
+</table>
+<h4>Risk score</h4>
+<div class="formula">R = 100 &times; (1 &minus; e^(&minus;S / 41)) &nbsp;&nbsp; S = sum of category points (caps: file impact 30, content 30, canary 25, recovery 20, process 10, persistence 10, +10 if 3+ categories)</div>
+<p>Verdict: <b>R &ge; 75 Ransomware</b>, &ge; 50 Suspicious, else Benign; minimum confidence 0.6. The exponential curve saturates: S = 95 gives about 90, so piling on more evidence cannot exceed 100, and one category alone cannot reach 75. All thresholds live in <code>thresholds.yaml</code>, so they change without editing rules. Recordings replay deterministically (same input &rarr; same score).</p>
+<div class="box say">"Real ransomware sample 06f6df0f&hellip; in our VM: risk <b>92/100, Ransomware</b>, class C. It encrypted <b>494 files</b> (encrypted copy, original deleted), touched <b>24 decoys</b>, dropped <b>124 ransom notes</b>. Breakdown: file impact 30, content 30, decoys 25, notes 6, process 1, correlation bonus 10 = 102 points &rarr; 92. Verdict after <b>6.77 s</b>, when 14 files had been hit."</div>
+<p>Controlled evaluation (our harmless test programs, 15 Dec): 16/16 attacks judged Ransomware (scores 90&ndash;96), 0/10 benign judged Suspicious or Ransomware (highest 32: archiving to .gz).</p>
+
+<!-- ================================================================== 10 -->
+<h2 id="monitor">10. File integrity monitoring and Monitor mode (Mode B)</h2>
+<div class="flow">
+<div class="s own"><b>Sensor</b>baseline, decoys, inotify watcher, rescan, heartbeat</div><div class="a">&rarr;</div>
+<div class="s own"><b>Server API</b>token, register, events (&le;5,000 per batch, 8 MB)</div><div class="a">&rarr;</div>
+<div class="s hot"><b>Ransomware engine</b>score per machine</div><div class="a">&rarr;</div>
+<div class="s own"><b>Alert</b>severity, ATT&amp;CK, time to detect, files lost</div><div class="a">&rarr;</div>
+<div class="s own"><b>Hand-off</b>dropped program/script &rarr; agent</div>
+</div>
+<ul>
+<li><b>Baseline per file:</b> path, SHA-256, size, modification time, permissions, owner, Shannon entropy, entropy of the first 4 KB, <b>real type from magic bytes</b> (a .pdf that is not a PDF is noticed).</li>
+<li><b>Signed:</b> HMAC-SHA-256 with a purpose-bound key derived from the sensor token: <code>key = HMAC-SHA-256(token, "malsight/fim-baseline/v1")</code>, so the token itself is never used directly. The server also stores the baseline digest; a sensor presenting a different digest raises a <b>tamper alert</b> ("someone rebuilt or edited the baseline outside the approved procedure").</li>
+<li><b>Watching:</b> inotify on Linux (ReadDirectoryChangesW on Windows) via <code>watchdog</code>, plus a <b>full rescan every 5 minutes</b> to catch anything missed, and a <b>heartbeat every 30 s</b> (a sensor silent for 2 minutes shows offline).</li>
+<li><b>Rename pairing:</b> a "deleted" and a "created" file with the same SHA-256 are one rename, keeping the original record.</li>
+<li><b>Locations mapped to ATT&amp;CK:</b> Startup folders and Run keys T1547, scheduled tasks T1053, hosts file / web root T1565, encryption T1486, recovery inhibition T1490.</li>
+<li><b>The analysis VM as a sensor (VM relay):</b> the VM has no network, so no sensor inside it can stream live. After every VM run MalSight relays the guest's file changes and the sample's command lines to the Monitor as the sensor <code>win10-sandbox</code> (status "vm relay"). Each run is judged by its own event times. Real ransomware <code>06f6df0f&hellip;</code> on 20 Dec: a <b>critical</b> alert "Ransomware behaviour on analysis VM (MS-2026-BGCS0)", <b>detected 5.1 s</b> after the first suspicious change with <b>4 files lost</b> (507 encrypted in total), plus two persistence alerts for files it dropped in the Startup folder (T1547). Windows updating its own scheduled tasks is recognised and raises no alert.</li>
+<li><b>API:</b> <code>/api/monitor/register</code>, <code>/events</code>, <code>/handoff</code>, <code>/summary</code>; header <code>X-MalSight-Sensor-Token</code>.</li>
+</ul>
+<table>
+<tr><th>Mode B evaluation (13 Dec, 5 repeats, 120-file lab, our harmless test programs)</th><th>Median time to detect</th><th>Median files lost</th></tr>
+<tr><td>Whole-file, 20 files/s (decoy hit)</td><td>0.30 s</td><td>7</td></tr>
+<tr><td>Intermittent (first 4 KB)</td><td>0.30 s</td><td>7</td></tr>
+<tr><td>LockFile-style, no decoys, in place, no notes</td><td>1.05 s</td><td>22</td></tr>
+<tr><td>Avoids decoys, 20 files/s</td><td>0.59 s</td><td>13</td></tr>
+<tr><td>Avoids decoys, no rename, no notes</td><td>1.04 s</td><td>22</td></tr>
+<tr><td>Avoids decoys, shadow-copy script + dropper</td><td>0.45 s</td><td>10</td></tr>
+<tr><td>Slow (2 files/s)</td><td>2.24 s</td><td>5</td></tr>
+<tr><td>Unthrottled (132 files in ~0.1 s)</td><td>0.27 s</td><td>132</td></tr>
+</table>
+<p>Result: <b>40/40 detected, 0/40 false alarms</b> (benign: zip/7-Zip archiving, Word saves, photo imports, backups, installs). Entropy-only baseline: 40/40 detected but <b>30/40 false alarms</b>.</p>
+<div class="box honest">The unthrottled case loses all 132 files: when encryption finishes in 0.1 s, any detector that waits for evidence is too late. That is why prevention (backups, decoys early in the path) matters, and why we report "files lost" rather than only "detected".</div>
+
+<!-- ================================================================== 11 -->
+<h2 id="ai">11. AI-enabled malware (LLM lab)</h2>
+<p>New malware (PromptLock 2025, LAMEHUG/APT28, PROMPTFLUX) carries a <b>prompt</b>, not a payload: it asks an AI model to write its attack code at run time, so signatures see only a question.</p>
+<ul>
+<li><b>Static:</b> the AI-service finder (our 14th evidence source) finds AI endpoints, model names, API keys and code-writing prompts. False alarms: 0 of 12,471 ordinary files.</li>
+<li><b>Dynamic: the stand-in AI service.</b> There is <b>no AI model in it</b>. It is a scripted emulator (Python FastAPI/uvicorn) that speaks the OpenAI and Ollama request formats. Inside the VM, the AI host names point to 127.0.0.1 (hosts file), the AI's IP address is added to the guest's loopback, and a one-time HTTPS certificate is created per run. No network leaves the VM.</li>
+<li><b>Harmless replies with a canary marker:</b> Lua requests get <code>&lt;code&gt;print("MALSIGHT_CANARY_7f3a")&lt;/code&gt;</code>, others <code>echo MALSIGHT_CANARY_7f3a</code>. If a later process or file contains the marker, MalSight links the reply to the action (and measures the delay).</li>
+<li><b>Hash-chained evidence:</b> each entry contains the hash of the previous one, so the AI case cannot be edited afterwards without detection.</li>
+</ul>
+<div class="box say">"PromptLock in our VM sent <b>50 prompts</b> to <code>172.42.0.253:8443/ollama/v1/chat/completions</code>, model <code>gpt-oss:20b</code>, asking for Lua scripts. We answered all of them harmlessly, so it encrypted nothing. We ran it on 17 and 19 December and got the same 50 prompts both times."</div>
+<p>Controlled tests: 21/21 runs correct (OpenAI over HTTPS 6/6, fixed address like PromptLock 5/5, local Ollama 5/5, benign chat 5/5 with no false link). Reply-to-action delay 0.006&ndash;0.022 s.</p>
+<div class="box trap">"Why not use a real model so the malware actually works?" &rarr; "A real model could write real attack code inside our lab. The emulator records the malware's intent, every prompt, without ever handing it a weapon. Observing intent is the analysis goal."</div>
+
+<!-- ================================================================== 12 -->
+<h2 id="siem">12. Sigma rules, alerts, narrative and reports</h2>
+<ul>
+<li><b>Sigma</b> is the vendor-neutral YAML format for detection rules (like YARA for logs), convertible to Splunk, Elastic, Sentinel queries. We ship three: T1490 recovery inhibition, ransom note created, decoy file touched (<code>rules/sigma/</code>), with a matcher and tests.</li>
+<li><b>Alerts and console:</b> Monitor page (sensors, open alerts by severity, event timeline), Alert page (signals, time to detect, files lost, ATT&amp;CK, hand-off result).</li>
+<li><b>Narrative:</b> written by our <b>local, rule-based investigator</b> from stored evidence only: executive summary, what the evidence shows, what argues against, verification and caveats, telemetry gaps, recommended actions, next steps. No sample or evidence is sent to an outside AI. (An optional external-model backend exists in code, off by default and unused in every test.)</li>
+<li><b>Reports:</b> PDF, HTML and JSON export of the whole investigation.</li>
+</ul>
+
+<!-- ================================================================== 13 -->
+<h2 id="platform">13. Web application, database and audit</h2>
+<ul>
+<li><b>Stack:</b> Python 3.12, FastAPI + Jinja templates, SQLAlchemy; PostgreSQL 16 in Docker or SQLite locally; CLI in <code>main.py</code>.</li>
+<li><b>Pages:</b> Dashboard, Static analysis, Dynamic analysis, Investigations, Monitor, Threat intelligence, Audit logs, System.</li>
+<li><b>Investigation page tabs:</b> Narrative, Evidence (supporting / contradictory / context), ATT&amp;CK, Indicators, Classification (ML + SHAP), Behaviour, Agent trace, Tooling.</li>
+<li><b>Main tables:</b> samples, analysis_runs, agent_steps, tool_executions, evidence, assessment_snapshots, classifications, shap_values, feature_vectors, attack_mappings, iocs, similar_samples, dynamic_runs, dynamic_events, ai_insights, reports, audit_log, monitor_sensors, monitor_events, monitor_alerts.</li>
+<li><b>Audit log:</b> every upload, approval, VM run, label and lookup, with actor and source IP; never edited.</li>
+<li><b>Indicators are defanged</b> for display (<code>hxxps[://]&hellip;</code>, <code>[.]</code>) so nobody clicks a live malicious link.</li>
+<li><b>CI:</b> GitHub Actions runs the test suite on every push (565 passed, 6 skipped that need real System32 files).</li>
+</ul>
+
+<!-- ================================================================== 14 -->
+<h2 id="security">14. Security controls and threat model</h2>
+<table>
+<tr><th>Control</th><th>What it does</th><th>Threat it answers</th></tr>
+<tr><td>SC-1 Vault</td><td>AES-256-GCM, MSVIR format, magic as associated data, atomic write, mode 0600</td><td>Accidental execution, tampering, disclosure of samples</td></tr>
+<tr><td>SC-2 Exec guard</td><td><code>shell=False</code> always, binary allow-list, scrubbed environment, hard timeout with process-group kill, per-tool memory ceiling on Linux (<code>prlimit</code>, 6 GB; Ghidra exempt)</td><td>Command injection, runaway or hung tools, resource exhaustion</td></tr>
+<tr><td>SC-3 Path containment</td><td>every path resolved and checked inside its folder (blocks <code>../</code> and symlink escapes)</td><td>Path traversal</td></tr>
+<tr><td>VM isolation</td><td>no network adapter, no shared folders/clipboard/drag-and-drop, checked before every run; snapshot revert; disk guard; VM always off after a run</td><td>Escape to host, exfiltration, host damage</td></tr>
+<tr><td>Human approval</td><td>each VM run approved and audited</td><td>Accidental detonation</td></tr>
+<tr><td>Localhost binding</td><td>server listens on 127.0.0.1 only</td><td>Remote access (no login yet)</td></tr>
+<tr><td>Sensor token + signed baseline</td><td>shared token for the sensor API; HMAC baseline (key derived from the token) + server digest check</td><td>Fake sensors, hidden file changes</td></tr>
+<tr><td>Container</td><td>Docker image runs as uid 10001 (non-root)</td><td>Privilege escalation</td></tr>
+</table>
+<p>Chapter 5 uses <b>STRIDE</b>: Spoofing (fake sensor &rarr; token), Tampering (baseline &rarr; HMAC; sample &rarr; GCM tag), Repudiation (audit log), Information disclosure (vault, localhost, no samples sent out), Denial of service (timeouts, memory ceiling, event body limit, disk guard), Elevation of privilege (VM isolation, non-root container).</p>
+<div class="box honest">No login and no CSRF token: the app is protected only by binding to 127.0.0.1 on an analyst workstation. A production deployment needs SSO in front of it. Say this before they find it.</div>
+
+<!-- ================================================================== 15 -->
+<h2 id="results">15. Testing and real results</h2>
+<h3>15.1 Real malware (19&ndash;20 Dec 2026)</h3>
+<table>
+<tr><th>Measure</th><th>Result</th></tr>
+<tr><td>Samples received</td><td>64 distinct; 9 refused as out of scope or malformed (6 Linux ELF, 1 RAR, 1 .ps1 holding binary data, 1 HTA read as plain text)</td></tr>
+<tr><td>Analysed</td><td><b>55</b> (52 Windows programs + 3 scripts)</td></tr>
+<tr><td>Static: flagged</td><td><b>53 / 55 = 96.4%</b> (95% Wilson interval 88&ndash;99%): 35 malicious, 18 suspicious</td></tr>
+<tr><td>Missed</td><td>a 69 MB <b>signed</b> x64 program (benign; has ransom-note and LSASS strings) and a 274-byte script (unknown)</td></tr>
+<tr><td>ML</td><td>50 of 52 Windows programs above the 1%-false-alarm threshold</td></tr>
+<tr><td>ATT&amp;CK</td><td>69 distinct techniques; median 9 per sample</td></tr>
+<tr><td>Families (matched YARA rules, 25/55)</td><td>Akira 5, AsyncRAT 4, DragonForce 4, XWorm 3, LockBit 4.0 2, Agenda/Qilin 2, Chaos, LockBit 3.0, AstraLocker, MedusaLocker, Umbral Stealer</td></tr>
+<tr><td>By class</td><td><b>all 21 ransomware and all 12 RATs flagged</b></td></tr>
+<tr><td>VM</td><td><b>43 fully detonated</b> (evidence collected, snapshot reverted); 7 ran but the event log could not be collected; 1 froze the VM (forced off, reverted); 1 VM run failed; 3 scripts static-only by design</td></tr>
+<tr><td>Activity</td><td>24 of 43 showed visible activity within 60 s; no verdict changed between the static and the VM run</td></tr>
+</table>
+<div class="box concept"><b>Wilson interval.</b> With 55 samples, 96.4% is an estimate. The Wilson score interval gives the range the true detection rate likely lies in (95% confidence): 88&ndash;99%. It behaves better than the simple &plusmn;1.96&radic;(p(1&minus;p)/n) near 100%. Say: "with 55 samples we can claim at least about 88%".</div>
+<h3>15.2 Controlled and engineering tests</h3>
+<table>
+<tr><th>Test</th><th>Result</th></tr>
+<tr><td>Automated test suite (CI)</td><td>565 passed, 6 skipped</td></tr>
+<tr><td>Static acceptance corpora</td><td>124/124, 134/134, 175/175, 195/195</td></tr>
+<tr><td>Mode B monitoring</td><td>40/40 detected, 0/40 false alarms (entropy only 30/40)</td></tr>
+<tr><td>Mode A in-VM ransomware lab</td><td>9/9 detected, 0/6 benign alerted</td></tr>
+<tr><td>Behaviour engine</td><td>16/16 Ransomware, 0/10 benign; collector 1,000/1,000 events</td></tr>
+<tr><td>AI lab</td><td>21/21 runs correct; finder 0/12,471 false alarms</td></tr>
+<tr><td>Encrypted vs compressed (200 files)</td><td>ours: 100/100 encrypted flagged, <b>0/100</b> ZIP copies flagged; entropy &gt;7.2 alone flagged all 200</td></tr>
+</table>
+<div class="box honest">The controlled tests use harmless programs we wrote (they encrypt copies of dummy files in a lab folder). Say so. The real-malware evaluation is the proof on real samples.</div>
+
+<!-- ================================================================== 16 -->
+<h2 id="limits">16. Limitations and future work</h2>
+<div class="two">
+<div class="box honest"><b>Limitations</b><ul>
+<li>No network in the VM: malware that needs its server may wait or stop; network behaviour is not observed (RDX-014 not evaluable).</li>
+<li>Anti-VM checks and long sleeps can hide behaviour in a 60 s run (an Umbral Stealer sample started 1 process).</li>
+<li>7 of 55 samples deleted their event log; their dynamic evidence was dropped.</li>
+<li>Some ransomware needs the attacker's password to run (Qilin, The Gentlemen): static only.</li>
+<li>Scripts are not detonated.</li>
+<li>ML bias against small unsigned programs.</li>
+<li>No login/CSRF; SQLite locks under parallel load (PostgreSQL avoids it).</li>
+<li>55 real samples is a small set.</li>
+</ul></div>
+<div class="box concept"><b>Future work</b><ul>
+<li>Fileless-malware engine (PowerShell 4104, WMI subscriptions, LOLBins, registry payloads) and memory forensics with Volatility 3 on <code>.vmem</code>.</li>
+<li>Simulated internet (INetSim) on an isolated network.</li>
+<li>Keep "log deleted" as evidence (T1070.001); live view of each VM run.</li>
+<li>Wazuh/SIEM forwarding; Windows-native sensor in production.</li>
+<li>Linux and Android pipelines; login and CSRF protection.</li>
+</ul></div>
+</div>
+
+<!-- ================================================================== 17 -->
+<h2 id="qa">17. Questions by examiner field</h2>
+<p class="small muted">Answer in 20&ndash;40 seconds. Start with the direct answer, then one detail, then stop. If you do not know: "We did not measure that; what we did measure is &hellip;".</p>
+
+<h3 id="qa-mal">17.1 Malware analysis / reverse engineering</h3>
+<details><summary>Isn't MalSight just integrating existing tools?</summary><div>No. The tools produce evidence; MalSight decides. We built the agent that chooses tools and decides when evidence suffices, the correlation engine that produces the verdict and can overrule the ML model, our own trained models, the ransomware and behaviour engines with our own ETW collector, FIM with signed baselines and decoys, and the AI-malware lab. 36,099 lines of our own Python, 8,114 of tests. Every tool also has an internal fallback parser.</div></details>
+<details><summary>How do you handle packed malware?</summary><div>Detected by high section entropy, few imports, packer signatures (Detect It Easy) and section names. UPX is unpacked statically and the payload re-analysed. For other packers the evidence says static analysis describes the stub, and the agent recommends the VM run, where the malware unpacks itself in memory.</div></details>
+<details><summary>Malware resolves APIs at run time. How do you see them?</summary><div>We compare API names found in strings (including FLOSS stack and decoded strings) with the import table. "9 API names appear as strings but are not imported (CreateProcessA, GetThreadContext, ZwUnmapViewOfSection&hellip;)" is evidence of deliberate hiding, and those names drive the capability rules, e.g. process hollowing requires an unmap API.</div></details>
+<details><summary>What is process hollowing and how do you detect it?</summary><div>Start a legitimate process suspended, unmap its image (<code>NtUnmapViewOfSection</code>), write the malicious image (<code>WriteProcessMemory</code>), set the thread context to the new entry point (<code>SetThreadContext</code>) and resume. T1055.012. Our rule needs the unmap API; thread APIs alone are "hijack a thread" (T1055.003), because debuggers use those too. Dynamically, Sysmon event 8 (CreateRemoteThread) and 10 (process access) show injection.</div></details>
+<details><summary>How do you identify the malware family?</summary><div>Named families come from matched YARA rules (our own + YARA-Forge community rules: Malpedia, Sekoia, ditekSHen, Signature Base): 25 of 55 named. Otherwise a behavioural profile (Ransomware, RAT, Keylogger/spyware, Process injector, Loader). A RAT requires a command channel (C2 namespace, T1219 or a raw socket to a public IP, T1095), not just keylogging.</div></details>
+<details><summary>Why did you miss the 69 MB signed program?</summary><div>It carries a valid Authenticode signature and the ML scored it near 0; ransom-note and LSASS strings were present but weighed less than the signature and model. Fix identified: give embedded extortion strings more weight against a signature. We report it rather than tune for one sample.</div></details>
+<details><summary>What happens with anti-VM or sleeping malware?</summary><div>It may stay quiet in 60 s; our Umbral Stealer sample started one process (it queries the video controller via WMIC). The verdict then rests on static evidence, which still called it malicious 81/100. Static analysis also flags anti-VM strings (VirtualBox/VMware guest files, YARA MalSight_AntiVM). Hiding the VM better is future work.</div></details>
+<details><summary>Static vs dynamic: which did more?</summary><div>Static flagged 53/55. Dynamic confirmed behaviour (e.g. real ransomware encrypting 494 files, PromptLock's 50 prompts) and gives the "what will it do to my machine" answer. No verdict changed between static and VM runs in our set, which shows consistency, and the VM adds evidence the static report cannot have.</div></details>
+
+<h3 id="qa-ml">17.2 Machine learning / data science</h3>
+<details><summary>Why XGBoost and not deep learning?</summary><div>We compared five families on the same time split: XGBoost caught the most at 1% false alarms (94.3% &rarr; 94.4% tuned) vs neural network 84.2%. On tabular engineered features, gradient-boosted trees are the state of the art; they need no normalisation, handle interactions, train on CPU, and TreeSHAP explains them exactly.</div></details>
+<details><summary>How did you avoid data leakage?</summary><div>Time-based split (earlier weeks train, later weeks test), threshold chosen on validation weeks, test set used once, the same feature extractor at training and at deployment (vendored, identical vectors verified). We never shuffled.</div></details>
+<details><summary>Your AUC is 0.997. Isn't that suspiciously high?</summary><div>AUC is averaged over all thresholds and the classes are separable for most files, so it saturates. That is why our headline is detection at 1% false alarms (94.4%) and the challenge set, where it drops to about 50%. Those numbers show the real limits.</div></details>
+<details><summary>Explain the 1% false-alarm threshold.</summary><div>On the validation weeks we found the score above which only 1% of benign files fall: 0.8616. Applied to the untouched test weeks it gave 0.84% false alarms and caught 94.4% of malware.</div></details>
+<details><summary>What is SHAP and why trust it?</summary><div>Shapley values from game theory: each feature's average marginal contribution over all orderings. Contributions sum exactly to the prediction minus the baseline (additivity), and TreeSHAP computes them exactly for trees, not an approximation. It tells the analyst <i>which</i> features drove the score.</div></details>
+<details><summary>What is class imbalance here, and calibration?</summary><div>EMBER2024 is roughly balanced by design, but real traffic is mostly benign; that is why we fix the false-alarm rate rather than use accuracy. Calibration: XGBoost's log-loss output had Brier score 0.0215 on test, so it behaves like a probability; we did not re-calibrate.</div></details>
+<details><summary>What are the model's weaknesses?</summary><div>Concept drift (malware changes: challenge set ~50%), dataset bias (small unsigned benign programs score high), adversarial evasion (features from bytes can be manipulated), Windows PE only. That is why the model is one of five score components and the evidence can overrule it.</div></details>
+<details><summary>Did you train it yourselves?</summary><div>Yes, on Ubuntu (9 and 13 Dec 2026): five model types on EMBER2024, then tuning four XGBoost settings on validation, and earlier on EMBER 2018. The training scripts are in <code>training/</code>.</div></details>
+
+<h3 id="qa-net">17.3 Network security / SOC / SIEM</h3>
+<details><summary>How is this a SIEM? Isn't it just a scanner?</summary><div>We did not build a full SIEM (that was never the plan). We built the SIEM-style parts: sensors that stream events, a normalised event store, ransomware detection over a sliding window, ATT&amp;CK-mapped alerts with severity, a console, Sigma rules for portability, and the automatic hand-off from alert to investigation. "The SIEM detects, MalSight explains."</div></details>
+<details><summary>What is FIM and how is yours different from Tripwire?</summary><div>FIM records a fingerprint of files and detects changes. Tripwire (1992) says a file changed. Ours says whether it was <i>encrypted</i> (entropy + header loss), by how many, how fast, with decoys and a signed baseline, and it alerts in about a second.</div></details>
+<details><summary>Your Monitor watches a Linux folder. Does it work on Windows with real malware?</summary><div>Yes: the analysis VM is a monitored machine too. Because it has no network, its changes are relayed to the Monitor after each run (sensor <code>win10-sandbox</code>). Real ransomware 06f6df0f&hellip; raised a critical alert there: detected 5.1 s after the first suspicious change, 4 files lost, 507 encrypted in total, plus two Startup-folder persistence alerts. Live streaming from inside the VM would need a network, which we keep off for safety.</div></details>
+<details><summary>Why no network for the VM? Malware needs C2.</summary><div>Safety: a detonated sample must not reach the internet or our LAN. Cost: we do not observe network behaviour. For AI malware we solved it inside the VM with a stand-in service on loopback. A simulated internet (INetSim on an isolated network) is future work.</div></details>
+<details><summary>How fast do you detect ransomware and how many files are lost?</summary><div>Mode B: median 0.27&ndash;1.05 s, 2.24 s for slow encryption; files lost 5&ndash;22 (132 for an attack that finishes in 0.1 s). Real sample in the VM: verdict after 6.8 s with 14 of 494 files hit.</div></details>
+<details><summary>What is Sigma and why use it?</summary><div>An open YAML format for log detection rules, convertible to Splunk, Elastic, Sentinel. Writing our three detections in Sigma lets a SOC use them in its own SIEM.</div></details>
+<details><summary>How could an attacker evade your ransomware detection?</summary><div>Encrypt very slowly (RDX-015 catches 8 files over &ge;10 s), avoid decoys (still caught, later: 13&ndash;22 files lost), intermittent encryption (header-loss + 1.5-bit jump rule), or kill the sensor (heartbeat shows it offline within 2 minutes; tamper alert if the baseline is edited).</div></details>
+
+<h3 id="qa-se">17.4 Software engineering / architecture</h3>
+<details><summary>Describe the architecture.</summary><div>FastAPI web app and CLI &rarr; intake and vault &rarr; router &rarr; orchestrator agent &rarr; pluggable tool adapters (each with a native and fallback implementation) &rarr; ML &rarr; correlation &rarr; reports; a sandbox backend interface (projection, VMware); Mode B sensor and server; SQLAlchemy persistence (PostgreSQL or SQLite).</div></details>
+<details><summary>Which design patterns?</summary><div>Strategy/adapter for tools and sandbox backends (common base class, interchangeable implementations), pipeline per file type, observer for the file watcher, repository for data access, configuration through environment variables (12-factor).</div></details>
+<details><summary>How did you test it?</summary><div>565 automated pytest tests in CI on every push, four static acceptance corpora, controlled engine evaluations with harmless programs, and the real-malware evaluation. When we fixed a bug we added a test that fails on the old code (e.g. the sensor heartbeat).</div></details>
+<details><summary>How do you make the agent's decisions explainable?</summary><div>Every step is stored before it runs: what is being checked, why, the exact command, what was found, the sufficiency after each round, the options weighed and why some were left out. The Agent trace tab replays it.</div></details>
+<details><summary>What would you change for production?</summary><div>Authentication/SSO and CSRF protection, PostgreSQL only, a real job queue instead of the in-process pool, a hardened multi-VM pool, and the Windows-native sensor as a service.</div></details>
+
+<h3 id="qa-crypto">17.5 Cryptography / information security</h3>
+<details><summary>Why AES-256-GCM for the vault? What is the associated data?</summary><div>Authenticated encryption: confidentiality plus an integrity tag. The magic bytes are bound as associated data, so changing the header breaks decryption. Random 96-bit nonce per file; never reused with the same key.</div></details>
+<details><summary>What happens if the nonce repeats?</summary><div>With GCM, nonce reuse under the same key leaks the XOR of plaintexts and can allow forging tags. We generate a fresh random 12-byte nonce for every file with a cryptographically secure generator.</div></details>
+<details><summary>Why HMAC for the baseline and not just SHA-256?</summary><div>An attacker who changes files could also recompute a plain hash. HMAC needs a secret key (derived from the sensor token with a fixed purpose label), so a forged baseline is detected. The server also keeps the digest and raises a tamper alert on mismatch.</div></details>
+<details><summary>How does entropy detect encryption, and why is it not enough?</summary><div>Good ciphertext is indistinguishable from random: about 8 bits/byte. Compressed formats are too. So we add header loss (encryption destroys the format's structure) and chi-square of the byte distribution (180&ndash;340 for random data, 255 degrees of freedom).</div></details>
+<details><summary>Where are the secrets kept?</summary><div>In <code>.env</code>, filled in by us, never committed, never printed; child processes get a scrubbed environment. No API keys are needed for analysis.</div></details>
+<details><summary>Is it safe to upload malware to this app?</summary><div>Samples arrive as encrypted zips, are opened in memory, stored encrypted, never run on the host; tools run without a shell under an allow-list, timeouts and memory limits; execution only in the isolated VM after approval.</div></details>
+
+<h3 id="qa-os">17.6 Operating systems / virtualisation</h3>
+<details><summary>How do you control the VM without a network?</summary><div><code>vmrun</code> talks to VMware Tools inside the guest through the hypervisor channel (guest operations: copy file in/out, run program, list processes). No network or shared folder is involved.</div></details>
+<details><summary>What is a snapshot revert and why after every run?</summary><div>A snapshot saves the VM's disk and memory state; reverting discards every change since. After every sample we revert to <code>clean-baseline</code>, so nothing a sample did survives into the next run.</div></details>
+<details><summary>What is ETW and why write your own collector?</summary><div>Event Tracing for Windows, the kernel's event system. Sysmon gives process/network/registry, but not reliable per-process file writes with content measured on close. Our collector records who wrote/renamed/deleted which file: 1,000/1,000 events captured, 0 lost.</div></details>
+<details><summary>Could malware escape the VM?</summary><div>VM escape exploits exist but are rare and target hypervisor bugs. We reduce exposure: no network, no shared folders, clipboard or drag-and-drop, checked before each run, VMware kept updated, revert after each run, approval per sample. Residual risk is stated in Chapter 5.</div></details>
+<details><summary>Why does the DLL need rundll32?</summary><div>A DLL is not a program; it needs a host process. Windows' own <code>rundll32</code> loads it and calls an exported function (found by static analysis). A .cpl is loaded by the Control Panel loader.</div></details>
+<details><summary>What is inotify?</summary><div>The Linux kernel's file-change notification API (Windows: ReadDirectoryChangesW). The sensor receives an event when a file is created, modified, moved or deleted, instead of polling. A periodic rescan catches anything missed.</div></details>
+
+<h3 id="qa-res">17.7 Research methodology / evaluation</h3>
+<details><summary>Is 55 samples enough?</summary><div>It is small, and we say so. The Wilson interval for 53/55 is 88&ndash;99%. The ML was evaluated on 150,356 files; the engines in controlled repeated runs. A larger real set is future work.</div></details>
+<details><summary>How did you avoid bias in your evaluation?</summary><div>We did not tune on the test samples, report misses and failures (2 static misses, 7 logs destroyed, 1 VM freeze), separate controlled (our programs) from real results, and measure false alarms with realistic benign workloads.</div></details>
+<details><summary>What is your research contribution?</summary><div>(1) An agentic analysis loop with an explicit, explainable sufficiency model. (2) Showing that header loss + entropy removes entropy-only false alarms (30/40 &rarr; 0/40) at equal detection. (3) Analysing LLM-enabled malware with an emulated AI service and reply-to-action linking. (4) An integrated detect-then-explain workflow from FIM alert to investigation.</div></details>
+<details><summary>How does this compare to ANY.RUN / CAPE / VirusTotal?</summary><div>They are larger platforms with internet-connected sandboxes and many engines. Our focus is the explainable decision process, behaviour-based ransomware detection with measured false alarms, monitoring, and AI-malware analysis, all local. We do not claim to replace them.</div></details>
+<details><summary>Why did you remove VirusTotal and CAPE?</summary><div>VirusTotal never influenced our verdict and needs an outside account; we kept analysis local. CAPE was "just another tool" (supervisor feedback); we built our own VMware backend and engines instead.</div></details>
+
+<!-- ================================================================== 18 -->
+<h2 id="demo">18. Demo script (about 7 minutes, after slide 14)</h2>
+<p>One drives, one speaks. Steps 1, 2, 5, 6 are live; steps 3 and 4 open VM runs MalSight recorded on 19 Dec (a VM run takes 3&ndash;4 minutes). Say that openly.</p>
+<table>
+<tr><th>Step</th><th>Tab / action</th><th>Point at</th></tr>
+<tr><td>1 Live static analysis</td><td>Static analysis page &rarr; choose <code>e24fe0dd&hellip;.zip</code> (PromptLock), password <code>infected</code>, <b>Analyse</b></td><td>"Analysing the sample": each step says what is checked and why; the source label; "Technical details". Finishes in ~20&ndash;50 s.</td></tr>
+<tr><td>2 Verdict</td><td>same page (backup: <code>/run/RUN-a117362057fe</code>)</td><td>Malicious 83/100; Narrative sections; one finding opened; ATT&amp;CK; Classification + SHAP; Agent trace sufficiency bar</td></tr>
+<tr><td>3 PromptLock in the VM</td><td><code>/run/RUN-ac493a658f3f</code> &rarr; Behaviour tab</td><td>50 prompts to gpt-oss:20b, answered by the stand-in AI; same on 17 and 19 Dec</td></tr>
+<tr><td>4 Real ransomware</td><td><code>/run/RUN-18ae941f62a7</code> &rarr; Behaviour tab</td><td>92/100 Ransomware; 494 files, 24 decoys, 124 notes; score table; files-per-second chart; verdict at 6.8 s, 14 files hit</td></tr>
+<tr><td>5 Monitor live</td><td><code>/monitor</code>; terminal: <code>echo "defence demo" &gt; ~/malsight-lab/defence_demo.txt</code></td><td>Sensors online 1/1; the event appears in the timeline within seconds</td></tr>
+<tr><td>6 Report</td><td>PDF &rarr; Export report</td><td>The handover document</td></tr>
+</table>
+<p><b>If something fails:</b> slow upload &rarr; switch to the finished run; page down &rarr; restart the server; sensor offline &rarr; restart the sensor (reconnects within 30 s); anything else &rarr; screenshots in <code>docs/defence/shots/</code> or the backup video. Never run ransomware or a simulator on the laptop. Full script: <code>docs/defence/DEMO_SCRIPT.md</code>.</p>
+
+<!-- ================================================================== 19 -->
+<h2 id="glossary">19. Glossary</h2>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>ATT&amp;CK</td><td>MITRE's knowledge base of adversary tactics and techniques (T-numbers)</td></tr>
+<tr><td>C2</td><td>command and control: the channel an attacker uses to send commands to malware</td></tr>
+<tr><td>Canary / decoy</td><td>a file no legitimate program touches; touching it signals an attack</td></tr>
+<tr><td>Chi-square (bytes)</td><td>tests how uniform the byte distribution is; random data falls in 180&ndash;340</td></tr>
+<tr><td>Concept drift</td><td>the data changes over time, so a model gets worse</td></tr>
+<tr><td>Defanging</td><td>making indicators unclickable (<code>hxxp</code>, <code>[.]</code>)</td></tr>
+<tr><td>EMBER</td><td>Endgame Malware BEnchmark for Research: labelled PE feature datasets (2018, 2024)</td></tr>
+<tr><td>Entropy</td><td>randomness of data, 0&ndash;8 bits per byte</td></tr>
+<tr><td>ETW</td><td>Event Tracing for Windows, the kernel event system</td></tr>
+<tr><td>FIM</td><td>file integrity monitoring</td></tr>
+<tr><td>Fuzzy hash</td><td>similar files &rarr; similar hashes (TLSH, ssdeep)</td></tr>
+<tr><td>HMAC</td><td>keyed hash: proves integrity and that the key holder made it</td></tr>
+<tr><td>IOC</td><td>indicator of compromise: hash, domain, IP, URL, path</td></tr>
+<tr><td>LOLBin</td><td>"living off the land" binary: a Windows tool misused (certutil, mshta, rundll32)</td></tr>
+<tr><td>PE</td><td>Portable Executable, the Windows program format</td></tr>
+<tr><td>RAT</td><td>remote access trojan</td></tr>
+<tr><td>ROC AUC</td><td>area under the true-positive vs false-positive curve</td></tr>
+<tr><td>SHAP</td><td>per-feature explanation of a prediction from Shapley values</td></tr>
+<tr><td>Sigma</td><td>vendor-neutral detection-rule format for logs</td></tr>
+<tr><td>STRIDE</td><td>threat categories: Spoofing, Tampering, Repudiation, Information disclosure, DoS, Elevation of privilege</td></tr>
+<tr><td>Sufficiency</td><td>MalSight's score of whether the evidence is enough to decide</td></tr>
+<tr><td>Sysmon</td><td>Microsoft tool that logs process, network, registry and file events</td></tr>
+<tr><td>T1486 / T1490</td><td>data encrypted for impact / inhibit system recovery</td></tr>
+<tr><td>YARA</td><td>pattern-matching rules for malware</td></tr>
+</table>
+
+<!-- ================================================================== 20 -->
+<h2 id="day">20. Defence-day checklist</h2>
+<ol>
+<li>Laptop charged and plugged in; Settings &rarr; Power &rarr; Automatic Suspend <b>off</b>; Do Not Disturb on.</li>
+<li>Start MalSight so the laptop cannot sleep during an analysis (a suspend once stalled a run for four hours):
+<pre>cd ~/MalSight &amp;&amp; systemd-inhibit --what=sleep:idle --why="MalSight analysis" env MALSIGHT_DYNAMIC_BACKEND=vmware MALSIGHT_DYNAMIC_TIMEOUT=60 MALSIGHT_CAPA_TIMEOUT=180 .venv/bin/python main.py serve --host 127.0.0.1 --port 8001</pre></li>
+<li>Start the sensor in a second terminal:
+<pre>cd ~/MalSight &amp;&amp; .venv/bin/python main.py sensor ~/malsight-lab --server http://127.0.0.1:8001</pre></li>
+<li>Open the 5 demo tabs (section 18); check Monitor shows 1/1 online.</li>
+<li>Slides open (<code>MalSight_Defence.pptx</code>, 16 slides); demo script and this guide printed or on a second screen.</li>
+<li>If you want a live VM run: VMware window open, VM tab closed; otherwise close VMware.</li>
+<li>Backup: screenshots and video ready; Windows 11 as the fallback machine.</li>
+<li>Agree who answers which field (section 17). Breathe; it is fine to say "we did not measure that".</li>
+</ol>
+<p class="small muted">Prepared 20 Dec 2026 from the MalSight repository (commit 5c95005 and later), its documents and the real-malware evaluation of 19&ndash;20 Dec 2026.</p>
+</main>
+</body>
+</html>
