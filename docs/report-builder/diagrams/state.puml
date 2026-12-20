@@ -1,26 +1,28 @@
 @startuml state
 !include common.iuml
+hide empty description
+skinparam nodesep 30
+skinparam ranksep 34
+
 [*] --> Queued : sample sealed,\nrun created
-Queued --> Running : runner picks job
-Running --> Running : tool step / assessment /\nescalation round
-Running --> AwaitingApproval : dynamic analysis requested
-AwaitingApproval --> Running : approval recorded
-AwaitingApproval --> Running : declined (static only)
-Running --> Completed : verdict reached
-Running --> Failed : unrecoverable error
+Queued --> Running : runner\npicks job
 Queued --> Failed : server restarted\n(closed at start-up)
-Running --> Failed : stale after restart
-Completed --> [*]
-Failed --> [*]
-Completed --> Queued : re-analyse\n(new run)
-Failed --> Queued : re-analyse\n(new run)
 
 state Running {
   [*] --> Collecting
   Collecting --> Assessing
-  Assessing --> Escalating : gaps remain
+  Assessing --> Escalating : gaps\nremain
   Escalating --> Assessing
-  Assessing --> Weighing : sufficient / budget /\nno tools left
+  Assessing --> Weighing : sufficient, budget\nused or no tools
   Weighing --> Concluding
 }
+
+Running --> AwaitingApproval : dynamic run\nrequested
+AwaitingApproval --> Running : approved, or\ndeclined (static only)
+Running --> Completed : verdict\nreached
+Running --> Failed : error, or stale\nafter restart
+Completed --> [*]
+Failed --> [*]
+Completed -up-> Queued : re-analyse\n(new run)
+Failed -up-> Queued : re-analyse
 @enduml

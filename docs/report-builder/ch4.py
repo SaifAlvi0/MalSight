@@ -21,7 +21,7 @@ DATA_DICTIONARY = [
         ("started_at, completed_at, duration_ms", "TIMESTAMP / INT", "", "Timing"),
         ("iterations, stop_reason, sufficiency_score", "INT / VARCHAR / FLOAT", "", "Agent loop outcome"),
         ("verdict, confidence, threat_score, severity", "VARCHAR / FLOAT", "", "Final judgement (0-100 score)"),
-        ("malware_family", "VARCHAR(96)", "NULL", "Behavioural family class"),
+        ("malware_family", "VARCHAR(96)", "NULL", "Short label from the classification engine, e.g. Akira (Ransomware)"),
         ("dynamic_requested, dynamic_performed, dynamic_reason", "BOOL / TEXT", "", "Dynamic analysis decision"),
         ("error, config_snapshot", "TEXT / JSON", "", "Failure detail; settings in force for the run"),
     ]),
@@ -48,6 +48,13 @@ DATA_DICTIONARY = [
         ("direction", "VARCHAR(16)", "", "supporting, contradictory or neutral"),
         ("weight, confidence, severity", "FLOAT / VARCHAR", "", "How much it counts"),
         ("attack_technique, context", "VARCHAR / JSON", "", "ATT&CK id and tool-specific detail"),
+    ]),
+    ("malware_classifications", [
+        ("run_pk", "INTEGER", "FK -> analysis_runs.id, UNIQUE", "One classification per run"),
+        ("engine_version, status", "VARCHAR", "NOT NULL", "Rule-set version; classified or not classified"),
+        ("category_id, category, category_confidence, category_score", "VARCHAR / FLOAT", "INDEX", "Category and its band"),
+        ("family_id, family, family_confidence", "VARCHAR", "INDEX", "Family (Unknown when not supported) and its band"),
+        ("payload", "JSON", "", "Matched rules, supporting and contradicting evidence, family candidates, reasoning"),
     ]),
     ("classifications / shap_values", [
         ("model_name, model_version, model_source", "VARCHAR", "", "e.g. xgboost / ember"),
@@ -91,7 +98,10 @@ def ch4_blocks():
         ("cover", 4, "System Design"),
         ("h1", "Chapter 4: System Design"),
         ("p", "This chapter presents the design of MalSight, from the architecture down to the database, using the "
-              "UML views required by the template. Every diagram describes the system as it is built. The design of "
+              "UML views required by the template. Every diagram describes the system as it is built. Each diagram is "
+              "drawn from a PlantUML or Graphviz text source kept in the repository, and an editable draw.io "
+              "file is generated from the same source, so the figure and the editable file always match. "
+              "The diagrams are drawn upright to fit a portrait page. The design of "
               "the three detection engines, which are the project's own work in FYP-II, is explained in Section "
               "4.1.1."),
 
@@ -107,7 +117,7 @@ def ch4_blocks():
               "layer turns all evidence into a model score, SHAP values, a verdict with ATT&CK mappings and "
               "indicators, and a narrative written by MalSight's own rule-based investigator. No part of an "
               "analysis is sent to an outside service. The output and storage layer holds the database and renders reports."),
-        ("landscape_figure", D + "/architecture.png", "Layered architecture of MalSight", 9.0),
+        ("figure", D + "/architecture.png", "Layered architecture of MalSight", 5.8),
         ("table", "Architectural components", ["Component", "Responsibility", "Module"], [
             ["Sample input and pre-processing", "Upload, encrypted zip, validation, real type, hashes, vault",
              "ingest/, core/security.py"],
@@ -187,6 +197,18 @@ def ch4_blocks():
               "seconds: the link is strong when the command line or file contains the answer exactly, and "
               "inferred when only the time and process match. An answer that is run as a command is a high "
               "finding (T1059). The VM still has no network adapter."),
+        ("p", "**Classification engine.** Once correlation has decided the verdict, a separate engine decides "
+              "what kind of malware the file is and which family it belongs to. It never changes the verdict. "
+              "Its rules are data files: a taxonomy of 21 categories and 54 families with their aliases, 34 "
+              "indicators with 3 contradictions, and 20 category rules (MS-CLS-001 to MS-CLS-020). An indicator "
+              "is one underlying behaviour, such as deleting shadow copies, and counts once, at the most reliable "
+              "source that reported it: observed in the VM 1.0, YARA 0.9, capa 0.8, threat intelligence 0.7, file "
+              "structure and strings 0.6, projected behaviour 0. A rule's score is the sum of weight times source "
+              "factor, minus contradictions such as a valid signature. The confidence is high only with a score "
+              "of at least 6 and two kinds of evidence, so one tool alone can never reach it. A family is named "
+              "only from a signature written for that family; two rules by different authors give high "
+              "confidence, and capabilities never name a family. The result is stored per run and shown in the "
+              "trace, the run page and the reports."),
 
         ("h2", "4.2 Domain Model"),
         ("p", "Figure 4.2 shows the main concepts. An analyst submits samples, and each sample can be analysed in "
@@ -195,16 +217,17 @@ def ch4_blocks():
               "it produces ATT&CK mappings, indicators, reports and at most one dynamic run. A dynamic run may be "
               "scored by the behaviour engine and may record AI exchanges. On the monitoring side a sensor sends "
               "file events and raises alerts; an alert groups events and can hand a sample to the agent."),
-        ("figure", D + "/domain.png", "Domain model", 6.3),
+        ("figure", D + "/domain.png", "Domain model", 6.0),
 
         ("h2", "4.3 Entity Relationship Diagram (ERD)"),
-        ("p", "The database has 20 tables (Figure 4.3). analysis_runs is the centre of the analysis side: every "
+        ("p", "The database has 20 tables (Figure 4.3). To keep the figure readable it shows only the keys of "
+              "each table; all columns are listed in the data dictionary below. analysis_runs is the centre of the analysis side: every "
               "finding, step, classification and report refers to the run that produced it, so each result can be "
               "traced. The three monitor tables hold sensors, file events and alerts. JSON columns keep "
               "tool-specific detail so that a new tool needs no schema change. The same models run on PostgreSQL "
               "16 in Docker and on SQLite for single-user use; tables are created at start-up and there are no "
               "migrations."),
-        ("figure", D + "/erd.png", "Entity relationship diagram", 5.6),
+        ("figure", D + "/erd.png", "Entity relationship diagram (keys only)", 6.5),
         ("p", "The data dictionary of the main tables follows. Every table also has an integer primary key id and "
               "a created_at time."),
     ]
@@ -217,50 +240,62 @@ def ch4_blocks():
         ("p", "Figure 4.4 shows the main classes. AnalysisRunner runs investigations on a thread pool and creates "
               "an OrchestratorAgent for each run. The agent keeps an InvestigationState and works through "
               "abstractions: every analysis tool extends StaticTool and returns a StaticToolResult from a "
-              "ToolContext, so a new tool needs no change to the agent. Dynamic backends and narrative engines "
-              "can be swapped through a common base class in the same way. The VMware backend passes telemetry "
-              "to the BehaviourEngine and, when the sample names an AI service, to the LlmLab with its "
-              "EvidenceStore. On the monitoring side, MonitorService owns a RansomwareDetector, checks the "
+              "ToolContext, so a new tool needs no change to the agent. The agent records each "
+              "AssessmentResult, passes features to the MalSightClassifier, whose prediction the Explainer "
+              "explains with SHAP, and ends with a CorrelationResult, which the LocalInvestigator turns into the "
+              "narrative and the ReportService into reports."),
+        ("figure", D + "/class.png", "Class diagram: investigation and static analysis", 6.5),
+        ("p", "Figure 4.5 shows the classes of dynamic analysis and monitoring. DynamicBackend has two "
+              "implementations: ProjectionBackend, which only predicts behaviour from the static evidence, and "
+              "VMwareBackend, which controls the analysis VM through Vmrun (revert, start, stop, force off, copy "
+              "and run). VMwareBackend passes telemetry to the BehaviourEngine, starts the LlmLab and its "
+              "hash-chained EvidenceStore when the sample names an AI service, and relays the run's file changes "
+              "to the MonitorService. MonitorService owns one RansomwareDetector per sensor, checks the "
               "sensor's signed Baseline and hands dropped files to the AnalysisRunner."),
-        ("landscape_figure", D + "/class.png", "Class diagram", 9.0),
+        ("figure", D + "/class_dynamic.png", "Class diagram: dynamic analysis and monitoring", 6.5),
 
         ("h2", "4.5 Sequence Diagram"),
-        ("p", "Figure 4.5 shows the sequence for submitting a sample. The web request returns as soon as the sample "
+        ("p", "Figure 4.6 shows the sequence for submitting a sample. The web request returns as soon as the sample "
               "is encrypted and the run created; the analysis runs on a worker thread. Before each tool starts, the "
               "agent saves a step marked running, with the reason for the choice, so the analyst's page can show "
               "the investigation live. The page shows the step in plain words first (what the agent is checking "
               "and why) and keeps the exact command under Technical details. Assessment and escalation repeat until the evidence is sufficient, no tool "
               "can close the remaining gaps, or eight rounds have been used. If a senior analyst approved a live "
-              "run, the agent performs it before classification and adds the behaviour and AI evidence."),
+              "run, the agent performs it before classification and adds the behaviour and AI evidence. After "
+              "correlation has decided the verdict, the classification engine adds the category and family."),
         ("figure", D + "/sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
 
         ("h2", "4.6 Activity Diagram"),
-        ("p", "Figure 4.6 shows the investigation as an activity diagram, with the decision points of the agent "
-              "loop: whether the evidence is sufficient, whether tools remain that could close the named gaps, and "
+        ("p", "Figure 4.7 and Figure 4.8 show the investigation as an activity diagram in two parts. Figure 4.7 covers "
+              "intake up to the baseline tools; Figure 4.8 shows the agent loop and its decision points: whether the evidence is sufficient, whether tools remain that could close the named gaps, and "
               "whether an approved dynamic run is available."),
-        ("figure", D + "/activity.png", "Activity diagram of an investigation", 3.0),
+        ("figure", D + "/activity.png", "Activity diagram, part 1: intake and baseline tools", 2.2),
+        ("figure", D + "/activity_agent.png", "Activity diagram, part 2: agent loop and verdict", 4.6),
 
         ("h2", "4.7 State Transition Diagram"),
-        ("p", "Figure 4.7 shows the states of an analysis run. A run is queued when its sample is encrypted, goes "
+        ("p", "Figure 4.9 shows the states of an analysis run. A run is queued when its sample is encrypted, goes "
               "through collecting, assessing, escalating, weighing and concluding, and ends completed or failed. A "
               "run left queued or running by a server restart is closed as failed at start-up with an explanation "
               "and can be re-analysed."),
-        ("figure", D + "/state.png", "State transition diagram of an analysis run", 6.0),
+        ("figure", D + "/state.png", "State transition diagram of an analysis run", 6.5),
 
         ("h2", "4.8 Component Diagram"),
-        ("p", "Figure 4.8 shows the software components (Python packages) and their dependencies. Native tools are "
+        ("p", "Figure 4.10 shows the software components (Python packages) and their dependencies. Native tools are "
               "reached only through the execution guard (security control SC-2), and the vault (SC-1) and path "
               "checks (SC-3) are in malsight.core. The packages added in FYP-II are malsight.behaviour, "
-              "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic. The orchestrator calls the relay module "
-              "of malsight.monitor after each VM run."),
+              "malsight.llm_engine, malsight.monitor, the guest_fim and llm_lab modules of malsight.dynamic, and "
+              "the classifier module of malsight.intel with its rule files. The orchestrator calls the relay "
+              "module of malsight.monitor after each VM run."),
         ("figure", D + "/component.png", "Component diagram", 6.5),
 
         ("h2", "4.9 Deployment Diagram"),
-        ("p", "Figure 4.9 shows the deployment. In the normal set-up MalSight runs in two Docker containers "
+        ("p", "Figure 4.11 shows the deployment. In the normal set-up MalSight runs in two Docker containers "
               "(application and PostgreSQL 16) on the analyst's workstation, published only on 127.0.0.1:8000. The "
               "application container runs as user 10001 with all Linux capabilities dropped. Live VM analysis "
               "needs VMware on the host, so for it the server is started directly on the host (port 8001) and "
-              "controls the Windows 10 VM with vmrun (VMware Workstation 17.6.4 on Ubuntu). The VM has no network "
+              "controls the Windows 10 VM with vmrun (VMware Workstation 17.6.4 on Ubuntu). The sample is started "
+              "from the guest user's Temp folder under its submitted file name, as a user would open it from an "
+              "archive; if that folder cannot be found, it runs from C:\\malsight instead. The VM has no network "
               "adapter and there is no second VM or simulated internet. Sysmon 15.3 with PowerShell script-block "
               "logging, the ETW collector and the stand-in AI service run inside it. Before a run the server "
               "checks that at least 8 GB is free on the VM's drive; after a run it powers the VM off, confirms "
@@ -272,14 +307,14 @@ def ch4_blocks():
         ("figure", D + "/deployment.png", "Deployment diagram", 6.5),
 
         ("h2", "4.10 Data Flow Diagram"),
-        ("p", "Figure 4.10 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
+        ("p", "Figure 4.12 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
               "changes and receive verdicts, evidence, alerts and reports. A senior analyst supplies approvals for "
               "live execution. The sensor sends file events and dropped files, the analysis VM exchanges an "
-              "approved sample for telemetry. There is no external service in the diagram. Figure 4.11 breaks the "
+              "approved sample for telemetry. There is no external service in the diagram. Figure 4.13 breaks the "
               "system into eight processes and five data stores. In the level-1 diagram the file changes of each "
               "VM run also flow from process 4.0 to process 7.0, the relay described in Section 4.1.1."),
-        ("figure", D + "/dfd0.png", "Data flow diagram, level 0 (context)", 6.0),
-        ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 6.3),
+        ("figure", D + "/dfd0.png", "Data flow diagram, level 0 (context)", 5.5),
+        ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 5.8),
         ("p", "Two properties can be seen in the level-1 diagram. Sample bytes leave the vault (D1) only into "
               "memory for analysis, or to the isolated VM after approval; they are never written back as a "
               "runnable file on the host. And the processes that change state also write to the audit log (D4), "

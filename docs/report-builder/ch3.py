@@ -38,7 +38,8 @@ FR = [
     ("FR-22", "Similarity", "Compare a sample with earlier samples by fuzzy hash.", "Medium"),
     ("FR-23", "Live trace", "Show the agent's steps while the analysis is running.", "High"),
     ("FR-24", "Approved execution", "Run a Windows program (.exe, .dll or .cpl) in an isolated VM only after an "
-     "approval is recorded for that sample.", "High"),
+     "approval is recorded for that sample, starting it from the guest user's Temp folder under its "
+     "submitted file name, as a user would open it from an archive.", "High"),
     ("FR-25", "Isolation check", "Refuse live execution if the VM fails the isolation check.", "High"),
     ("FR-26", "Snapshot revert", "Revert the VM to a clean snapshot before each run, power it off after each "
      "run and confirm that the VM process has stopped.", "High"),
@@ -80,6 +81,10 @@ FR = [
      "Medium"),
     ("FR-49", "VM relay", "Replay the file changes and command lines of every analysis-VM run into the monitoring "
      "console as the sensor win10-sandbox, judging each run by its own event times.", "Medium"),
+    ("FR-50", "Category and family", "After the verdict, decide the malware category and the family "
+     "separately, each with a confidence band (high, moderate, low, insufficient), the matched rules and the "
+     "supporting and contradicting evidence. Name a family only from family-specific signatures, never from "
+     "capabilities, and never change the verdict.", "High"),
 ]
 
 NFR = [
@@ -139,7 +144,8 @@ UC = [
      "sample is a Windows program (.exe, .dll or .cpl).",
      ["The senior analyst requests dynamic analysis and types an approval note.",
       "The system checks VM isolation and free disk space (at least 8 GB) and records the approval.",
-      "The system reverts the VM, copies the sample in, starts MalSight's event collector and the stand-in AI "
+      "The system reverts the VM, copies the sample into the guest user's Temp folder under its submitted "
+      "name, starts MalSight's event collector and the stand-in AI "
       "service if the file names one, and runs the sample for the observation time.",
       "The system exports Sysmon and collector events and scans the lab files again.",
       "The behaviour engine scores the run (UC-06); the system powers the VM off, confirms that its process "
@@ -241,7 +247,7 @@ FR_TRACE = {
     17: ("EMBER2024 XGBoost classifier", "UC-03, UC-18"), 18: ("SHAP explainer", "UC-03"),
     19: ("Correlation engine and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
     21: ("Indicator extraction and defanging", "UC-03, UC-05"), 22: ("TLSH and ssdeep comparison", "UC-03"),
-    23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend and approval record",
+    23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend, approval record and Temp-folder launch",
                                                                   "UC-08"),
     25: ("Isolation check (vm-check)", "UC-08, UC-16"), 26: ("Snapshot revert and power-off check", "UC-08"),
     27: ("Free-disk check before detonation", "UC-08"), 28: ("Lab files and scans in the guest", "UC-06"),
@@ -257,6 +263,7 @@ FR_TRACE = {
     45: ("Stand-in AI service in the VM", "UC-08, UC-17"), 46: ("Hash-chained AI log", "UC-17"),
     47: ("Answer-to-action timeline", "UC-17"), 48: ("Scheduled-task check in the guest scan", "UC-06"),
     49: ("VM-to-Monitor relay (sensor win10-sandbox)", "UC-06, UC-11"),
+    50: ("Classification engine (category, family, confidence)", "UC-03"),
 }
 
 NFR_TRACE = {
@@ -366,6 +373,10 @@ def ch3_blocks():
              "in the VM"],
             ["16", "Relay of every VM run into the monitoring console", "Relay tests; real ransomware run in the "
              "VM"],
+            ["17", "Sample started from the guest Temp folder under its own name",
+             "New unit tests; two real samples run again in the VM"],
+            ["18", "Classification engine: malware category and family, each with a confidence",
+             "30 unit tests; evaluation on the stored runs of 55 real samples and 4 benign controls"],
         ], [0.9, 3.6, 2.0]),
 
         ("h2", "3.4 Use Case Description"),
@@ -399,11 +410,11 @@ def ch3_blocks():
               "approving a live run and the sensor hand-off all include the agent investigation (UC-18), and an "
               "approved live run includes the detonation and behaviour scoring (UC-06). The system has no "
               "external actors: no part of an analysis is sent to an outside service."),
-        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 4.6),
+        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 6.5),
 
         ("h2", "3.6 Chapter Summary"),
         ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "
-              "non-functional requirements, explained the incremental and iterative life cycle with its 16 "
+              "non-functional requirements, explained the incremental and iterative life cycle with its 17 "
               "increments, described the main use cases of both modes, and traced every requirement to "
               "the part of the system that implements or verifies it. Chapter 4 presents the design that meets these "
               "requirements.".format(len(FR), len(NFR))),
