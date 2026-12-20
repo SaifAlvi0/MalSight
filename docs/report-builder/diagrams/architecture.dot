@@ -1,46 +1,49 @@
 digraph G {
-  rankdir=TB; newrank=true; nodesep=0.25; ranksep=0.45; dpi=170;
-  node [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=10];
-  edge [color="#333333", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
-  graph [fontname="DejaVu Sans", fontsize=11, style="rounded", color="#888888"];
+  // Portrait layout: each layer is one row of boxes, stacked top to bottom.
+  rankdir=TB; nodesep=0.5; ranksep=0.38; dpi=170;
+  node [shape=plain, fontname="DejaVu Sans", fontsize=12];
+  edge [color="#333333", fontname="DejaVu Sans", fontsize=11, arrowsize=0.8, penwidth=1.2];
 
-  subgraph cluster_p { label="Presentation layer";
-    Web [label="Web console\n(investigations, Monitor, alerts)"]; API [label="JSON API\n(/api/*, sensor API)"]; CLI [label="Command line\n(main.py)"]; }
-  Sensor [label="Monitoring sensor\n(watched folders, decoys)", shape=box3d];
-  subgraph cluster_i { label="Intake layer";
-    Input [label="Sample input\n(upload, encrypted zip)"]; Pre [label="Pre-processing\n(real type, hashes, AES-256-GCM vault)"]; Router [label="Analysis router\n(PE / Office / PDF / Script)"]; Vault [label="Quarantine vault", shape=cylinder]; }
-  subgraph cluster_a { label="Agentic analysis layer";
-    Agent [label="Orchestrator agent\n(collect - assess - escalate)", penwidth=2];
-    Tools [label="14 static tools\nreputation, DIE, LIEF, pefile, YARA, FLOSS, capa,\nUPX unpack, Ghidra, similarity, oletools, PDF,\nscript, AI-service finder"];
-    Assess [label="Evidence assessment\n(sufficiency, gaps)"];
-    Dyn [label="Dynamic analysis\n(VMware, approval,\ndisk guard, revert)"]; }
-  VM [label="Isolated Windows 10 VM\n(no network adapter,\nSysmon, ETW collector)", shape=box3d];
-  subgraph cluster_d { label="Detection engines (project's own work)"; style="rounded,bold";
-    Beh [label="Behaviour engine\n(ETW + Sysmon, 15 rules,\nrisk score 0-100)"];
-    GFim [label="In-VM FIM\n(lab files, decoys,\nbefore / after scan)"];
-    LLM [label="LLM-malware engine\n(stand-in AI service,\nanswer-to-action links)"];
-    Mon [label="Monitoring service\n(signed FIM baseline,\nransomware score, alerts)"]; }
-  subgraph cluster_n { label="Intelligence layer";
-    ML [label="Features + ML\n(EMBER2024 XGBoost)"]; XAI [label="SHAP explanation"];
-    Corr [label="Correlation\n(verdict, ATT&CK, IOCs)"]; AI [label="Narrative\n(local rule-based\ninvestigator)"]; }
-  subgraph cluster_o { label="Output and storage layer";
-    Rep [label="Reports\n(PDF, HTML, JSON)"]; DB [label="Database\n(PostgreSQL / SQLite)", shape=cylinder]; }
+  Analyst [shape=box, style="rounded", label="SOC analyst", width=1.6];
+  Sensor  [shape=box3d, style=filled, fillcolor="#F7F7F5", label="Monitoring sensor\n(watched machine)"];
 
-  {rank=same; Web; API; CLI; Sensor}
-  {rank=same; Input; Pre; Router; Vault}
-  {rank=same; Beh; GFim; LLM; Mon}
-  {rank=same; ML; XAI; Corr; AI}
-  {rank=same; Rep; DB}
+  P [label=<<TABLE BORDER="1" COLOR="#888888" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="3" BORDER="0" ALIGN="LEFT"><B>1. Presentation layer</B></TD></TR>
+    <TR><TD BGCOLOR="#F7F7F5" WIDTH="150">Web console</TD><TD BGCOLOR="#F7F7F5" WIDTH="150" PORT="api">JSON and sensor API</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Command line</TD></TR></TABLE>>];
 
-  Web -> Input; CLI -> Input; API -> Input;
-  Sensor -> API [label="events + token"];
-  Input -> Pre; Pre -> Router; Pre -> Vault;
-  Router -> Agent;
-  Agent -> Tools; Tools -> Assess; Assess -> Agent [label="gaps", constraint=false];
-  Agent -> Dyn [label="if approved"]; Dyn -> VM;
-  Dyn -> Beh; Dyn -> GFim; Dyn -> LLM;
-  API -> Mon; Dyn -> Mon [label="VM relay\n(win10-sandbox)", style=dashed, constraint=false]; Mon -> Agent [label="dropped file\n(hand-off)", style=dashed];
-  Beh -> Corr; GFim -> Corr; LLM -> Corr;
-  Agent -> ML [constraint=false]; Agent -> Corr [style=invis]; ML -> XAI [constraint=false]; Corr -> AI [constraint=false];
-  Corr -> DB; Mon -> DB [constraint=false]; AI -> Rep;
+  I [label=<<TABLE BORDER="1" COLOR="#888888" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="3" BORDER="0" ALIGN="LEFT"><B>2. Intake layer</B></TD></TR>
+    <TR><TD BGCOLOR="#F7F7F5" WIDTH="150">Upload or<BR/>encrypted zip</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Identify, hash,<BR/>encrypt in vault</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Router (PE, Office,<BR/>PDF, script)</TD></TR></TABLE>>];
+
+  A [label=<<TABLE BORDER="1" COLOR="#888888" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="3" BORDER="0" ALIGN="LEFT"><B>3. Agentic analysis layer</B></TD></TR>
+    <TR><TD BGCOLOR="#E6E6E2" WIDTH="150" PORT="agent"><B>Orchestrator agent</B><BR/>chooses tools</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">14 static tools</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Evidence assessment<BR/>(enough to decide?)</TD></TR>
+    <TR><TD COLSPAN="3" BGCOLOR="#F7F7F5" PORT="dyn">Dynamic analysis in the VM (only after approval)</TD></TR></TABLE>>];
+
+  VM [shape=box3d, style=filled, fillcolor="#F7F7F5", label="Isolated Windows 10 VM\n(no network adapter)"];
+
+  D [label=<<TABLE BORDER="2" COLOR="#555555" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="4" BORDER="0" ALIGN="LEFT"><B>4. Detection engines (project's own work)</B></TD></TR>
+    <TR><TD BGCOLOR="#F7F7F5" WIDTH="105">In-VM file<BR/>integrity<BR/>monitoring</TD><TD BGCOLOR="#F7F7F5" WIDTH="105">Behaviour<BR/>engine<BR/>(15 rules)</TD><TD BGCOLOR="#F7F7F5" WIDTH="105">LLM-malware<BR/>engine</TD><TD BGCOLOR="#F7F7F5" WIDTH="105" PORT="mon">Monitoring<BR/>service<BR/>(alerts)</TD></TR></TABLE>>];
+
+  N [label=<<TABLE BORDER="1" COLOR="#888888" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="3" BORDER="0" ALIGN="LEFT"><B>5. Intelligence layer</B></TD></TR>
+    <TR><TD BGCOLOR="#F7F7F5" WIDTH="150">ML model<BR/>with SHAP</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Correlation<BR/>(verdict, ATT&amp;CK)</TD><TD BGCOLOR="#F7F7F5" WIDTH="150">Narrative<BR/>(rule-based)</TD></TR></TABLE>>];
+
+  O [label=<<TABLE BORDER="1" COLOR="#888888" CELLBORDER="1" CELLSPACING="6" CELLPADDING="6" STYLE="ROUNDED">
+    <TR><TD COLSPAN="2" BORDER="0" ALIGN="LEFT"><B>6. Output and storage layer</B></TD></TR>
+    <TR><TD BGCOLOR="#F7F7F5" WIDTH="200">Database<BR/>(PostgreSQL or SQLite)</TD><TD BGCOLOR="#F7F7F5" WIDTH="200">Reports<BR/>(PDF, HTML, JSON)</TD></TR></TABLE>>];
+
+  {rank=same; Analyst; Sensor}
+  Analyst -> Sensor [style=invis];
+
+  Analyst -> P;
+  Sensor -> P:api:n [label=" file events"];
+  P -> I [label=" sample"];
+  I -> A [label=" pipeline"];
+  A:dyn:s -> VM [label=" approved sample"];
+  A:dyn:s -> D [label=" telemetry"];
+  A:dyn:s -> D:mon:n [style=dashed, label=" VM relay (after each run)"];
+  D -> N [label=" evidence"];
+  N -> O [label=" verdict, report"];
 }

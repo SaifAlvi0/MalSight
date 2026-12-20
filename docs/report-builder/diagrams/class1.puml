@@ -1,8 +1,11 @@
-@startuml class
+@startuml class1
 !include common.iuml
 hide empty members
-skinparam linetype ortho
-
+skinparam classFontSize 13
+skinparam classAttributeFontSize 12
+skinparam nodesep 25
+skinparam ranksep 40
+top to bottom direction
 class AnalysisRunner {
   -pool : ThreadPoolExecutor
   +submit(sample_id, run_id)
@@ -51,7 +54,6 @@ class StaticToolResult {
   argv : list
   version : str
 }
-
 class "Concrete tools (14)" as Concrete {
   reputation, DIE, LIEF, pefile
   YARA, FLOSS, capa, UPX unpack
@@ -81,47 +83,6 @@ class CorrelationResult {
   attack_mappings : list
   indicators : list
 }
-abstract class DynamicBackend {
-  +available() : tuple
-  {abstract} +detonate(ctx) : DynamicReport
-}
-class ProjectionBackend
-class VMwareBackend
-class BehaviourEngine {
-  rules : list<Rule>
-  +analyse(telemetry) : BehaviourResult
-}
-class BehaviourResult {
-  score : int
-  verdict : str
-  encryption_class : str
-  rules_fired : list
-  confidence : float
-}
-class LlmLab {
-  +find_endpoints(findings)
-  +start() / stop()
-  +analyse(events) : AiCase
-}
-class EvidenceStore {
-  +add(prompt, answer)
-  +verify() : bool
-}
-class MonitorService {
-  +register(sensor)
-  +ingest(events) : list<Alert>
-  +handoff(file) : run
-}
-class RansomwareDetector {
-  window_s : 10
-  threshold : 0.60
-  +observe(event) : Incident
-}
-class Baseline {
-  files : dict
-  signature : HMAC
-  +compare(snapshot) : changes
-}
 class LocalInvestigator {
   +investigate(context) : list<Insight>
 }
@@ -136,20 +97,10 @@ OrchestratorAgent --> StaticTool : runs
 StaticTool <|-- Concrete
 StaticTool ..> ToolContext
 StaticTool ..> StaticToolResult : returns
-OrchestratorAgent --> AssessmentResult : produces
+OrchestratorAgent ----> AssessmentResult : produces
 OrchestratorAgent --> MalSightClassifier
 MalSightClassifier ..> Explainer
-OrchestratorAgent --> CorrelationResult
-OrchestratorAgent --> DynamicBackend
-DynamicBackend <|-- ProjectionBackend
-DynamicBackend <|-- VMwareBackend
-OrchestratorAgent --> LocalInvestigator
-ReportService ..> CorrelationResult
-VMwareBackend --> BehaviourEngine : telemetry
-BehaviourEngine ..> BehaviourResult : returns
-VMwareBackend --> LlmLab : if AI service named
-LlmLab *-- EvidenceStore
-MonitorService *-- RansomwareDetector
-MonitorService --> Baseline : checks digest
-MonitorService --> AnalysisRunner : hand-off
+OrchestratorAgent ----> CorrelationResult
+OrchestratorAgent ----> LocalInvestigator
+CorrelationResult <.. ReportService : reads
 @enduml

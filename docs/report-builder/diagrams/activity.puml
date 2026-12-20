@@ -1,42 +1,37 @@
 @startuml activity
 !include common.iuml
+skinparam ActivityFontSize 13
 start
-:Receive file or encrypted .zip;
-:Validate name, size and archive limits;
+:Receive a file or encrypted .zip and check name, size and limits;
 if (Archive?) then (yes)
-  :Open members in memory\n(zip-bomb and path checks);
+  :Open members in memory (zip-bomb and path checks);
 endif
-:Identify by magic bytes;
-:Hash (MD5, SHA-1, SHA-256, TLSH, ssdeep);
-:Seal into quarantine vault (AES-256-GCM);
-:Route to pipeline\n(PE, Office, PDF or Script);
+:Identify by magic bytes, hash, seal into the vault (AES-256-GCM);
+:Route to a pipeline (PE, Office, PDF or script);
 if (Supported format?) then (no)
   :Reject with reason;
   stop
 endif
-:Run baseline tools of the pipeline;
+:Run the first tools of the pipeline;
 repeat
-  :Assess evidence\n(separation, coverage, volume);
+  :Assess evidence (separation, coverage, volume);
   if (Sufficient?) then (yes)
     break
   endif
-  :Choose tools that close the named gaps\n(cheapest first, at most 3);
-  if (Tools left?) then (yes)
-    :Run escalation tools;
-  elseif (Behaviour needed and\ndynamic approved?) then (yes)
-    :Check disk space and isolation,\ndetonate in the isolated VM,\nscore behaviour, revert;
+  if (Tools left for the gaps?) then (yes)
+    :Run up to 3 tools, cheapest first;
+  elseif (Behaviour needed and approved?) then (yes)
+    :Check disk and isolation, run in the VM,
+    score behaviour, revert;
   else (no)
-    :Record gaps;
+    :Record the gaps;
     break
   endif
-repeat while (Iteration budget left?) is (yes)
+repeat while (Rounds left?) is (yes)
 if (Windows program?) then (yes)
-  :Build feature vector;
   :Classify (XGBoost) and explain (SHAP);
 endif
-:Correlate evidence, model and rules\ninto verdict and threat score;
-:Map ATT&CK techniques, extract IOCs,\ninfer behavioural family;
-:Write narrative grounded in evidence;
-:Store results and show report;
+:Correlate into verdict and threat score, map ATT&CK, extract IOCs;
+:Write the narrative, store results, show the report;
 stop
 @enduml

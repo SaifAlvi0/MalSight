@@ -1,8 +1,8 @@
 @startuml deployment
 !include common.iuml
-skinparam linetype ortho
+top to bottom direction
 
-node "Analyst workstation (Ubuntu 26.04, i7-10850H, 32 GB RAM)" as Host {
+node "Analyst workstation\n(Ubuntu 26.04, i7-10850H, 32 GB RAM)" as Host {
   node "Web browser" as Browser
   node "Docker Engine" as DockerD {
     node "app container (malsight:1.0)\nPython 3.12, FastAPI, Uvicorn,\ncapa 9.4.0, FLOSS 3.1.1, DIE 3.21,\nGhidra 12.1.4 + JDK 21, YARA\nuser 10001, no capabilities" as App
@@ -11,7 +11,7 @@ node "Analyst workstation (Ubuntu 26.04, i7-10850H, 32 GB RAM)" as Host {
   }
   node "Host run (python main.py serve)\nport 8001, vmrun control,\n8 GB free-disk check,\npower-off check after each run" as Local
   node "VMware Workstation 17.6.4" as VMW {
-    node "Windows 10 analysis VM\nno network adapter\nSysmon 15.3, PowerShell script-block logging,\nETW collector, stand-in AI service,\nsnapshot clean-baseline" as WinVM
+    node "Windows 10 analysis VM\nno network adapter\nSysmon 15.3, ETW collector,\nstand-in AI service,\nsnapshot clean-baseline" as WinVM
   }
 }
 node "Monitored machine" as Mon {

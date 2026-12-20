@@ -68,7 +68,7 @@ def to_pdf(path):
 def build_full(pages=None):
     chapters = [blocks() for _, blocks in CHAPTERS]
     mapping, _ = docbuild.prescan(chapters)
-    b = docbuild.Builder(mapping, pages=pages)
+    b = docbuild.Builder(mapping, pages=pages, page_numbers=True)
     front.build_front(b)
     # The contents lists need the entries of the whole report, so they are
     # built once without entries to learn them, and filled in on later passes.

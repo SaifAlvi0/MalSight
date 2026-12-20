@@ -1,0 +1,106 @@
+@startuml erd2
+!include common.iuml
+hide circle
+hide methods
+left to right direction
+
+entity "analysis_runs\n(see Figure 4.3)" as runs {
+  * id : int <<PK>>
+}
+entity "attack_mappings" as att {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  tactic_id, technique_id
+  confidence, evidence_refs
+}
+entity "iocs" as ioc {
+  * id : int <<PK>>
+  --
+  * run_pk, sample_pk <<FK>>
+  ioc_type, value
+  defanged_value, confidence
+}
+entity "similar_samples" as sim {
+  * id : int <<PK>>
+  --
+  * run_pk, sample_pk <<FK>>
+  * matched_sample_pk <<FK>>
+  method, score
+}
+entity "dynamic_runs" as dyn {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  backend, simulated
+  approved_by, approval_note
+  reverted
+}
+entity "dynamic_events" as dev {
+  * id : int <<PK>>
+  --
+  * dynamic_run_pk <<FK>>
+  category, operation
+  process_name, target
+}
+entity "ai_insights" as ai {
+  * id : int <<PK>>
+  --
+  * run_pk <<FK>>
+  kind, title, body
+  backend, grounded_in
+}
+entity "reports" as rep {
+  * id : int <<PK>>
+  --
+  * report_id <<UQ>>
+  * run_pk, sample_pk <<FK>>
+  fmt, path, size
+}
+entity "monitor_sensors" as msen {
+  * id : int <<PK>>
+  --
+  sensor_id <<UQ>>, hostname, platform
+  roots : json
+  baseline_digest, baseline_files
+  decoys, last_seen, status
+}
+entity "monitor_events" as mev {
+  * id : int <<PK>>
+  --
+  * sensor_pk <<FK>>
+  alert_pk <<FK>>
+  event_time, category, action
+  path, old_path, sha256, real_type
+  entropy_before, entropy_after
+  decoy, attack : json, score
+}
+entity "monitor_alerts" as malert {
+  * id : int <<PK>>
+  --
+  alert_id <<UQ>>
+  * sensor_pk <<FK>>
+  engine, title, severity, score, status
+  attack, handoffs : json
+  first_event_at, detected_at
+}
+entity "audit_log" as audit {
+  * id : int <<PK>>
+  --
+  actor, action
+  target_type, target_id
+  outcome, source_ip
+  detail : json
+}
+
+runs ||--o{ att
+runs ||--o{ ioc
+runs ||--o{ sim
+runs ||--o| dyn
+dyn ||--o{ dev
+runs ||--o{ ai
+runs ||--o{ rep
+msen ||--o{ mev
+msen ||--o{ malert
+malert |o--o{ mev
+@enduml

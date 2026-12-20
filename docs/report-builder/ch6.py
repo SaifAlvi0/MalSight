@@ -334,7 +334,7 @@ def ch6_blocks():
             ["Network exposure", "127.0.0.1:8000 (Docker); 127.0.0.1:8001 for the host run that controls the VM"],
             ["Storage", "Named volume malsight-data for the vault, reports and models; model files are not in Git"],
             ["Dynamic analysis", "VMware Workstation 17.6.4 on Ubuntu; Windows 10 VM with no network adapter, "
-             "Sysmon 15.3 (SwiftOnSecurity configuration), PowerShell script-block logging, MalSight's ETW "
+             "Sysmon 15.3 (SwiftOnSecurity configuration), MalSight's ETW "
              "collector, snapshot clean-baseline; isolation checked with vm-check; approval needed for each "
              "sample; .exe, .dll and .cpl files are run, scripts are analysed statically only; detonation "
              "refused below 8 GB free disk; the VM is powered off after every run and its process checked"],
