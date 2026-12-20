@@ -296,8 +296,8 @@ arrow(s, 11.4, 2.75, 11.4, 3.15)
 arrow(s, 11.4, 4.15, 11.4, 4.55)
 rect(s, 0.6, 5.95, 12.1, 0.8, fill=TINT)
 text(s, 0.85, 6.1, 11.6, 0.55, [[("Mode B, monitoring: ", {"bold": True, "color": INK}),
-     ("a sensor on a watched machine streams file changes; an alert hands the dropped file to the same agent. "
-      "The monitor detects, the agent explains.", {})]], size=14, anchor=MSO_ANCHOR.MIDDLE)
+     ("a sensor streams file changes; the analysis VM is replayed as sensor win10-sandbox after each run; "
+      "an alert hands the dropped file to the same agent.", {})]], size=14, anchor=MSO_ANCHOR.MIDDLE)
 footer(s)
 notes(s, "A file enters through the dashboard, is hashed and sealed in an encrypted vault, and the "
          "router picks a pipeline. The orchestrator agent then decides what to run: static tools, "
@@ -491,12 +491,18 @@ bullets(s, 0.6, 3.9, 6.2, 2.8, [
     ("Tamper-proof: ", "baseline signed with HMAC-SHA-256; the server checks its digest"),
     ("Watched: ", "documents, Startup folders, scheduled tasks, drivers, hosts file, web root"),
     ("Mapped to ATT&CK: ", "T1547 persistence, T1053 tasks, T1565, T1486, T1490")], size=14)
-stat(s, 7.4, 3.95, 2.6, "40 / 40", "attacks detected (5 repeats)", color=TEAL, vsize=36)
-stat(s, 10.2, 3.95, 2.5, "0 / 40", "false alarms on benign workloads", color=TEAL, vsize=36)
+stat(s, 7.4, 3.75, 2.6, "40 / 40", "test attacks detected (5 repeats)", color=TEAL, vsize=36)
+stat(s, 10.2, 3.75, 2.5, "0 / 40", "false alarms on benign workloads", color=TEAL, vsize=36)
+rect(s, 7.4, 5.4, 5.3, 1.3, fill=REDTINT)
+text(s, 7.65, 5.5, 4.9, 1.15, [[("Real ransomware, VM relayed to the Monitor", {"bold": True, "color": RED})],
+     "Sample 06f6df0f: critical alert 5.1 s after the first change, 4 files lost, 507 encrypted"], size=13)
 footer(s)
 notes(s, "In monitoring mode a small sensor watches folders on a live machine. Our ransomware engine "
          "scores what it reports, raises an alert with time to detect and files lost, and hands "
-         "the dropped program to the agent. The monitor detects, the agent explains.")
+         "the dropped program to the agent. The analysis VM has no network, so after every VM run "
+         "we replay its file changes and command lines into the Monitor as the sensor win10-sandbox, "
+         "judged by the run's own event times. With real ransomware 06f6df0f this raised a critical "
+         "alert 5.1 seconds after the first change, with 4 files lost and 507 encrypted in total.")
 
 # ---------------------------------------------------------------- 12 security
 s = slide_base()
@@ -534,7 +540,7 @@ text(s, 0.9, 4.28, 6.8, 2.3, [[("Families named by our matched rules", {"bold": 
       ("a 69 MB signed program and a 274-byte script", {})]], size=14)
 rect(s, 8.2, 4.1, 4.5, 2.55, fill=TINT)
 text(s, 8.5, 4.28, 4.0, 2.3, [[("Also measured", {"bold": True, "color": INK, "size": 17})],
-     "565 automated tests pass (CI)",
+     "572 automated tests pass (CI)",
      "195 / 195 static acceptance checks",
      "21 / 21 AI-malware lab runs correct"], size=14)
 footer(s)
@@ -549,7 +555,7 @@ title(s, "Live demonstration", "Demo")
 steps = [("1", "Static analysis", "Upload PromptLock's encrypted zip; watch the agent choose tools live"),
          ("2", "Verdict", "Malicious 83/100, decisive finding, ATT&CK, SHAP explanation"),
          ("3", "Dynamic analysis", "VM run: 50 AI requests caught by the stand-in AI service"),
-         ("4", "Monitor", "Sensor online; a file change in the watched folder appears as an event"),
+         ("4", "Monitor", "Real ransomware VM run replayed as sensor win10-sandbox: critical alert after 5.1 s"),
          ("5", "Report", "Export the PDF report")]
 for i, (k, h, d) in enumerate(steps):
     y = 1.85 + i * 0.95
@@ -562,7 +568,7 @@ text(s, 0.85, 6.43, 11.6, 0.44, "A VM run takes about 3 to 4 minutes: we show a 
      size=13, color=SLATE, anchor=MSO_ANCHOR.MIDDLE)
 footer(s)
 notes(s, "Now a short live demonstration. I will upload PromptLock, show the agent working, the verdict, "
-         "the recorded VM run with the AI requests, and the Monitor page with a live sensor. "
+         "the recorded VM run with the AI requests, and the Monitor alert for a real ransomware run. "
          "If anything fails, we have a backup video.")
 
 # ---------------------------------------------------------------- 14 limitations
@@ -578,14 +584,14 @@ text(s, 0.9, 2.05, 5.5, 4.4, [[("Limitations", {"bold": True, "color": RED, "siz
 rect(s, 6.9, 1.85, 5.8, 4.75, fill=TINT)
 text(s, 7.2, 2.05, 5.3, 4.4, [[("Future work", {"bold": True, "color": INK, "size": 18})],
      "Simulated internet (INetSim) for network behaviour",
-     "Fileless malware engine (PowerShell 4104, WMI, LOLBins) and memory forensics with Volatility 3",
+     "Live event streaming from the VM over an isolated network, with a token per sensor and TLS",
      "Linux and Android analysis pipelines",
      "Keep \u201clog deleted\u201d as evidence (T1070.001); a live view of each VM run",
      "SIEM forwarding (Wazuh)"], size=14)
 footer(s)
 notes(s, "We state our limits openly. The VM has no network, some ransomware needs an attacker "
          "password, and some malware detects virtual machines. Future work adds a simulated "
-         "internet, a fileless malware engine, memory forensics and more file types.")
+         "internet, live streaming from the VM, stronger sensor authentication and more file types.")
 
 # ---------------------------------------------------------------- 15 close
 s = slide_base(dark=True)

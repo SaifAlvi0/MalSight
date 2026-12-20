@@ -30,6 +30,7 @@ D1 --> P4 : approved sample
 P4 --> V : sample, lab files, AI answers
 V --> P4 : Sysmon, ETW, scans, prompts
 P4 --> D2 : behaviour evidence, risk score
+P4 --> P7 : VM run file changes\n(relay as win10-sandbox)
 P3 --> P5 : feature vector
 D3 --> P5 : trained model
 P5 --> D2 : probability, SHAP values

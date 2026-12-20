@@ -1,6 +1,6 @@
 """Chapter 8: Testing & Evaluation. The use case test cases are the
 automated tests in tests/ that cover each use case; they ran in GitHub
-Actions on 20 Dec 2026 (565 passed, 6 skipped). All measured results come
+Actions on 20 Dec 2026 (572 passed, 6 skipped). All measured results come
 from docs/FYP_PROJECT_SUMMARY.md and the evaluation reports in docs/."""
 from ch6 import ML_DOTNET, ML_EMBER2018, ML_EMBER2024
 
@@ -89,6 +89,23 @@ CASES = [
      [("Build the AI case from the run", "One prompt, log integrity OK, process S.exe"),
       ("Check the links", "One strong link; evidence key dynamic.llmreplyexecuted"),
       ("Repeat with cmd.exe /c whoami", "Link marked inferred; reply not executed")]),
+    ("010", "Replay an analysis-VM run into the Monitor (UC-06, UC-11)",
+     "test_vm_relay.py: test_a_vm_run_raises_the_ransomware_alert_on_the_monitor, "
+     "test_a_new_baseline_for_every_run_is_not_tampering, test_a_quiet_run_raises_nothing, "
+     "test_the_orchestrator_skips_projections_and_survives_a_failure",
+     [("Recorded VM run with encrypted lab files", "Before and after scans of the file lab; "
+       "vssadmin delete shadows in the command lines"),
+      ("Run relayed long after it happened", "Event times moved three days into the past"),
+      ("Quiet run", "Lab files unchanged")],
+     "Verify that a VM run reaches the Monitor as sensor win10-sandbox and is judged by its own event times.",
+     [("Relay the run", "All events stored; one ransomware alert \"Ransomware behaviour on analysis VM "
+       "(MS-2026-TEST1)\"; sensor status vm relay"),
+      ("Read the alert", "Time to detect under 10 s and at most 5 files lost, although the run was relayed "
+       "days later"),
+      ("Relay a second run with a new baseline digest", "No baseline tamper alert"),
+      ("Relay the quiet run", "No alert"),
+      ("Relay a projected run, then a relay that fails", "Projection not relayed; failure rolled back and "
+       "logged, investigation continues")]),
 ]
 
 
@@ -132,9 +149,10 @@ UNIT = [
     ["test_vmware_backend.py", "Isolation check, Sysmon parsing, detonation sequence", "17"],
     ["test_ai_service.py", "AI-service finder and stand-in AI service", "17"],
     ["test_sigma_rules.py", "The three Sigma rules", "15"],
+    ["test_vm_relay.py", "Relay of analysis-VM runs to the Monitor (sensor win10-sandbox)", "7"],
     ["24 further files", "Office, native parsers, similarity, reports, rules, archives, ML, trace and more",
      "192"],
-    ["Total", "36 test files", "571"],
+    ["Total", "37 test files", "578"],
 ]
 def ml_blocks():
     b = [
@@ -318,6 +336,13 @@ def real_malware_blocks():
             ["Log destroyed", "Seven samples ran but left no Sysmon log to collect, most likely because they "
              "cleared it. Their verdicts rest on the static evidence. This is still open."],
         ], [1.5, 5.0]),
+        ("p", "The relay of VM runs to the Monitor was tested live on 20 December 2026 with the real "
+              "ransomware sample 06f6df0f (run RUN-c21cda9f5936). The run appeared on the Monitor as the sensor "
+              "win10-sandbox and raised a critical alert, Ransomware behaviour on analysis VM (MS-2026-BGCS0). "
+              "Judged by the guest's own event times, the alert came 5.1 s after the first suspicious change, "
+              "with 4 files lost before it and 507 files encrypted in total. Two further alerts reported "
+              "persistence (T1547) for files the sample dropped in the Startup folder. Routine updates that "
+              "Windows makes to its own scheduled tasks are recognised and raise no alert."),
         ("p", "55 samples is a small set. The results show that the "
               "platform works end to end on real malware and that the isolation held; they are not a detection "
               "rate for malware in general."),
@@ -336,7 +361,7 @@ def ch8_blocks():
               "specified. Unit and integration testing check the code and the complete pipelines. Performance and "
               "stress testing measure the trained models, the detection engines and the whole platform on real "
               "malware. All tests are automated in the tests/ folder and run in GitHub Actions on every push; "
-              "the run of 20 December 2026 gave 565 passed and 6 skipped tests."),
+              "the run of 20 December 2026 gave 572 passed and 6 skipped tests."),
 
         ("h2", "8.1 Use Case Testing (Test Cases)"),
         ("p", "Each test case below checks one use case from Chapter 3 or one security control from Chapter 5. "
@@ -350,7 +375,7 @@ def ch8_blocks():
     b += [
         ("h2", "8.2 Equivalence Partitioning"),
         ("p", "The inputs of MalSight were divided into classes that the system must treat the same way, and at "
-              "least one value from each class is used in the tests. Table 8.19 lists the main inputs."),
+              "least one value from each class is used in the tests. Table 8.21 lists the main inputs."),
         ("table", "Equivalence classes of the main inputs", ["Input", "Valid classes", "Invalid classes",
                                                             "Tested in"], [
             ["Uploaded file size", "64 bytes to 128 MB", "Under 64 bytes; over 128 MB", "Intake tests"],
@@ -372,7 +397,7 @@ def ch8_blocks():
         ], [1.4, 1.75, 1.85, 1.5]),
 
         ("h2", "8.3 Boundary value analysis"),
-        ("p", "Most decisions in MalSight compare a value with a fixed limit. Table 8.20 lists the limits and how "
+        ("p", "Most decisions in MalSight compare a value with a fixed limit. Table 8.22 lists the limits and how "
               "the system behaves on each side of them, as set in the code and settings."),
         ("table", "Boundary values and the behaviour at each limit", ["Limit", "Value", "Below the limit",
                                                                       "At or above the limit"], [
@@ -413,10 +438,10 @@ def ch8_blocks():
         ], [1.2, 3.1, 2.2]),
 
         ("h2", "8.5 Unit testing"),
-        ("p", "MalSight has 571 automated tests in 36 files, written with pytest. They test each security "
+        ("p", "MalSight has 578 automated tests in 37 files, written with pytest. They test each security "
               "control, parser, rule set and engine on its own, with crafted inputs whose correct result is "
-              "known in advance. In GitHub Actions on 20 December 2026, 565 passed and 6 were skipped; the "
-              "skipped tests need real Windows System32 files, which the Linux runner does not have. Table 8.22 "
+              "known in advance. In GitHub Actions on 20 December 2026, 572 passed and 6 were skipped; the "
+              "skipped tests need real Windows System32 files, which the Linux runner does not have. Table 8.24 "
               "shows where the tests are."),
         ("table", "Automated tests by file", ["Test file", "What it tests", "Tests"], UNIT, [1.8, 3.9, 0.8]),
 
@@ -448,7 +473,7 @@ def ch8_blocks():
     b += [
         ("h2", "8.8 Stress testing"),
         ("p", "Stress tests check that MalSight keeps working under heavy load, hostile input and failures. "
-              "Table 8.34 lists the cases that were tested and what happened."),
+              "Table 8.36 lists the cases that were tested and what happened."),
         ("table", "Stress tests and their results", ["Condition", "Result"], [
             ["Unthrottled ransomware simulator: 132 files encrypted in about 0.1 s", "Alert after 0.27 s; all 132 "
              "files were already encrypted, which shows the limit of detection without containment"],

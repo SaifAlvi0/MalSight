@@ -78,6 +78,8 @@ FR = [
      "strong the link is.", "High"),
     ("FR-48", "Scheduled tasks", "Tell Windows' own scheduled-task updates apart from new or changed tasks.",
      "Medium"),
+    ("FR-49", "VM relay", "Replay the file changes and command lines of every analysis-VM run into the monitoring "
+     "console as the sensor win10-sandbox, judging each run by its own event times.", "Medium"),
 ]
 
 NFR = [
@@ -141,7 +143,9 @@ UC = [
       "service if the file names one, and runs the sample for the observation time.",
       "The system exports Sysmon and collector events and scans the lab files again.",
       "The behaviour engine scores the run (UC-06); the system powers the VM off, confirms that its process "
-      "has stopped, and adds the observed evidence to the investigation."],
+      "has stopped, and adds the observed evidence to the investigation.",
+      "The system replays the run's file changes into the monitoring console as the sensor win10-sandbox, "
+      "where the ransomware engine can raise an alert (UC-11)."],
      "Isolation check fails, too little disk space or no approval: execution is refused and the run keeps its "
      "static verdict. The VM freezes: it is forced off and reverted.",
      "Observed behaviour is part of the run, and the VM is back at its clean snapshot."),
@@ -206,7 +210,7 @@ UC = [
 FR_GROUPS = [(1, "Sample Intake and Storage"), (8, "Static Analysis and Agent Orchestration"),
              (17, "Classification, Verdict and Live Trace"), (24, "Dynamic Analysis in the VM"),
              (30, "File Integrity Monitoring and Alerts"), (38, "Reporting and Management"),
-             (44, "LLM-Enabled Malware and Scheduled Tasks")]
+             (44, "LLM-Enabled Malware, Scheduled Tasks and VM Relay")]
 NFR_GROUPS = [(1, "Security and Privacy"), (5, "Explainability and Detection Quality"),
               (7, "Performance and Reliability"), (10, "Usability, Portability and Maintainability"),
               (13, "Scalability")]
@@ -252,6 +256,7 @@ FR_TRACE = {
     43: ("JSON API under /api", "UC-03, UC-11"), 44: ("AI-service finder tool", "UC-17, UC-18"),
     45: ("Stand-in AI service in the VM", "UC-08, UC-17"), 46: ("Hash-chained AI log", "UC-17"),
     47: ("Answer-to-action timeline", "UC-17"), 48: ("Scheduled-task check in the guest scan", "UC-06"),
+    49: ("VM-to-Monitor relay (sensor win10-sandbox)", "UC-06, UC-11"),
 }
 
 NFR_TRACE = {
@@ -359,6 +364,8 @@ def ch3_blocks():
              "ordinary files"],
             ["15", "Evaluation on real malware; VM disk guard and power-off check", "55 real samples, static and "
              "in the VM"],
+            ["16", "Relay of every VM run into the monitoring console", "Relay tests; real ransomware run in the "
+             "VM"],
         ], [0.9, 3.6, 2.0]),
 
         ("h2", "3.4 Use Case Description"),
@@ -396,7 +403,7 @@ def ch3_blocks():
 
         ("h2", "3.6 Chapter Summary"),
         ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "
-              "non-functional requirements, explained the incremental and iterative life cycle with its 15 "
+              "non-functional requirements, explained the incremental and iterative life cycle with its 16 "
               "increments, described the main use cases of both modes, and traced every requirement to "
               "the part of the system that implements or verifies it. Chapter 4 presents the design that meets these "
               "requirements.".format(len(FR), len(NFR))),

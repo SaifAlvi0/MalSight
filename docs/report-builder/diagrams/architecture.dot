@@ -39,7 +39,7 @@ digraph G {
   Agent -> Tools; Tools -> Assess; Assess -> Agent [label="gaps", constraint=false];
   Agent -> Dyn [label="if approved"]; Dyn -> VM;
   Dyn -> Beh; Dyn -> GFim; Dyn -> LLM;
-  API -> Mon; Mon -> Agent [label="dropped file\n(hand-off)", style=dashed];
+  API -> Mon; Dyn -> Mon [label="VM relay\n(win10-sandbox)", style=dashed, constraint=false]; Mon -> Agent [label="dropped file\n(hand-off)", style=dashed];
   Beh -> Corr; GFim -> Corr; LLM -> Corr;
   Agent -> ML [constraint=false]; Agent -> Corr [style=invis]; ML -> XAI [constraint=false]; Corr -> AI [constraint=false];
   Corr -> DB; Mon -> DB [constraint=false]; AI -> Rep;

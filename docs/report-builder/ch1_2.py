@@ -104,7 +104,8 @@ CH1 = [
         "it with a stand-in AI service inside the VM, so that MalSight records what the sample asks, what it "
         "is told and what it does next, without connecting the VM to any network.",
         "To provide a SIEM-style console that shows file-integrity and ransomware alerts, to write the main "
-        "detections as Sigma rules mapped to ATT&CK [46], and to hand files found by an alert to the agent.",
+        "detections as Sigma rules mapped to ATT&CK [46], to hand files found by an alert to the agent, and "
+        "to show each analysis-VM run in the same console.",
         "To run an approved sample in an isolated VMware VM with no network adapter, record its behaviour with "
         "Sysmon [30] and MalSight's own event collector, pass the events to the engines, and revert the VM to "
         "a clean snapshot after every run.",
@@ -136,7 +137,9 @@ CH1 = [
           "statically and, with recorded approval, runs it in the isolated Windows 10 VM, where the detection "
           "engines read the file and process events it causes. In Mode B (monitoring) a MalSight sensor on a "
           "monitored machine sends file changes to the server. The engines raise alerts, and a new program or "
-          "script found by the sensor is handed to the agent."),
+          "script found by the sensor is handed to the agent. The two modes meet in the analysis VM: because it "
+          "has no network, its file changes and the sample's command lines are replayed into the monitoring "
+          "console after every run, as if the VM were a monitored machine called win10-sandbox."),
     ("p", "The following is in scope: static analysis of Windows PE files (.exe, .dll, .sys, .scr, .cpl), "
           "Office documents, PDF files and scripts (.ps1, .js, .vbs, .bat, .cmd, .hta, .wsf); intake of "
           "encrypted ZIP files and an AES-256 quarantine vault; the orchestrator agent; XGBoost, Random Forest "
@@ -169,8 +172,9 @@ CH1 = [
           "shows statistical attribution, not cause. The EMBER2024 model gives small unsigned benign programs a "
           "high score. This is reported as a known limitation, and the threshold was not moved to "
           "hide it. Samples that detect the VM, wait for a network server or wait longer than the observation "
-          "time may show no behaviour. Only Windows executables are run in the VM, and the monitoring sensor "
-          "has so far been measured on Linux folders, not on a Windows machine."),
+          "time may show no behaviour. Only Windows executables are run in the VM. The live sensor has been "
+          "measured on Linux folders; on Windows, monitoring has been shown through the analysis VM, whose "
+          "changes reach the console after each run, not while the sample runs."),
 
     ("h2", "1.6 Methodology Overview"),
     ("p", "The project follows an incremental, iterative development model (Chapter 3). Each increment was "
@@ -182,8 +186,9 @@ CH1 = [
           "added: (9) the event store and FIM engine; (10) the ransomware engine and a harmless simulator for "
           "monitoring mode; (11) FIM and ransomware detection inside the analysis VM; (12) a behaviour engine "
           "with its own kernel event collector, YAML rules and a risk score; (13) Sigma rules and the alert "
-          "console; (14) analysis of LLM-enabled malware; and (15) an evaluation on real malware, which also "
-          "added safety checks to the VM runs."),
+          "console; (14) analysis of LLM-enabled malware; (15) an evaluation on real malware, which also "
+          "added safety checks to the VM runs; and (16) a relay that replays every VM run into the monitoring "
+          "console."),
     ("p", "The detection engines were first measured with harmless material only: inert test programs compiled "
           "from source, crafted documents and scripts, a ransomware simulator that encrypts copies of dummy "
           "files in a test folder, and test programs that ask a stand-in AI service for harmless commands. False alarms are measured on real "

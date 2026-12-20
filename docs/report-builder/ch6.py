@@ -177,6 +177,9 @@ procedure DETONATE(sample)                  # Mode A, approved runs only
     replay changes + Sysmon command lines through RansomwareDetector
     behaviour <- ANALYSE(collector events, Sysmon records, scans)
     stop VM; if vmware-vmx still running: kill it; revert
+    if run was executed (not projected):    # relay to the Monitor
+        register sensor win10-sandbox (new baseline each run)
+        ingest time-ordered changes with a fresh detector
     return evidence(changes, behaviour, time_to_detect, files_lost)
 """
 
@@ -348,7 +351,7 @@ def ch6_blocks():
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "565 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real System32 "
+            ["pytest", "572 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real System32 "
              "files"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
             ["PlantUML, Graphviz", "UML, architecture and data-flow diagrams"],
@@ -399,7 +402,11 @@ def ch6_blocks():
         ("h3", "6.7.2 Investigation Page"),
         ("p", "The investigation page gives the verdict, the threat score, the finding that decided the verdict "
               "and a specimen map of the file. Tabs hold the evidence, ATT&CK techniques, indicators, the model "
-              "score with its SHAP features, dynamic analysis, the AI case and the live trace."),
+              "score with its SHAP features, dynamic analysis, the AI case and the live trace. While a run is in "
+              "progress, a panel headed Analysing the sample lists each step in plain words: what is being "
+              "checked, why, and what was found. The exact commands are folded under Technical details. When "
+              "the run finishes, the narrative opens with the executive summary, and the other sections and "
+              "evidence lists open on a click, with an Open all / Close all button."),
         ("figure", str(Path(IMG) / "case.png"), "Investigation page: verdict, deciding finding and specimen map",
          6.3),
         ("h3", "6.7.3 Agent Trace and Decision Path"),
@@ -424,7 +431,10 @@ def ch6_blocks():
               "simulator against a 120-file lab folder watched by the sensor. The alert came 0.36 s after the "
               "first suspicious change, with one file encrypted before it. The alert page explains which signals "
               "fired and with what weight, maps the incident to ATT&CK, and links the two files that the sensor "
-              "handed to the agent, each with its own investigation."),
+              "handed to the agent, each with its own investigation. Each live sensor sends a heartbeat every 30 "
+              "seconds and is shown as online or offline. The analysis VM is listed as the sensor win10-sandbox "
+              "with the status vm relay, because its changes arrive after each run. Times on both pages are shown "
+              "in local time."),
     ]
     for name, caption in (("monitor.png", "Monitor page during a simulated ransomware run"),
                           ("alert.png", "Alert page: signals, ATT&CK techniques and files handed to the agent")):

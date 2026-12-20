@@ -33,6 +33,9 @@ def ch9_blocks():
             "correct).",
             "On 55 real malware samples MalSight flagged 53 statically, and 43 were fully detonated in the "
             "isolated VM with no harm to the host.",
+            "Every VM run is replayed into the monitoring console as the sensor win10-sandbox. The real "
+            "ransomware sample 06f6df0f raised a critical alert there 5.1 s after its first suspicious change, "
+            "with 4 files lost and 507 encrypted in total.",
         ]),
         ("p", "The evaluation also improved the system. A real sample that filled the host drive led to the "
               "free-disk guard, a VM left running led to the power-off check, and a rule that fired on "
@@ -47,7 +50,8 @@ def ch9_blocks():
               "analysed statically but not run."),
         ("p", "The detection engines were tested with harmless programs written for this project, and the "
               "thresholds were checked on the same programs. Their results show that the engines work as "
-              "designed, not how often they would catch real ransomware in the wild. In the same way, 55 real "
+              "designed, not how often they would catch real ransomware in the wild. The one real ransomware "
+              "run replayed into the console is a single case, not a rate. In the same way, 55 real "
               "samples are enough to show that the platform works from upload to report, but not to give a "
               "general detection rate."),
         ("p", "Two limits concern the platform itself. The console has no login and relies on listening on "

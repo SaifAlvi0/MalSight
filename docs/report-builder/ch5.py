@@ -102,8 +102,9 @@ def ch5_blocks():
              "files taken out of the VM, VM left running"],
             ["Host disk holding the VM", "The VM's change disk, which grows with what the sample writes",
              "TB4", "Disk filled by a sample"],
-            ["Guest event log", "Sysmon and collector events read after the run", "TB4", "Deleted or emptied by "
-             "the sample"],
+            ["Guest event log and file-lab scans", "Sysmon and collector events and the lab scans read after "
+             "the run, then relayed to the Monitor as sensor win10-sandbox", "TB4", "Deleted, emptied or "
+             "forged by the sample"],
             ["Configuration (.env)", "Vault key, sensor token, VM guest login and settings", "Host",
              "Secret disclosure"],
         ], [2.1, 1.6, 1.0, 1.8]),
@@ -118,6 +119,9 @@ def ch5_blocks():
              "server"],
             ["Tampering", "Forged file events hide an attack or raise false alerts", "Sensor API, monitor "
              "service", "Token check; every event is stored with the sensor that sent it and can be traced"],
+            ["Tampering", "A sample forges the guest's file-lab scan so that the relayed run looks harmless "
+             "in the Monitor", "VM relay", "The relay only replays a run; the verdict still comes from the "
+             "behaviour engine, the in-VM FIM checks and static analysis, and each relayed alert names its sample"],
             ["Tampering", "Stored sample or evidence changed on disk", "Vault, database", "AES-256-GCM tag, "
              "embedded hash, audit log"],
             ["Tampering", "FIM baseline edited to hide changes", "Sensor", "HMAC signature with a purpose-bound "
@@ -386,7 +390,7 @@ def ch5_blocks():
              "taken from the guest", "Pass"],
             ["VM isolation", "vm-check on the hardened VM reports it safe; a VM with a network adapter or shared "
              "folder is refused", "Pass"],
-            ["Full test suite", "565 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real "
+            ["Full test suite", "572 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real "
              "Windows System32 files", "Pass"],
         ], [1.4, 3.9, 1.2]),
 

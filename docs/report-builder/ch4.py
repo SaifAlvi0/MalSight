@@ -122,7 +122,7 @@ def ch4_blocks():
             ["Behaviour engine", "Telemetry, features over time windows, 15 rules, risk score", "behaviour/"],
             ["LLM-malware engine", "Stand-in AI service, hash-chained log, answer-to-action links",
              "dynamic/llm_lab.py, llm_engine/"],
-            ["Monitoring", "Sensor, signed baseline, ransomware score, alerts, hand-off", "monitor/"],
+            ["Monitoring", "Sensor, signed baseline, ransomware score, alerts, hand-off, VM relay", "monitor/"],
             ["Correlation", "Verdict, threat score, ATT&CK, indicators, Sigma matcher", "intel/"],
             ["Narrative", "Plain-English summary written by MalSight's own rule-based investigator from the stored evidence", "ai/investigator.py"],
             ["Reporting", "PDF, HTML and JSON from one data structure", "reporting/"],
@@ -149,6 +149,16 @@ def ch4_blocks():
             ["Recovery inhibition command (T1490)", "0.30"], ["Mass modification (more than 20 files in 10 s)", "0.20"],
             ["Same new extension on many files", "0.15"], ["Same ransom note in many folders", "0.15"],
         ], [4.5, 1.0]),
+        ("p", "The analysis VM has no network adapter, so no sensor inside it can stream events while a sample "
+              "runs. After each run, a relay hands the VM's file changes to the monitoring service as the sensor "
+              "win10-sandbox. The changes come from the before and after scans of the file lab, sorted by their "
+              "modification times in the guest, together with the sample's command lines from Sysmon. They take "
+              "the same path as a live sensor's batch: they are stored as events, scored by the ransomware "
+              "detector and can raise FIM and ransomware alerts. Each run gets a new detector that judges by the "
+              "events' own times, so time to detect and files lost describe the run itself. Every run starts "
+              "from the clean snapshot with a new baseline, so a new baseline digest at each registration is "
+              "expected and is not reported as tampering. Runs that were only projected, without execution, are "
+              "not relayed, and a failed relay is logged without stopping the investigation."),
         ("p", "Behaviour engine in the analysis VM. A small C# collector written for this project uses Event "
               "Tracing for Windows to record which process created, wrote, renamed or deleted each file. Its "
               "events are joined with Sysmon records and the lab-file scans, and every event is linked to its "
@@ -218,7 +228,8 @@ def ch4_blocks():
         ("p", "Figure 4.5 shows the sequence for submitting a sample. The web request returns as soon as the sample "
               "is encrypted and the run created; the analysis runs on a worker thread. Before each tool starts, the "
               "agent saves a step marked running, with the reason for the choice, so the analyst's page can show "
-              "the investigation live. Assessment and escalation repeat until the evidence is sufficient, no tool "
+              "the investigation live. The page shows the step in plain words first (what the agent is checking "
+              "and why) and keeps the exact command under Technical details. Assessment and escalation repeat until the evidence is sufficient, no tool "
               "can close the remaining gaps, or eight rounds have been used. If a senior analyst approved a live "
               "run, the agent performs it before classification and adds the behaviour and AI evidence."),
         ("figure", D + "/sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
@@ -240,7 +251,8 @@ def ch4_blocks():
         ("p", "Figure 4.8 shows the software components (Python packages) and their dependencies. Native tools are "
               "reached only through the execution guard (security control SC-2), and the vault (SC-1) and path "
               "checks (SC-3) are in malsight.core. The packages added in FYP-II are malsight.behaviour, "
-              "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic."),
+              "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic. The orchestrator calls the relay module "
+              "of malsight.monitor after each VM run."),
         ("figure", D + "/component.png", "Component diagram", 6.5),
 
         ("h2", "4.9 Deployment Diagram"),
@@ -254,7 +266,9 @@ def ch4_blocks():
               "checks that at least 8 GB is free on the VM's drive; after a run it powers the VM off, confirms "
               "that the VM process has stopped and reverts to the snapshot clean-baseline. The monitoring sensor "
               "runs on a separate monitored machine and sends events, heartbeats and dropped files to the server "
-              "over HTTP with a shared token. No external cloud service is part of the deployment."),
+              "over HTTP with a shared token. The analysis VM appears in the same console as the sensor "
+              "win10-sandbox, but its changes are relayed by the server after each run, not sent from the guest. "
+              "No external cloud service is part of the deployment."),
         ("figure", D + "/deployment.png", "Deployment diagram", 6.5),
 
         ("h2", "4.10 Data Flow Diagram"),
@@ -262,7 +276,8 @@ def ch4_blocks():
               "changes and receive verdicts, evidence, alerts and reports. A senior analyst supplies approvals for "
               "live execution. The sensor sends file events and dropped files, the analysis VM exchanges an "
               "approved sample for telemetry. There is no external service in the diagram. Figure 4.11 breaks the "
-              "system into eight processes and five data stores."),
+              "system into eight processes and five data stores. In the level-1 diagram the file changes of each "
+              "VM run also flow from process 4.0 to process 7.0, the relay described in Section 4.1.1."),
         ("figure", D + "/dfd0.png", "Data flow diagram, level 0 (context)", 6.0),
         ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 6.3),
         ("p", "Two properties can be seen in the level-1 diagram. Sample bytes leave the vault (D1) only into "

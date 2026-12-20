@@ -46,6 +46,7 @@ package "malsight.llm_engine" {
 package "malsight.monitor" {
   [fim, ransomware] as Fim
   [service] as MonS
+  [relay] as Relay
   [sensor] as Sensor
 }
 package "malsight.reporting" {
@@ -76,6 +77,8 @@ Orch --> Eval
 Orch --> Cls
 Orch --> Corr
 Orch --> Sbx
+Orch --> Relay
+Relay --> MonS
 Sbx --> VM
 VM --> Etw
 Sbx --> GFim
