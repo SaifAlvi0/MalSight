@@ -104,12 +104,12 @@
 {% if running %}
 <section class="panel live mb-24" id="progress" aria-live="polite">
   <div class="panel-head">
-    <h2><span class="status-dot"></span>Agent at work</h2>
+    <h2><span class="status-dot"></span>Analysing the sample</h2>
     <span class="meta" id="progressPhase">{{ job.phase if job else 'queued' }}</span>
   </div>
-  <p class="now" id="liveNow" hidden><span class="label">Now</span> <strong id="liveNowTitle"></strong> <span class="tag" id="liveNowImpl" hidden></span> <span class="muted" id="liveNowWhy"></span> <span class="mono xsmall muted" id="liveNowClock"></span></p>
-  <p class="panel-note">Each step appears as the agent takes it: the tool it chose, why, the command it ran and what it found. The full result opens when the run finishes.</p>
-  <div id="liveTrace">{{ trace(run.steps) }}</div>
+  <p class="now" id="liveNow" hidden><span class="label">Now</span> <strong id="liveNowTitle"></strong> <span class="xsmall muted" id="liveNowSource" hidden></span> <span class="muted" id="liveNowWhy"></span> <span class="mono xsmall muted" id="liveNowClock"></span></p>
+  <p class="panel-note">MalSight's agent picks each next step from the evidence found so far and stops when the evidence is enough to decide. Each step shows what is being checked, why, and what was found; the exact commands are under "Technical details" and in the Agent trace tab. The full result opens when the run finishes.</p>
+  <div id="liveTrace">{{ trace(run.steps, live=true) }}</div>
 </section>
 {% endif %}
 
@@ -864,7 +864,7 @@
   var phase = document.getElementById('progressPhase');
   var live = document.getElementById('liveTrace');
   var now = document.getElementById('liveNow'), nowTitle = document.getElementById('liveNowTitle');
-  var nowWhy = document.getElementById('liveNowWhy'), nowImpl = document.getElementById('liveNowImpl');
+  var nowWhy = document.getElementById('liveNowWhy'), nowSrc = document.getElementById('liveNowSource');
   var clock = document.getElementById('liveNowClock'), started = null;
   setInterval(function () {
     clock.textContent = started ? Math.max(0, Math.round((Date.now() - started) / 1000)) + ' s' : '';
@@ -882,8 +882,8 @@
           now.hidden = false;
           nowTitle.textContent = d.current.title;
           nowWhy.textContent = d.current.why ? '— ' + d.current.why : '';
-          nowImpl.hidden = !d.current.implementation;
-          nowImpl.textContent = d.current.implementation;
+          nowSrc.hidden = !d.current.source;
+          nowSrc.textContent = d.current.source ? 'source: ' + d.current.source : '';
           started = d.current.running && d.current.started ? Date.parse(d.current.started + (/Z|[+-]\d\d:?\d\d$/.test(d.current.started) ? '' : 'Z')) : null;
         }
         if (d.trace && d.trace !== shown) {

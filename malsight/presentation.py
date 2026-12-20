@@ -202,6 +202,34 @@ def step_title(step) -> str:
     return _STEP_TITLE.get(step.action, step.action.replace("_", " ").capitalize())
 
 
+# What each evidence source is used for, in the analyst's words. The live panel
+# leads with this; the source's own name stays beside it and in the full trace.
+_ACTIVITY = {
+    "reputation": "Checking the file's hash against known-good and known-bad lists",
+    "die": "Identifying the compiler, packer and file type",
+    "lief": "Reading the program's structure",
+    "pefile": "Reading the headers, sections and imported functions",
+    "yara": "Searching for known malware patterns and families",
+    "floss": "Recovering hidden and obfuscated text",
+    "capa": "Working out what the code can do, mapped to ATT&CK",
+    "unpack": "Unpacking compressed code",
+    "ghidra": "Disassembling the code",
+    "similarity": "Comparing with files seen before",
+    "oletools": "Looking for macros and embedded objects",
+    "pdf": "Looking for scripts and actions inside the PDF",
+    "script": "Decoding the script layer by layer",
+    "ai_service": "Looking for AI services and code-writing prompts",
+}
+
+
+def step_activity(step) -> str:
+    """What MalSight is doing in this step, in plain words, without leading
+    with the evidence source's name ('capa' -> 'Working out what ...')."""
+    if step.action == "run_tool":
+        return _ACTIVITY.get(step.target, "Collecting evidence")
+    return step_title(step)
+
+
 def command_of(execution) -> dict:
     """The command a tool execution ran: the program's own name plus its
     arguments, and the full line with paths for a tooltip."""

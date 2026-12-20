@@ -2,7 +2,10 @@
     Rendered on the investigation page and, while a run is in flight, re-fetched
     from /run/<id>/trace so the page shows each tool as it starts. -#}
 {% from "base.html" import impl_badge %}
-{% macro trace(steps) -%}
+{#- live=true: the panel shown while a run is in flight. Each step leads with
+    what MalSight is doing; the evidence source is named beside it and the exact
+    command sits under "Technical details". The full trace tab shows everything. -#}
+{% macro trace(steps, live=false) -%}
 <ol class="timeline trace">
   {% for step in steps %}
   {% set d = step.state_delta if step.state_delta is mapping else {} %}
@@ -10,10 +13,15 @@
     <span class="idx">{{ step.step_index }}</span>
     <div class="grow">
       <div class="line">
+        {% if live %}
+        <span class="action">{{ step_activity(step) }}</span>
+        {% if step.action == 'run_tool' %}<span class="xsmall muted">source: <span class="mono">{{ step.target }}</span></span>{% endif %}
+        {% else %}
         <span class="action">{{ step_title(step) }}</span>
         <span class="tag">{{ step.phase }}</span>
+        {% endif %}
         {% if step.status == 'running' %}<span class="tag is-info"><span class="status-dot"></span>running</span>
-        {% elif step.action == 'run_tool' and d.implementation %}{{ impl_badge(d.implementation) }}
+        {% elif step.action == 'run_tool' and d.implementation and not live %}{{ impl_badge(d.implementation) }}
         {% elif step.decision and step.action != 'run_tool' %}<span class="xsmall muted">&rarr; {{ step.decision|replace('_', ' ') }}</span>{% endif %}
         <span class="when">round {{ step.iteration + 1 }}{% if step.status != 'running' %}, {{ step.duration_ms|duration }}{% endif %}</span>
       </div>
@@ -21,10 +29,12 @@
       {% if step.action == 'run_tool' and d.purpose is defined %}
       <dl class="facts">
         {% if d.why %}<dt>Why</dt><dd>{{ d.why }}</dd>{% endif %}
+        {% if not live %}
         <dt>What it does</dt><dd>{{ d.purpose }}</dd>
         {% if d.command %}<dt>Ran</dt><dd><code class="cmd">{{ d.command }}</code></dd>{% endif %}
         {% if d.version %}<dt>Version</dt><dd class="mono">{{ d.version }}</dd>{% endif %}
         {% if d.native_error %}<dt>Native tool</dt><dd class="text-red">{{ d.native_error|truncate(220) }}; the internal parser took over</dd>{% endif %}
+        {% endif %}
         {% if d.error %}<dt>Error</dt><dd class="text-red">{{ d.error|truncate(220) }}</dd>{% endif %}
         {% if d.evidence_added is defined %}
         <dt>Found</dt>
@@ -39,10 +49,21 @@
         </dd>
         {% endif %}
       </dl>
+      {% if live and (d.command or d.version or d.native_error) %}
+      <details class="small mt-4"><summary class="muted">Technical details</summary>
+        <dl class="facts">
+          <dt>Source</dt><dd>{{ d.purpose }}{% if d.implementation %} ({{ d.implementation }}){% endif %}</dd>
+          {% if d.command %}<dt>Ran</dt><dd><code class="cmd">{{ d.command }}</code></dd>{% endif %}
+          {% if d.version %}<dt>Version</dt><dd class="mono">{{ d.version }}</dd>{% endif %}
+          {% if d.native_error %}<dt>Native tool</dt><dd class="text-red">{{ d.native_error|truncate(220) }}; the internal parser took over</dd>{% endif %}
+        </dl>
+      </details>
+      {% endif %}
 
       {% elif step.action == 'choose_tools' and d.considered is defined %}
       <p class="soft mt-4">{{ step.rationale|tidy }}</p>
       {% if d.considered %}
+      {% if live %}<details class="small mt-4"><summary class="muted">Options the agent weighed</summary>{% endif %}
       <div class="table-scroll mt-8">
         <table class="table compact">
           <thead><tr><th>Open gap</th><th>Tool that could close it</th><th>Decision</th><th>Why</th></tr></thead>
@@ -58,10 +79,12 @@
           </tbody>
         </table>
       </div>
+      {% if live %}</details>{% endif %}
       {% endif %}
 
       {% elif step.action == 'select_pipeline' and d.plan is defined %}
       <p class="soft mt-4">{{ step.rationale|tidy }}</p>
+      {% if live %}<details class="small mt-4"><summary class="muted">Planned evidence sources</summary>{% endif %}
       <div class="table-scroll mt-8">
         <table class="table compact">
           <thead><tr><th>Tool</th><th>When</th><th>What it does</th><th class="r">Cost</th></tr></thead>
@@ -77,7 +100,8 @@
           </tbody>
         </table>
       </div>
-      {% if d.not_used %}
+      {% if live %}</details>{% endif %}
+      {% if d.not_used and not live %}
       <p class="small muted mt-8">Not used: <span class="mono">{{ d.not_used|map(attribute='tool')|join(', ') }}</span>. {{ d.not_used[0].reason }}.</p>
       {% endif %}
 

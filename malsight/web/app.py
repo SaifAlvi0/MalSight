@@ -126,7 +126,7 @@ def create_app() -> FastAPI:
     templates.env.globals.update(
         app_name=settings.APP_NAME, app_tagline=settings.APP_TAGLINE,
         version=settings.VERSION, decision_stages=presentation.decision_stages,
-        stage_of=presentation.stage_of, step_title=presentation.step_title, command_of=presentation.command_of,
+        stage_of=presentation.stage_of, step_title=presentation.step_title, step_activity=presentation.step_activity, command_of=presentation.command_of,
         specimen_paths=specimen.svg_paths,
         specimen_labels=specimen.LABELS,
         static_version=_static_version(),
@@ -400,7 +400,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="No such analysis run")
         macro = templates.env.get_template("_trace.html").module.trace
         steps = sorted(run.steps, key=lambda s: s.step_index)
-        return HTMLResponse(str(macro(steps)), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(str(macro(steps, live=True)), headers={"Cache-Control": "no-store"})
 
     @app.get("/run/{run_id}/ai-case", response_class=HTMLResponse)
     def ai_case(run_id: str, session: Session = Depends(get_session)):
@@ -806,8 +806,9 @@ def _current_step(run) -> dict | None:
         return None
     step = next((s for s in reversed(steps) if s.status == "running"), steps[-1])
     delta = step.state_delta if isinstance(step.state_delta, dict) else {}
-    return {"title": presentation.step_title(step), "running": step.status == "running",
-            "why": delta.get("why") or "", "implementation": delta.get("implementation") or "",
+    return {"title": presentation.step_activity(step), "running": step.status == "running",
+            "why": delta.get("why") or "",
+            "source": step.target if step.action == "run_tool" else "",
             "started": step.created_at.isoformat() if step.created_at else None}
 
 

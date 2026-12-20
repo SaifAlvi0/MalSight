@@ -109,11 +109,15 @@ def test_trace_is_served_for_live_viewing(traced):
     app.dependency_overrides[get_session] = _session
     client = TestClient(app)
     trace = client.get("/run/{0}/trace".format(run_id))
-    assert trace.status_code == 200 and "Run script" in trace.text and "Why" in trace.text
+    assert trace.status_code == 200 and "Why" in trace.text
+    # The live view leads with what MalSight is doing and still names the source.
+    assert "Decoding the script layer by layer" in trace.text
+    assert '<span class="mono">script</span>' in trace.text
     status = client.get("/api/run/{0}/status".format(run_id)).json()
     assert status["done"] and status["trace"].endswith("-0")
     page = client.get("/run/{0}".format(run_id))
     assert page.status_code == 200 and "Agent trace" in page.text
+    assert "Run script" in page.text, "the full trace keeps the tool names"
     assert "liveTrace" not in page.text, "a finished run does not poll"
 
     # While the run is in flight the page carries the live console and its poller.
@@ -123,6 +127,7 @@ def test_trace_is_served_for_live_viewing(traced):
     live = client.get("/run/{0}".format(run_id)).text
     assert 'id="liveTrace"' in live and "/run/{0}/trace".format(run_id) in live
     assert "getElementById('liveNow')" in live
+    assert "Analysing the sample" in live and "Agent at work" not in live
     with factory() as session:
         repo.get_run(session, run_id).status = "completed"
         session.commit()
