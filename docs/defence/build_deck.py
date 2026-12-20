@@ -204,8 +204,8 @@ label_in(s.shapes[-1], [[("M", {"bold": True, "size": 34, "color": INK})]])
 text(s, 0.6, 2.5, 11.5, 1.0, "MalSight", size=60, color=WHITE, bold=True)
 text(s, 0.6, 3.5, 11.5, 0.8, "Agentic Malware Analysis Architecture", size=30, color=LINE)
 text(s, 0.6, 4.4, 11.5, 0.9,
-     "Static analysis, ML classification and an isolated VM sandbox, with our own ransomware, "
-     "file-integrity and AI-malware detection engines", size=18, color=MUTED)
+     "Static analysis, ML classification and an isolated VM sandbox, with behaviour-based ransomware, "
+     "file-integrity and AI-malware detection", size=18, color=MUTED)
 text(s, 0.6, 5.35, 11.5, 0.7,
      [[("Saif Ur Rehman Alvi  (233629)   ·   Usaid Riaz  (233662)", {"bold": True, "color": WHITE})],
       [("Supervisor: Mr Abdul Qadeer", {"color": LINE})]], size=16, spacing=4)
@@ -251,20 +251,19 @@ s = slide_base()
 title(s, "Architecture: how a file moves through MalSight", "System design")
 main = [("1  Upload", "dashboard or CLI"),
         ("2  Intake", "hash, encrypted vault, router"),
-        ("3  Agent", "picks tools, scores evidence, decides"),
+        ("3  Orchestrator", "rule-based: scores evidence, picks tools"),
         ("4  Verdict", "score, ATT&CK, family"),
         ("5  Report", "PDF, HTML, JSON")]
 for i, (h, d) in enumerate(main):
     x = 0.6 + i * 2.47
-    own = i in (2, 3)
-    r = rect(s, x, 1.75, 2.2, 1.2, fill=AMBER if i == 2 else (REDTINT if own else TINT))
+    r = rect(s, x, 1.75, 2.2, 1.2, fill=AMBER if i == 2 else TINT)
     label_in(r, [[(h, {"bold": True, "size": 15, "color": INK})], [(d, {"size": 11, "color": SLATE})]])
     if i < 4:
         arrow(s, x + 2.2, 2.35, x + 2.47, 2.35)
-ev = [(0.6, "Static tools (14)", "YARA, capa, FLOSS ...; 4 ours", TINT),
-      (3.75, "ML classifier", "XGBoost we trained, SHAP", REDTINT),
-      (6.9, "Isolated Windows VM", "no network, Sysmon, our collector", REDTINT),
-      (10.05, "Our engines", "ransomware, FIM, AI-malware", REDTINT)]
+ev = [(0.6, "Static analysis", "14 analysers: PE, Office, PDF, script", TINT),
+      (3.75, "ML classifier", "EMBER2024 XGBoost, SHAP", TINT),
+      (6.9, "Isolated Windows VM", "no network, Sysmon, ETW events", TINT),
+      (10.05, "Behaviour engines", "ransomware, FIM, AI-malware", TINT)]
 for x, h, d, f in ev:
     r = rect(s, x, 3.65, 2.63 if x > 10 else 2.9, 1.1, fill=f)
     label_in(r, [[(h, {"bold": True, "size": 15, "color": INK})], [(d, {"size": 11, "color": SLATE})]])
@@ -279,26 +278,22 @@ r = rect(s, 0.6, 5.35, 1.9, 0.95, fill=INK)
 label_in(r, [[("Mode B", {"bold": True, "size": 15, "color": WHITE})],
              [("monitoring", {"size": 11, "color": LINE})]])
 mb = [("Sensor", "watches folders, decoys"),
-      ("Monitor", "our ransomware + FIM engines"),
+      ("Monitor", "ransomware + FIM engines"),
       ("Alert", "time to detect, files lost")]
 for i, (h, d) in enumerate(mb):
     x = 2.85 + i * 2.75
-    r = rect(s, x, 5.35, 2.45, 0.95, fill=REDTINT if i else TINT)
+    r = rect(s, x, 5.35, 2.45, 0.95, fill=TINT)
     label_in(r, [[(h, {"bold": True, "size": 14, "color": INK})], [(d, {"size": 11, "color": SLATE})]])
     arrow(s, x - 0.3, 5.82, x, 5.82)
 text(s, 11.05, 5.4, 1.65, 0.9, "hands the dropped file to the agent (step 3)", size=12, bold=True,
      color=RED, anchor=MSO_ANCHOR.MIDDLE)
-rect(s, 0.6, 6.55, 0.3, 0.25, fill=REDTINT)
-text(s, 1.0, 6.53, 3.2, 0.3, "built by us", size=12)
-rect(s, 3.0, 6.55, 0.3, 0.25, fill=TINT, line=LINE)
-text(s, 3.4, 6.53, 6.0, 0.3, "existing tools, used only as evidence sources", size=12)
 footer(s)
 notes(s, "Read the top row from left to right. A file is uploaded as an encrypted zip, hashed and sealed "
          "in the vault, and the router picks the pipeline. The orchestrator agent then gathers evidence "
-         "round by round: static tools and our ML model first, and the isolated VM only after a person "
-         "approves. Our own engines read what happens in the VM. Correlation gives the verdict with ATT&CK "
-         "techniques and a family, and a report is written. The red boxes are our own work; the grey ones "
-         "are existing tools used as evidence. In Mode B a sensor watches a live machine, and an alert "
+         "round by round: static tools and the ML model first, and the isolated VM only after a person "
+         "approves. The behaviour engines read what happens in the VM. Correlation gives the verdict with "
+         "ATT&CK techniques and a family, and a report is written. The orchestrator is rule-based: it "
+         "scores the evidence with a fixed formula and does not use a language model. In Mode B a sensor watches a live machine, and an alert "
          "hands the dropped file to the same agent.")
 
 # ---------------------------------------------------------------- 5 agent
@@ -321,11 +316,11 @@ rect(s, 6.2, 3.95, 6.5, 2.6, fill=TINT)
 text(s, 6.5, 4.12, 5.9, 2.35, [[("What the agent can choose from", {"bold": True, "color": INK, "size": 16})],
      "14 static tools: reputation, Detect It Easy, LIEF, pefile, YARA, FLOSS, capa, UPX unpacker, Ghidra, "
      "TLSH / ssdeep, oletools, PDF, script and AI-service analysers",
-     [("Written by us: ", {"bold": True, "color": RED}),
-      ("reputation, PDF, script and AI-service analysers; a missing native tool falls back to an "
-       "internal parser", {})]], size=13)
+     [("Fallback: ", {"bold": True, "color": RED}),
+      ("a missing native tool falls back to an internal parser; the report names the source of "
+       "each finding", {})]], size=13)
 footer(s)
-notes(s, "This is what makes MalSight agentic. It does not run every tool blindly. After each round "
+notes(s, "This is what makes MalSight agentic. The decisions are rule-based, with no language model. It does not run every tool blindly. After each round "
          "it scores whether the evidence is enough. If not, it names the gaps and chooses the next "
          "tools. Every decision is shown live with the reason and the exact command.")
 
@@ -365,7 +360,7 @@ bullets(s, 8.6, 1.95, 4.1, 4.6, [
     ("Real malware: ", "50 of 52 programs above the threshold"),
     ("Limitation: ", "small unsigned programs score high")], size=13)
 footer(s)
-notes(s, "We trained five model types ourselves on EMBER2024, split by time. XGBoost catches the most "
+notes(s, "Five model types were trained on EMBER2024, split by time. XGBoost catches the most "
          "malware at one percent false alarms, 94.4 percent after tuning. The threshold comes from "
          "validation weeks only, and the test set was used once. One limitation we report: small "
          "unsigned programs score high, likely dataset bias, so the evidence can overrule the model. "
@@ -386,25 +381,25 @@ bullets(s, 0.6, 3.3, 5.6, 3.4, [
     ("No network: ", "the VM has no network adapter at all"),
     ("Approval: ", "the analyst's tick or button is recorded in the audit log"),
     ("Started as a user would: ", "from Temp, under its own name"),
-    ("Watched by: ", "Sysmon, our ETW file collector, file-integrity lab with decoys, stand-in AI service"),
+    ("Watched by: ", "Sysmon, an ETW file collector, a file-integrity lab with decoys, a stand-in AI service"),
     ("Honest limit: ", "the VM can be recognised as VMware, so evasive malware may stay quiet")], size=14)
 picture(s, SHOTS / "dynamic.png", 6.6, 3.3, w=6.1)
 footer(s)
 notes(s, "Dynamic analysis never runs on our host. The VM is checked for isolation before every run, "
          "restored to a clean snapshot before and after, and has no network adapter. The analyst "
          "approves each run. The file starts from the user's Temp folder under its own name. We watch it "
-         "with Sysmon, our own collector and a file lab. The run time is a setting: 60 seconds in our "
+         "with Sysmon, an ETW collector and a file lab. The run time is a setting: 60 seconds in our "
          "tests, 180 by default.")
 
 # ---------------------------------------------------------------- 8 ransomware
 s = slide_base()
-title(s, "Ransomware detection: a weighted score, never a single signal", "Our engine")
+title(s, "Ransomware detection: a weighted score, never a single signal", "Ransomware detection")
 bullets(s, 0.6, 1.85, 6.0, 3.6, [
     ("Mass change: ", "one process modifies or renames many files fast"),
     ("Encryption: ", "entropy jumps above 7.5 bits/byte and the file header is lost"),
     ("Intermittent encryption: ", "header lost and entropy up by 1.5 bits (LockFile style)"),
     ("Same new extension, same note ", "in many folders"),
-    ("Decoy (canary) file touched: ", "near certain"),
+    ("Decoy (canary) file touched: ", "the strongest single signal"),
     ("Recovery inhibition (T1490): ", "vssadmin, wmic shadowcopy, bcdedit, wbadmin")], size=14)
 data = CategoryChartData()
 data.categories = ["MalSight engine", "Entropy only"]
@@ -434,7 +429,7 @@ stat(s, 6.9, 4.75, 2.8, "40 / 40", "simulated attacks detected (8 kinds, 5 repea
 stat(s, 9.9, 4.75, 2.8, "0.27-2.24 s", "median time to detect per kind of attack", color=TEAL, vsize=36)
 footer(s)
 notes(s, "No single signal decides, because zip files and Word documents also have high entropy. "
-         "An entropy-only detector raised 30 false alarms in 40 benign runs; our weighted engine "
+         "An entropy-only detector raised 30 false alarms in 40 benign runs; the weighted engine "
          "raised none. Both detected all 40 runs of our harmless simulator; the median time to detect was "
          "0.27 to 2.24 seconds depending on the kind of attack, the slowest for a slow attack.")
 
@@ -450,7 +445,7 @@ rect(s, 0.6, 3.9, 5.7, 2.7, fill=REDTINT)
 text(s, 0.9, 4.05, 5.2, 2.45, [[("Real sample: PromptLock", {"bold": True, "color": RED, "size": 17})],
      "Static verdict: malicious, 83/100",
      "In the VM: 50 requests for Lua code, all answered harmlessly; no files encrypted",
-     "Our harmless lab programs: 21 / 21 runs correct"], size=13)
+     "Harmless lab test programs: 21 / 21 runs correct"], size=13)
 picture(s, SHOTS / "promptlock_ai_body.png", 6.7, 1.85, w=6.0)
 footer(s)
 notes(s, "New malware such as PromptLock carries a question instead of a payload: it asks a language "
@@ -481,7 +476,7 @@ rect(s, 7.4, 5.4, 5.3, 1.3, fill=REDTINT)
 text(s, 7.65, 5.5, 4.9, 1.15, [[("Real ransomware, VM relayed to the Monitor", {"bold": True, "color": RED})],
      "Sample 06f6df0f: critical alert 5.1 s after the first change, 4 files lost, 507 encrypted"], size=13)
 footer(s)
-notes(s, "In monitoring mode a small sensor watches folders on a live machine. Our ransomware engine "
+notes(s, "In monitoring mode a small sensor watches folders on a live machine. The ransomware engine "
          "scores what it reports, raises an alert with time to detect and files lost, and hands "
          "the dropped program to the agent. The analysis VM has no network, so after every VM run "
          "we replay its file changes and command lines into the Monitor as the sensor win10-sandbox, "
@@ -534,48 +529,6 @@ notes(s, "We tested MalSight on 64 real samples; 55 were Windows files in scope.
          "trojan was flagged. The VM runs added behaviour evidence but changed no verdict. We also report the "
          "two misses.")
 
-# ---------------------------------------------------------------- ANY.RUN
-s = slide_base()
-title(s, "Compared with ANY.RUN on two real samples", "Honest comparison")
-hdr = ["", "ANY.RUN (internet)", "MalSight static", "MalSight VM"]
-rows = [["Umbral Stealer: verdict", "malicious", "malicious, 81.46", "no visible activity"],
-        ["Turns off Defender, checks for a VM", "seen", "found", "not seen"],
-        ["Sends stolen data out", "seen (Discord)", "found", "no network"],
-        ["Startup persistence, hosts file", "seen", "not found", "not seen"],
-        ["db28d5d2: verdict", "malicious", "suspicious, 36.04", "suspicious, 36.66"],
-        ["Run-key persistence", "seen", "predicted", "exited after 0.02 s"]]
-gf = s.shapes.add_table(len(rows) + 1, 4, Inches(0.6), Inches(1.85), Inches(12.1), Inches(3.4))
-tb = gf.table
-for j, wd in enumerate((4.3, 2.6, 2.6, 2.6)):
-    tb.columns[j].width = Inches(wd)
-for i, row in enumerate([hdr] + rows):
-    for j, v in enumerate(row):
-        cell = tb.cell(i, j)
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = INK if i == 0 else (TINT if i % 2 else WHITE)
-        tf = cell.text_frame
-        tf.text = v
-        r = tf.paragraphs[0].runs[0] if tf.paragraphs[0].runs else None
-        if r is not None:
-            r.font.name = FONT
-            r.font.size = Pt(15)
-            r.font.bold = i == 0 or j == 0
-            r.font.color.rgb = WHITE if i == 0 else (RED if v in ("not seen", "no network", "no visible activity",
-                                                                     "exited after 0.02 s", "not found") else INK)
-rect(s, 0.6, 5.5, 12.1, 1.15, fill=REDTINT)
-text(s, 0.9, 5.6, 11.5, 1.0, [[("What we changed and what we learned: ", {"bold": True, "color": RED}),
-     ("Umbral is now labelled a stealer, and samples start from the Temp folder. Rerun once: Umbral wrote 7 "
-      "registry values, db28d5d2 still exited at once, no verdict changed. Likely causes: no network and a "
-      "visible VMware VM. One run per sample, so not proven.", {})]], size=14, anchor=MSO_ANCHOR.MIDDLE)
-footer(s)
-notes(s, "We compared two real samples with the public sandbox ANY.RUN, whose machine has internet. Our "
-         "static analysis found most of what ANY.RUN saw at run time: Defender tampering, VM checks and "
-         "data theft for Umbral Stealer, and Run-key persistence for db28d5d2. Our VM saw little: db28d5d2 "
-         "exited after 0.02 seconds and Umbral showed no activity. We fixed Umbral's family label and now "
-         "start samples from the Temp folder; a rerun added 7 registry writes for Umbral and changed no "
-         "verdict. With one run each we cannot prove the cause, but no network and a recognisable VM are "
-         "the likely reasons. This is why a simulated internet and a hidden VM are our first future work.")
-
 # ---------------------------------------------------------------- demo
 s = slide_base()
 title(s, "Live demonstration", "Demo")
@@ -617,8 +570,8 @@ text(s, 7.2, 2.05, 5.3, 4.4, [[("Future work", {"bold": True, "color": INK, "siz
      "SIEM forwarding (Wazuh)"], size=14)
 footer(s)
 notes(s, "We state our limits openly. The VM has no network, some ransomware needs an attacker "
-         "password, and some malware recognises the virtual machine: compared with ANY.RUN, our VM saw far "
-         "less of two real samples, although static analysis had found their intent. Future work adds a simulated "
+         "password, and some malware recognises the virtual machine; about half of the 43 VM runs ended "
+         "within nine seconds, so the verdict then rests on the static evidence. Future work adds a simulated "
          "internet, live streaming from the VM, stronger sensor authentication and more file types.")
 
 # ---------------------------------------------------------------- 15 close
@@ -630,7 +583,7 @@ for i, (v, l) in enumerate([("53 / 55", "real malware flagged"), ("43", "real sa
     stat(s, 0.6 + i * 3.1, 3.0, 2.9, v, l, color=AMBER, vsize=44, dark=True)
 text(s, 0.6, 5.6, 12, 0.8, "Thank you. Questions?", size=30, color=WHITE, bold=True)
 notes(s, "To conclude: MalSight investigates a file like an analyst, runs it safely in an isolated VM, "
-         "detects ransomware and AI-driven malware with our own engines, and explains every step. "
+         "detects ransomware and AI-driven malware by behaviour, and explains every step. "
          "Thank you. I am happy to take your questions.")
 
 
