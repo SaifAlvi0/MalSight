@@ -59,7 +59,7 @@ CH1 = [
           "signals cause false alarms: an encrypted file has high entropy, but so do ZIP archives, JPEG photos "
           "and modern Office documents, because they are compressed. A SIEM alert says that something happened "
           "on a machine, but not what the responsible file is or what else it does."),
-    ("p", "The motivation is practical. An analyst should be able to submit a suspicious file and get a verdict "
+    ("p", "An analyst should be able to submit a suspicious file and get a verdict "
           "that names its evidence, or receive an alert from a monitored machine that already has an "
           "investigation of the file behind it attached. In both cases the result should list the ATT&CK "
           "techniques involved [18] and the indicators to block. For ransomware it should also give measured "
@@ -116,9 +116,8 @@ CH1 = [
     ]),
 
     ("h2", "1.4 Significance and Motivation"),
-    ("p", "With these objectives MalSight goes beyond running other people's tools. It detects ransomware and "
-          "file tampering with methods the project designed and measured, and every decision can still be "
-          "checked. The analyst sees the deciding finding, the evidence from each tool, the reason for each "
+    ("p", "MalSight detects ransomware and file tampering with methods that were designed and measured in "
+          "this project, and each of its decisions can be checked. The analyst sees the deciding finding, the evidence from each tool, the reason for each "
           "step of the agent, the features that moved the model's score and, for behaviour, the rules that "
           "fired and the events behind them."),
     ("p", "For the academic side, the project combines reverse engineering, machine learning, explainable AI, "
@@ -350,23 +349,18 @@ CH2 = [
     ], [1.15, 1.75, 1.85, 1.75]),
 
     ("h3", "2.3.1 Key Aspects of the Problem"),
-    ("bullets", [
-        "Evasion. Packing, encryption and string obfuscation hide code and indicators from static scanners, and "
-        "checks for virtual machines and debuggers hide behaviour from sandboxes.",
-        "A fragmented workflow. Analysts run many tools separately and compare their output by hand, which slows "
-        "triage and tires them.",
-        "False positives. Indicators such as an imported injection function are also common in legitimate "
-        "software, and high entropy is normal for compressed files, so single indicators produce too many "
-        "alerts.",
-        "Lack of explanation. A verdict without its reasons cannot be checked, so analysts either ignore it or "
-        "repeat the analysis.",
-        "Drift and biased evaluation. Models trained on old data lose accuracy, and random train and test splits "
-        "hide this loss [13], [14].",
-        "Alerts without analysis. A monitoring alert says that files changed, but not what the responsible "
-        "program is or what else it does.",
-        "Logic outside the file. LLM-enabled malware receives its commands at run time, so neither static "
-        "analysis nor an offline sandbox sees what it would do.",
-    ]),
+    ("p", "The first difficulty is evasion. Packing, encryption and string obfuscation hide code and indicators "
+          "from static scanners, and checks for virtual machines and debuggers hide behaviour from sandboxes. "
+          "The second is the way analysts work: they run many tools one after another and compare the output "
+          "by hand, which is slow and tiring."),
+    ("p", "False positives are a third problem. An imported injection function also appears in debuggers and "
+          "crash reporters, and high entropy is normal for compressed files, so a detector that trusts one "
+          "indicator raises too many alerts. A verdict that gives no reasons makes this worse, because the "
+          "analyst can only ignore it or repeat the work. Models trained on old data also lose accuracy over "
+          "time, and random train and test splits hide that loss [13], [14]."),
+    ("p", "Two gaps are specific to the newer scope of this project. A monitoring alert reports that files "
+          "changed but says nothing about the program that changed them. And LLM-enabled malware receives its "
+          "commands at run time, so static analysis and an offline sandbox both miss what it would do."),
     ("h3", "2.3.2 Current Solutions or Approaches"),
     ("p", "Signature-based antivirus engines match known signatures and heuristics. VirusTotal combines about "
           "seventy engines [31]. They work well for known malware, but they report a count of detections and "
@@ -409,23 +403,19 @@ CH2 = [
     ], [1.35, 0.8, 0.85, 0.75, 0.8, 0.85, 1.1]),
 
     ("h3", "2.3.3 Emerging Trends or Innovations"),
-    ("bullets", [
-        "Time-aware evaluation and newer datasets. EMBER2024 introduces weekly time splits, family and behaviour "
-        "labels, several file types and a challenge set of samples that antivirus engines missed at first [2].",
-        "Explainable security ML. SHAP and related methods are being adopted, and more attention is paid to "
-        "measuring how good the explanations are [8], [16], [17].",
-        "Capability-based analysis. Tools such as capa describe what code can do in ATT&CK terms, where "
-        "older tools matched byte signatures [19].",
-        "Decoy files. Placing files that no legitimate user opens, and treating any change to them as a strong "
-        "sign of ransomware, is used in research systems such as RTrap [53] and in several commercial "
-        "anti-ransomware products.",
-        "Detection as code. Detection rules are written in a portable format such as Sigma [46], kept under "
-        "version control and tested with harmless attack simulations such as Atomic Red Team [48].",
-        "Agents and LLMs in security work. Systems that alternate reasoning with tool use [29] are being tried "
-        "for triage. The open question is how to keep every conclusion tied to evidence.",
-        "LLM-enabled malware. Malware that obtains its code from a language model at run time has moved from "
-        "research to real reports in 2025 [49], [50], and analysis methods for it are only starting to appear.",
-    ]),
+    ("p", "Evaluation practice has changed. EMBER2024 splits its data by week, adds family and behaviour labels "
+          "and several file types, and includes a challenge set of samples that antivirus engines first missed "
+          "[2]. Explanations are also being studied more closely: SHAP and similar methods are now common, and "
+          "papers measure whether the explanations are faithful [8], [16], [17]. capa reflects a shift from "
+          "byte signatures to descriptions of what code can do, written in ATT&CK terms [19]."),
+    ("p", "On the defensive side, decoy files are used by research systems such as RTrap [53] and by several "
+          "commercial anti-ransomware products. A change to a file that no user opens is a strong sign of "
+          "ransomware. Detection rules are increasingly written in a portable format such as Sigma [46], kept "
+          "in version control and tested with harmless simulations such as Atomic Red Team [48]."),
+    ("p", "Language models appear on both sides. Systems that alternate reasoning with tool use [29] are being "
+          "tried for triage, and the open question is how to tie each conclusion to evidence. At the same time, "
+          "malware that asks a language model for its code at run time was reported in real samples in 2025 "
+          "[49], [50], and methods for analysing it are only starting to appear."),
 
     ("h2", "2.4 Critical Analysis"),
     ("p", "Static machine-learning detectors are accurate on benchmark data, but four weaknesses limit their "
@@ -459,7 +449,7 @@ CH2 = [
 
     ("h2", "2.6 Methodological Insights"),
     ("bullets", [
-        "The quality of feature extraction matters more than the choice of model, and the same features must be "
+        "The quality of feature extraction counts for more than the choice of model, and the same features must be "
         "computed during training and during analysis.",
         "Evaluate on a later time period than the training data, report detection at a fixed low false-alarm "
         "rate, and choose thresholds on validation data, never on the test set [13], [14].",

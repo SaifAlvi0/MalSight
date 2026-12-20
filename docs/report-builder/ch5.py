@@ -222,43 +222,40 @@ def ch5_blocks():
 
         ("h2", "5.6 Vulnerability Analysis"),
         ("p", "The design was reviewed component by component, and the real-malware evaluation of 19-20 December "
-              "2026 tested the dynamic part against 55 real samples. The findings and their status are:"),
-        ("bullets", [
-            "Host drive filled by a sample (fixed). During the evaluation one sample kept writing inside the VM "
-            "until the VM's change disk had used about 44 GB of the host drive within minutes. VMware then paused "
-            "the VM and waited for a user decision. MalSight now refuses to start a detonation when less than "
-            "8 GB is free on the drive that holds the VM, and the change disk is discarded at the next revert. "
-            "An automated test checks the refusal.",
-            "VM left running after a failed stop (fixed). In the same incident vmrun answered the stop command "
-            "with an error and the VM kept running. MalSight no longer trusts the answer of vmrun: after every "
-            "stop it looks for the VM's own vmware-vmx process and ends that process if it is still there, and a "
-            "failed revert also powers the VM off. An automated test covers the case where vmrun leaves the VM "
-            "running.",
-            "Event log destroyed by the sample (open). Seven of the 55 samples ran in the VM, but their Sysmon "
-            "log could not be collected afterwards, most likely because the sample cleared it (T1070.001). For "
-            "these runs the verdict falls back to the static evidence, so the sample is still flagged, but the "
-            "behaviour is lost. Treating a destroyed log as evidence in its own right is future work.",
-            "No login (open). Anyone who can reach port 8000 on the workstation can use MalSight. The port is bound "
-            "to 127.0.0.1, and for a shared server an authenticating reverse proxy is required. User accounts and "
-            "roles are future work.",
-            "Cross-site request forgery (fixed). A web page open in the analyst's browser could have sent a form "
-            "to the local server. Every state-changing request is now refused when the browser marks it as coming "
-            "from another site (Sec-Fetch-Site or Origin).",
-            "Shared sensor token (accepted). All sensors use one token over plain HTTP. A sensor on another "
-            "machine needs TLS in front of the server and, ideally, a token per sensor.",
-            "Decoy avoidance and thresholds (accepted). Ransomware can skip files that look like decoys. In the "
-            "monitoring evaluation every decoy-avoiding scenario was still detected, but later and with more "
-            "files lost than when a decoy was hit (Chapter 6). A family written to stay under all thresholds "
-            "would be detected later or not at all. The slow-encryption rule reduces this risk but does not "
-            "remove it.",
-            "Detection without containment (accepted). MalSight raises an alert but does not stop the process, so "
-            "files are lost before the alert. The number is measured and reported in Chapter 6.",
-            "Native parser memory safety (accepted). LIEF, YARA and the native tools are written in C and C++ and "
-            "may have memory-safety bugs. They run in the container as a non-root user with time and memory "
-            "limits, and native tools get only a temporary non-executable copy.",
-            "Over-trust in one indicator (fixed). A rule fired on legitimate crash reporters and debuggers. Rules "
-            "now require the deciding API, and a malicious verdict needs confirmation from independent tools.",
-        ]),
+              "2026 tested the dynamic part against 55 real samples. Table 5.8 lists what was found. A fixed "
+              "finding has a code change and a test; an accepted one is a known limit of the design."),
+        ("table", "Findings of the vulnerability review", ["Finding", "Status", "What was found and what was "
+                                                                                  "done"], [
+            ["Host drive filled by a sample", "Fixed", "During the evaluation one sample kept writing inside the "
+             "VM until the VM's change disk had used about 44 GB of the host drive within minutes, and VMware "
+             "paused the VM. MalSight now refuses to start a detonation with less than 8 GB free on the drive "
+             "that holds the VM, and the change disk is discarded at the next revert. A test checks the refusal."],
+            ["VM left running after a failed stop", "Fixed", "In the same incident vmrun answered the stop command "
+             "with an error and the VM kept running. After every stop MalSight now looks for the VM's own "
+             "vmware-vmx process and ends it if it is still there; a failed revert also powers the VM off. A test "
+             "covers the case."],
+            ["Event log destroyed by the sample", "Open", "Seven of the 55 samples ran, but their Sysmon log could "
+             "not be collected, most likely because the sample cleared it (T1070.001). The verdict falls back to "
+             "the static evidence, so these samples are still flagged, but their behaviour is lost."],
+            ["No login", "Open", "Anyone who can reach port 8000 on the workstation can use MalSight. The port is "
+             "bound to 127.0.0.1; a shared server would need an authenticating reverse proxy."],
+            ["Cross-site request forgery", "Fixed", "A page open in the analyst's browser could have posted a form "
+             "to the local server. State-changing requests marked as coming from another site (Sec-Fetch-Site or "
+             "Origin) are now refused."],
+            ["Shared sensor token", "Accepted", "All sensors use one token over plain HTTP. A sensor on another "
+             "machine needs TLS in front of the server, and a token per sensor would be better."],
+            ["Decoy avoidance and thresholds", "Accepted", "In the monitoring evaluation every decoy-avoiding "
+             "attack was still detected, but later and with more files lost (Chapter 6). A family written to stay "
+             "under all thresholds would be caught late or not at all; the slow-encryption rule narrows this gap."],
+            ["Detection without containment", "Accepted", "MalSight raises an alert but does not stop the "
+             "process, so some files are lost first. Chapter 6 reports how many."],
+            ["Native parser memory safety", "Accepted", "LIEF, YARA and the native tools are written in C and C++. "
+             "They run in the container as a non-root user with time and memory limits, and native tools get only "
+             "a temporary non-executable copy."],
+            ["Over-trust in one indicator", "Fixed", "A rule fired on legitimate crash reporters and debuggers. "
+             "Rules now require the deciding API, and a malicious verdict needs confirmation from independent "
+             "tools."],
+        ], [1.5, 0.8, 4.2]),
 
         ("h2", "5.7 Security Controls and Mitigation Strategies"),
         ("table", "Implemented security controls", ["Control", "Mechanism", "Threats addressed"], [
@@ -320,22 +317,17 @@ def ch5_blocks():
         ], [1.4, 3.9, 1.2]),
 
         ("h2", "5.9 Compliance and Regulatory Considerations"),
-        ("bullets", [
-            "Prevention of Electronic Crimes Act 2016 (Pakistan) [35]. Possessing and handling malicious code is "
-            "lawful here only for research and defence. MalSight keeps samples encrypted, never distributes them "
-            "and requires a recorded approval for any execution.",
-            "Institutional approval. Live malware is analysed only with the supervisor's approval. Samples arrive "
-            "as password-protected archives and are never unpacked on the host.",
-            "NIST guidance. The risk assessment follows NIST SP 800-30 [33], malware handling follows the "
-            "isolation practices of NIST SP 800-83 [34], and the event and alert design follows the log "
-            "management guidance of NIST SP 800-92 [47].",
-            "Data protection. Nothing about a sample leaves the analysis machine. A monitored machine sends file "
-            "paths, hashes and content statistics, not file contents, except for new programs and scripts handed "
-            "to the agent.",
-            "Licences. EMBER2024 and the vendored thrember extractor are under the Apache 2.0 licence. "
-            "Third-party tools and rule sets are used under their own licences and downloaded rather than "
-            "redistributed.",
-        ]),
+        ("p", "Under the Prevention of Electronic Crimes Act 2016 of Pakistan [35], possessing and handling "
+              "malicious code is lawful only for research and defence. MalSight keeps samples encrypted, never "
+              "distributes them and requires a recorded approval for every execution. Live malware was analysed "
+              "only with the supervisor's approval; samples arrived as password-protected archives and were never "
+              "unpacked on the host."),
+        ("p", "The risk assessment follows NIST SP 800-30 [33], malware handling follows the isolation practices "
+              "of NIST SP 800-83 [34], and the event and alert design follows the log management guidance of NIST "
+              "SP 800-92 [47]. Nothing about a sample leaves the analysis machine. A monitored machine sends file "
+              "paths, hashes and content statistics, but no file contents except the new programs and scripts it "
+              "hands to the agent. EMBER2024 and the vendored thrember extractor are under the Apache 2.0 licence, "
+              "and third-party tools and rule sets are downloaded under their own licences, not redistributed."),
 
         ("h2", "5.10 Chapter Summary"),
         ("p", "This chapter modelled the threats to MalSight itself, including the monitoring sensor and its API, "

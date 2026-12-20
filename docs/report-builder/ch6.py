@@ -214,17 +214,17 @@ def ml_blocks():
               "1.6.0, XGBoost 3.4.1 and LightGBM 4.7.0, the same versions as the application. The method follows "
               "[13] and [14]:"),
         ("numbers", [
-            "Prepare. download_ember2024.py fetches the feature files and prepare_ember2024.py converts them to "
+            "download_ember2024.py fetches the feature files and prepare_ember2024.py converts them to "
             "vectors, keeping an even share of each week. The tables hold about 400,000 training rows and up to "
             "150,000 test rows.",
-            "Split by time. The newest training weeks (at least 10% of rows) are the validation set, models learn "
+            "The data is split by time. The newest training weeks (at least 10% of rows) are the validation set, models learn "
             "only from older weeks, and the later 12 weeks are the test set, used once.",
-            "Train five models: logistic regression and a neural network (with a signed logarithm and scaling, "
+            "Five models are trained: logistic regression and a neural network (with a signed logarithm and scaling, "
             "learning from 100,000 rows on the wide tables), Random Forest, XGBoost and LightGBM (with early "
             "stopping on the validation weeks).",
-            "Fix the threshold on validation data so that at most 1% of benign validation files are flagged, then "
-            "score the test weeks.",
-            "Report ROC AUC, accuracy, the malware caught at that threshold and the false-alarm rate actually seen "
+            "The threshold is fixed on validation data so that at most 1% of benign validation files are "
+            "flagged, and the test weeks are scored with it.",
+            "The results reported are ROC AUC, accuracy, the malware caught at that threshold and the false-alarm rate actually seen "
             "on the test weeks, and the share of the challenge set caught.",
         ]),
         ("table", "EMBER2024, Win32 + Win64 + .NET (352,464 rows learned, 150,356 test rows)", [
@@ -240,7 +240,7 @@ def ml_blocks():
               "malware while 0.88% of benign test files are flagged, so the threshold chosen on validation data "
               "held on the later weeks. The richer EMBER2024 features raise the share caught at 1% false alarms "
               "from 83.6% (EMBER 2018, 51 features) to 94.3%."),
-        ("p", "Tuning. training/tune_xgboost.py compared four further XGBoost settings on the validation weeks "
+        ("p", "training/tune_xgboost.py then compared four further XGBoost settings on the validation weeks "
               "only. The comparison model caught 0.9399 at 1% false alarms on validation; depth 10 with learning "
               "rate 0.05 reached 0.9410, depth 12 0.9360, 512 leaves 0.9370, and depth 8 with rate 0.05 and half "
               "the columns per tree 0.9415. That setting (2,967 trees, 55.6 minutes of training) was tested once: "
@@ -248,9 +248,9 @@ def ml_blocks():
               "gain is small, which suggests the model is close to what these features allow. This tuned model, "
               "with the threshold 0.8616 chosen on validation, scores every PE file uploaded to MalSight. At "
               "threshold 0.5 its precision is 0.9829, recall 0.9645 and F1 0.9736, and its Brier score is 0.0210."),
-        ("p", "Limitations. Only about half of the challenge set is caught (53.4% against 94.4% of ordinary test "
-              "malware): malware picked because antivirus engines missed it is also hard for a static model. This "
-              "is why MalSight never decides on the model score alone. The model also scores small unsigned "
+        ("p", "The model has two weaknesses. Only about half of the challenge set is caught (53.4% against 94.4% of ordinary test "
+              "malware): malware picked because antivirus engines missed it is also hard for a static model. For that "
+              "reason the verdict is never based on the model score alone. The model also scores small unsigned "
               "benign programs high; the benign test program t_benign.exe scores 0.96. This is reported and the "
               "threshold is not moved to hide it."),
     ]
@@ -288,11 +288,11 @@ def engine_blocks():
             ["Avoids decoys, slow (2 files/s)", "2.24 s", "5"],
             ["Unthrottled (132 files in about 0.1 s)", "0.27 s", "132"],
         ], [3.4, 1.5, 1.5]),
-        ("p", "Both detectors catch every attack; the difference is the false alarms. Entropy alone flags "
+        ("p", "Both detectors catch every attack. The entropy-only detector, however, also flags "
               "archiving, Office saves, photo imports, backups and installs, and requiring loss of the file header "
               "removes all of them. Decoys roughly halve the loss (7 files instead of 13). A small folder "
-              "encrypted at full speed is lost before any detector can react, which shows that detection limits "
-              "the damage of realistic attacks but does not replace backups or containment."),
+              "encrypted at full speed is lost before any detector can react. Detection limits the damage of a "
+              "realistic attack, and backups or containment are still needed."),
         ("p", "Behaviour engine in the VM (15 December 2026, two rounds of 40 s each). Eight attack programs and "
               "five benign programs were run twice each."),
         ("table", "Behaviour engine: live runs in the Windows 10 VM", ["Program", "What it does", "Verdict",
@@ -369,39 +369,33 @@ def real_malware_blocks():
         ("p", "Of the 43 fully detonated samples, 24 showed visible activity within the 60 seconds. No verdict "
               "changed between the static analysis and the VM run. In this set the VM runs added behaviour "
               "evidence to the reports but did not change a decision."),
-        ("p", "Problems met during the evaluation, and how they were handled:"),
-        ("bullets", [
-            "VM lock. An open VMware tab locked the VM so that a revert failed. The window is now kept open with "
-            "the VM tab closed, and a frozen start is forced off and repeated.",
-            "Disk filled by a sample. One sample wrote inside the VM until the VM's change disk had taken about "
-            "44 GB of the host drive. Detonation is now refused when less than 8 GB is free (Chapter 5).",
-            "VM left running after a failed stop. MalSight now checks for the VM process after every stop and "
-            "ends it if it is still there. Both fixes have automated tests.",
-            "Database lock. SQLite reported a lock under parallel load; the affected runs were repeated. "
-            "PostgreSQL in Docker does not have this problem.",
-            "Log destroyed. Seven samples ran but their Sysmon log could not be collected, most likely because "
-            "the sample cleared it. Their verdicts rest on the static evidence. This is still open.",
-        ]),
+        ("table", "Problems met during the real-malware evaluation", ["Problem", "What happened and how it was "
+                                                                                          "handled"], [
+            ["VM lock", "An open VMware tab locked the VM, so a revert failed. The VMware window is now kept open "
+             "with the VM tab closed, and a frozen start is forced off and repeated."],
+            ["Disk filled by a sample", "One sample wrote inside the VM until the VM's change disk had taken about "
+             "44 GB of the host drive. Detonation is now refused with less than 8 GB free (Chapter 5)."],
+            ["VM left running", "vmrun reported an error on stop and the VM kept running. MalSight now checks for "
+             "the VM process after every stop and ends it. Both fixes have automated tests."],
+            ["Database lock", "SQLite reported a lock under parallel load and the affected runs were repeated. "
+             "PostgreSQL in Docker does not have this problem."],
+            ["Log destroyed", "Seven samples ran but left no Sysmon log to collect, most likely because they "
+             "cleared it. Their verdicts rest on the static evidence. This is still open."],
+        ], [1.5, 5.0]),
         ("p", "55 samples is a small set. The results show that the "
               "platform works end to end on real malware and that the isolation held; they are not a detection "
               "rate for malware in general."),
 
         ("h3", "6.4.5 Limitations and Future Work"),
-        ("p", "The evaluation showed these limitations, which are stated as measured:"),
-        ("bullets", [
-            "No network in the VM. Network behaviour, command-and-control traffic and AI-enabled malware that "
-            "needs a real AI service are not observed. The AI-malware lab was tested only with the project's own "
-            "programs (21 of 21 correct), not with real AI-enabled malware.",
-            "Destroyed logs. Seven samples left no event log; keeping a destroyed log as evidence in its own "
-            "right would recover part of that information.",
-            "Anti-VM samples. Samples that detect the VM may stay quiet; an Umbral Stealer sample started only "
-            "one process in the VM.",
-            "Scripts are not detonated, only analysed statically.",
-            "No login. The console relies on listening on 127.0.0.1 and refusing cross-site requests.",
-            "Model bias. The EMBER2024 model scores small unsigned MinGW-built benign programs high.",
-            "Small sample set. 55 real samples are enough to show that the platform works, not to give a "
-            "general detection rate.",
-        ]),
+        ("p", "The biggest limit is that the VM has no network. Command-and-control traffic and any behaviour that "
+              "needs a real AI service are not observed, and the AI-malware lab was only tested with the project's "
+              "own programs (21 of 21 correct), never with real AI-enabled malware. Seven samples removed their "
+              "event log, and samples that detect the VM may stay quiet: an Umbral Stealer sample started only one "
+              "process. Scripts are analysed statically but not run."),
+        ("p", "Two limits concern the platform itself. The console has no login and relies on listening on "
+              "127.0.0.1 and refusing cross-site requests. The EMBER2024 model scores small unsigned MinGW-built "
+              "benign programs high. Finally, 55 real samples are enough to show that the platform works from "
+              "upload to report, but not to give a general detection rate."),
         ("p", "Future work follows from these limits: a simulated internet inside an isolated network for the "
               "VM, treating a destroyed event log as evidence, longer and user-like runs against anti-VM checks, "
               "user accounts and roles, a per-sensor token with TLS, forwarding alerts to an enterprise SIEM such "
@@ -500,7 +494,7 @@ def ch6_blocks():
             ["GET /api/monitor/summary, /api/monitor/alerts, /api/monitor/events, /api/alert/{id}", "Monitoring "
              "data as JSON"],
         ], [3.4, 3.1]),
-        ("p", "External web services. An analysis needs no external service and runs offline: no sample, hash or "
+        ("p", "An analysis needs no external web service and runs offline: no sample, hash or "
               "evidence leaves the workstation. The narrative of each investigation is written by MalSight's own "
               "rule-based investigator from the stored evidence; this local engine is the default and was used in "
               "every test reported here. The Hugging Face Hub provided the EMBER2024 dataset for training."),
@@ -568,7 +562,7 @@ def ch6_blocks():
     b += engine_blocks()
     b += real_malware_blocks()
     b += [
-        ("p", "Case study on a real sample. Before the full evaluation, the rules were sharpened on one real "
+        ("p", "Before the full evaluation, the rules were sharpened on one real "
               "trojan compiled on 18 November 2026. MalSight called it malicious (75/100, high) and classified it "
               "as a remote-access trojan, with evidence an analyst can check: process replacement found by capa "
               "(T1055.012), keystroke polling, screen capture, clipboard access, anti-VM checks, 37 obfuscated "
@@ -576,25 +570,20 @@ def ch6_blocks():
               "two rules that fired too broadly; they were corrected and checked again on the clean corpus."),
 
         ("h2", "6.5 Best Practices / Secure Coding Standards"),
-        ("bullets", [
-            "Input is never trusted. Files are identified by content, archive members are reduced to base names, "
-            "sizes and member counts are capped, and every parser runs under a time limit.",
-            "No shell and no commands built from strings. Native tools run without a shell, from an allow-list, "
-            "with checked arguments (OWASP A03).",
-            "Least privilege. The container runs as user 10001 with no Linux capabilities, and ports are bound to "
-            "127.0.0.1.",
-            "Secrets stay out of the code. Keys and the sensor token come from environment variables, child "
-            "processes get a cleaned environment, logs redact secrets, and .env is excluded from Git.",
-            "Parameterised data access. All database access goes through SQLAlchemy.",
-            "Output encoding. Templates escape output and indicators are defanged before display.",
-            "Fail safe. Tools never raise errors into the agent, failures are recorded, and missing telemetry "
-            "gives unknown or Inconclusive, never benign.",
-            "Integrity of evidence. The FIM baseline is HMAC-signed, the sensor token is compared in constant "
-            "time, and AI prompts and answers are kept in a hash-chained log.",
-            "Pinned dependencies. Python packages are pinned and native tools are checked against SHA-256 values.",
-            "Tests for every control. Security controls, the detection rules and the engines have their own "
-            "tests, and hostile-input tests bound the running time on pathological files.",
-        ]),
+        ("p", "Every input is treated as hostile. Files are identified by their content, archive members are "
+              "reduced to base names, sizes and member counts are capped, and each parser has a time limit. Native "
+              "tools run without a shell, from an allow-list and with checked arguments (OWASP A03). All database "
+              "access goes through SQLAlchemy, and templates escape their output; indicators are also defanged "
+              "before they are shown."),
+        ("p", "The container runs as user 10001 without Linux capabilities, and its port is bound to 127.0.0.1. "
+              "Keys and the sensor token come from environment variables. Child processes get a cleaned "
+              "environment, the logs redact secrets, and .env is excluded from Git. Python packages are pinned, "
+              "and native tools are checked against SHA-256 values before use."),
+        ("p", "A failing tool does not stop an investigation. The tool never raises an error into the agent; "
+              "the failure is recorded instead. Missing telemetry gives unknown or Inconclusive, never benign. The "
+              "FIM baseline is HMAC-signed, the sensor token is compared in constant time, and AI prompts and "
+              "answers are kept in a hash-chained log. Each security control, rule set and engine has its own "
+              "tests, and tests with hostile input check that pathological files cannot stall the analysis."),
 
         ("h2", "6.6 Version Control"),
         ("p", "The project is managed with Git and hosted on GitHub (github.com/SaifAlvi0/MalSight), with 50 "

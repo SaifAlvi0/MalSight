@@ -131,18 +131,19 @@ def ch4_blocks():
         ], [1.7, 2.9, 1.9]),
 
         ("h3", "4.1.1 Design of the Detection Engines"),
-        ("p", "File integrity monitoring. For each watched file the sensor stores the path, SHA-256, size, "
+        ("p", "For file integrity monitoring, the sensor stores, for each watched file, the path, SHA-256, size, "
               "modification time, owner, Shannon entropy and real type read from the first bytes. The baseline is "
               "signed with HMAC-SHA-256 using a key derived from the sensor's secret token, and the server keeps the digest it "
               "received at registration, so an edited baseline is detected on either side. Changes arrive in real "
               "time from inotify (ReadDirectoryChangesW on Windows) and from a periodic rescan. A rename is paired "
               "with its source, and changes in sensitive locations are mapped to ATT&CK, for example the Startup "
               "folder to T1547 and the hosts file or a web root to T1565."),
-        ("p", "Ransomware in monitoring mode. The detector looks at a 10-second window per sensor and adds the "
+        ("p", "In monitoring mode the ransomware detector looks at a 10-second window per sensor and adds the "
               "weights of the signals present. No single signal except a touched decoy can reach the alert "
               "threshold of 0.60 alone. A change counts as encryption only when a file of a known type has also "
               "lost its header: either its content (or its first 4 KB) now looks random, or its entropy rose by "
-              "at least 1.5 bits per byte, which catches intermittent encryption. This is how compressed files are kept from raising alarms."),
+              "at least 1.5 bits per byte, which catches intermittent encryption. Compressed files keep their headers, so they do not raise "
+              "alarms."),
         ("table", "Signal weights of the monitoring ransomware detector", ["Signal", "Weight"], [
             ["Decoy file touched", "0.70"], ["Encrypted content (entropy rise and header lost)", "0.45"],
             ["Recovery inhibition command (T1490)", "0.30"], ["Mass modification (more than 20 files in 10 s)", "0.20"],
@@ -167,7 +168,7 @@ def ch4_blocks():
             ["Process", "10", "RDX-008 service stop burst, RDX-013 script written then executed"],
             ["Persistence", "10", "RDX-010 Run key, RDX-011 wallpaper change"],
         ], [1.3, 2.0, 3.2]),
-        ("p", "LLM-enabled malware. The AI-service finder looks for AI hostnames, API paths, model names, keys and "
+        ("p", "For LLM-enabled malware, the AI-service finder looks for AI hostnames, API paths, model names, keys and "
               "prompts in the file; a prompt that asks for code or commands makes the file suspicious. When an "
               "approved sample names an AI service, the VM's hosts file points that name to the VM itself, a "
               "certificate is made for that run only, and a stand-in service that speaks the OpenAI and Ollama "
