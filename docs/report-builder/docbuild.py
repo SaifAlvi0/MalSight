@@ -400,7 +400,9 @@ class Builder:
             n = self.tab
         p = self.doc.add_paragraph(style="Caption")
         p.add_run(kind + " ")
-        self._field(p.add_run(), "SEQ {0} \\* ARABIC".format(kind), str(n))
+        # \r fixes the number, so a single-chapter file shows the same
+        # number as the full report and as the references in the text.
+        self._field(p.add_run(), "SEQ {0} \\r {1} \\* ARABIC".format(kind, n), str(n))
         text = self.fix_refs(text)
         p.add_run(": " + text)
         self.entries.append((kind, 0, "{0} {1}: {2}".format(kind, n, text)))

@@ -1,0 +1,69 @@
+@startuml class2
+!include common.iuml
+hide empty members
+skinparam classFontSize 13
+skinparam classAttributeFontSize 12
+skinparam nodesep 25
+skinparam ranksep 40
+top to bottom direction
+class OrchestratorAgent <<from part 1>>
+class AnalysisRunner <<from part 1>>
+class "relay (module)" as Relay {
+  SENSOR_ID = win10-sandbox
+  +relay_vm_run(payload)
+}
+abstract class DynamicBackend {
+  +available() : tuple
+  {abstract} +detonate(ctx) : DynamicReport
+}
+class ProjectionBackend
+class VMwareBackend
+class BehaviourEngine {
+  rules : list<Rule>
+  +analyse(telemetry) : BehaviourResult
+}
+class BehaviourResult {
+  score : int
+  verdict : str
+  encryption_class : str
+  rules_fired : list
+  confidence : float
+}
+class LlmLab {
+  +find_endpoints(findings)
+  +start() / stop()
+  +analyse(events) : AiCase
+}
+class EvidenceStore {
+  +add(prompt, answer)
+  +verify() : bool
+}
+class MonitorService {
+  +register(sensor)
+  +ingest(events) : list<Alert>
+  +handoff(file) : run
+}
+class RansomwareDetector {
+  window_s : 10
+  threshold : 0.60
+  +observe(event) : Incident
+}
+class Baseline {
+  files : dict
+  signature : HMAC
+  +compare(snapshot) : changes
+}
+
+OrchestratorAgent --> DynamicBackend
+DynamicBackend <|-- ProjectionBackend
+DynamicBackend <|-- VMwareBackend
+VMwareBackend --> BehaviourEngine : telemetry
+BehaviourEngine ..> BehaviourResult : returns
+VMwareBackend --> LlmLab : if AI service named
+LlmLab *-- EvidenceStore
+MonitorService *-- RansomwareDetector
+MonitorService --> Baseline : checks digest
+MonitorService --> AnalysisRunner : hand-off
+OrchestratorAgent --> Relay : after each VM run
+Relay --> MonitorService : replays changes
+@enduml

@@ -2,8 +2,8 @@
 !include common.iuml
 [*] --> Queued : sample sealed,\nrun created
 Queued --> Running : runner picks job
-Running --> Running : tool step / assessment /\nescalation round
-Running --> AwaitingApproval : dynamic analysis requested
+
+Running --> AwaitingApproval : live run\nrequested
 AwaitingApproval --> Running : approval recorded
 AwaitingApproval --> Running : declined (static only)
 Running --> Completed : verdict reached

@@ -36,5 +36,8 @@ python docs/report-builder/build.py 3 8 --pdf      # only Chapters 3 and 8
 python docs/report-builder/build.py --full --pdf   # only the full report
 ```
 
-Diagrams are rendered with PlantUML (`PLANTUML_LIMIT_SIZE=8192`) and Graphviz.
+Diagrams are rendered with PlantUML (`PLANTUML_LIMIT_SIZE=8192 plantuml -tpng *.puml`) and Graphviz
+(`dot -Tpng X.dot -o X.png` for architecture, component and dfd1). component.dot and dfd1.dot are
+written by `diagrams/gen/component_gen.py` and `dfd1_gen.py`. All diagrams are drawn for portrait
+pages (about 1,100-2,200 px wide at 170 dpi) so that the text stays readable at 6.5 inches.
 `training/lab/Dockerfile` is the image (`fyp-lab:1`) used for training and rendering on Windows.

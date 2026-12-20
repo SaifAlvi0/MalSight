@@ -1,45 +1,45 @@
 @startuml sequence
 !include common.iuml
+skinparam maxMessageSize 120
+skinparam ParticipantPadding 4
+skinparam BoxPadding 2
 autonumber
+hide footbox
 actor Analyst
-participant "Web app\n(FastAPI)" as Web
-participant "Ingest\npipeline" as Ingest
-database "Vault +\nEvidence store" as Store
-participant "Analysis\nrunner" as Runner
-participant "Orchestrator\nagent" as Agent
-participant "Static tools" as Tools
-participant "Assessment" as Assess
-participant "Classifier +\nSHAP" as ML
-participant "Correlation" as Corr
+participant "Web app\n+ ingest" as Web
+database "Vault +\nstore" as Store
+participant "Runner" as Runner
+participant "Agent" as Agent
+participant "Static\ntools" as Tools
+participant "Assess-\nment" as Assess
+participant "ML +\nSHAP" as ML
+participant "Corre-\nlation" as Corr
 
-Analyst -> Web : upload sample or encrypted zip
-Web -> Ingest : validate, identify, hash
-Ingest -> Store : seal (AES-256-GCM), insert sample + run
+Analyst -> Web : upload file or zip
+Web -> Store : encrypt, save sample and run
 Web -> Runner : submit(run)
-Web --> Analyst : redirect to investigation page
-Runner -> Store : unseal bytes in memory
-Runner -> Agent : run(sample, run, data)
-Agent -> Agent : identify and route\n(pipeline, tool plan)
-loop baseline tools
-  Agent -> Store : step "running" (why, tool)
-  Agent -> Tools : run(context)
-  Tools --> Agent : evidence + command + version
-  Agent -> Store : tool execution, evidence, step result
+Web --> Analyst : investigation page
+Runner -> Store : decrypt in memory
+Runner -> Agent : run(sample)
+Agent -> Agent : route: pipeline, tool plan
+loop first tools
+  Agent -> Store : step "running", why
+  Agent -> Tools : run tool
+  Tools --> Agent : evidence, command
+  Agent -> Store : evidence, step result
 end
-loop until sufficient or no tools left
-  Agent -> Assess : assess(evidence)
-  Assess --> Agent : sufficiency, gaps, shortfalls
-  alt not sufficient
-    Agent -> Agent : choose tools for gaps\n(cheapest first, max 3)
-    Agent -> Tools : run escalation tools (Ghidra, similarity)
+loop until enough evidence or no tools left
+  Agent -> Assess : assess evidence
+  Assess --> Agent : score, gaps
+  alt not enough
+    Agent -> Tools : up to 3 tools for the gaps
   end
 end
-Agent -> ML : features -> predict -> SHAP
-ML --> Agent : probability + attributions
-Agent -> Corr : correlate evidence, model, ATT&CK, IOCs
-Corr --> Agent : verdict, score, family
-Agent -> Store : narrative, verdict, finished
-Analyst -> Web : poll status / trace
-Web -> Store : read steps
-Web --> Analyst : live trace, then full result
+Agent -> ML : features
+ML --> Agent : probability, SHAP
+Agent -> Corr : all evidence
+Corr --> Agent : verdict, ATT&CK
+Agent -> Store : verdict, narrative
+Analyst -> Web : open page
+Web --> Analyst : live steps, then result
 @enduml

@@ -399,7 +399,7 @@ def ch3_blocks():
               "approving a live run and the sensor hand-off all include the agent investigation (UC-18), and an "
               "approved live run includes the detonation and behaviour scoring (UC-06). The system has no "
               "external actors: no part of an analysis is sent to an outside service."),
-        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 4.6),
+        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 5.6),
 
         ("h2", "3.6 Chapter Summary"),
         ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "

@@ -107,7 +107,7 @@ def ch4_blocks():
               "layer turns all evidence into a model score, SHAP values, a verdict with ATT&CK mappings and "
               "indicators, and a narrative written by MalSight's own rule-based investigator. No part of an "
               "analysis is sent to an outside service. The output and storage layer holds the database and renders reports."),
-        ("landscape_figure", D + "/architecture.png", "Layered architecture of MalSight", 9.0),
+        ("figure", D + "/architecture.png", "Layered architecture of MalSight", 6.5),
         ("table", "Architectural components", ["Component", "Responsibility", "Module"], [
             ["Sample input and pre-processing", "Upload, encrypted zip, validation, real type, hashes, vault",
              "ingest/, core/security.py"],
@@ -198,13 +198,15 @@ def ch4_blocks():
         ("figure", D + "/domain.png", "Domain model", 6.3),
 
         ("h2", "4.3 Entity Relationship Diagram (ERD)"),
-        ("p", "The database has 20 tables (Figure 4.3). analysis_runs is the centre of the analysis side: every "
+        ("p", "The database has 20 tables, shown in two parts: Figure 4.3 holds the samples, runs and their "
+              "evidence, and Figure 4.4 the remaining run tables, the monitoring tables and the audit log. analysis_runs is the centre of the analysis side: every "
               "finding, step, classification and report refers to the run that produced it, so each result can be "
               "traced. The three monitor tables hold sensors, file events and alerts. JSON columns keep "
               "tool-specific detail so that a new tool needs no schema change. The same models run on PostgreSQL "
               "16 in Docker and on SQLite for single-user use; tables are created at start-up and there are no "
               "migrations."),
-        ("figure", D + "/erd.png", "Entity relationship diagram", 5.6),
+        ("figure", D + "/erd1.png", "Entity relationship diagram, part 1: samples, runs and evidence", 6.5),
+        ("figure", D + "/erd2.png", "Entity relationship diagram, part 2: results, monitoring and audit", 6.0),
         ("p", "The data dictionary of the main tables follows. Every table also has an integer primary key id and "
               "a created_at time."),
     ]
@@ -214,7 +216,7 @@ def ch4_blocks():
                   [list(r) for r in rows], [2.1, 1.3, 1.2, 1.9]))
     b += [
         ("h2", "4.4 Class Diagrams"),
-        ("p", "Figure 4.4 shows the main classes. AnalysisRunner runs investigations on a thread pool and creates "
+        ("p", "Figure 4.5 shows the classes of an investigation. AnalysisRunner runs investigations on a thread pool and creates "
               "an OrchestratorAgent for each run. The agent keeps an InvestigationState and works through "
               "abstractions: every analysis tool extends StaticTool and returns a StaticToolResult from a "
               "ToolContext, so a new tool needs no change to the agent. Dynamic backends and narrative engines "
@@ -222,10 +224,14 @@ def ch4_blocks():
               "to the BehaviourEngine and, when the sample names an AI service, to the LlmLab with its "
               "EvidenceStore. On the monitoring side, MonitorService owns a RansomwareDetector, checks the "
               "sensor's signed Baseline and hands dropped files to the AnalysisRunner."),
-        ("landscape_figure", D + "/class.png", "Class diagram", 9.0),
+        ("figure", D + "/class1.png", "Class diagram, part 1: investigation, tools and classification", 6.5),
+        ("p", "Figure 4.6 shows the second part: dynamic analysis, the behaviour and LLM-malware engines, and "
+              "the monitoring side, including the relay module that replays each VM run into the "
+              "MonitorService."),
+        ("figure", D + "/class2.png", "Class diagram, part 2: dynamic analysis, engines and monitoring", 6.5),
 
         ("h2", "4.5 Sequence Diagram"),
-        ("p", "Figure 4.5 shows the sequence for submitting a sample. The web request returns as soon as the sample "
+        ("p", "Figure 4.7 shows the sequence for submitting a sample. The web request returns as soon as the sample "
               "is encrypted and the run created; the analysis runs on a worker thread. Before each tool starts, the "
               "agent saves a step marked running, with the reason for the choice, so the analyst's page can show "
               "the investigation live. The page shows the step in plain words first (what the agent is checking "
@@ -235,28 +241,28 @@ def ch4_blocks():
         ("figure", D + "/sequence.png", "Sequence diagram: submitting and investigating a sample", 6.5),
 
         ("h2", "4.6 Activity Diagram"),
-        ("p", "Figure 4.6 shows the investigation as an activity diagram, with the decision points of the agent "
+        ("p", "Figure 4.8 shows the investigation as an activity diagram, with the decision points of the agent "
               "loop: whether the evidence is sufficient, whether tools remain that could close the named gaps, and "
               "whether an approved dynamic run is available."),
-        ("figure", D + "/activity.png", "Activity diagram of an investigation", 3.0),
+        ("figure", D + "/activity.png", "Activity diagram of an investigation", 4.5),
 
         ("h2", "4.7 State Transition Diagram"),
-        ("p", "Figure 4.7 shows the states of an analysis run. A run is queued when its sample is encrypted, goes "
+        ("p", "Figure 4.9 shows the states of an analysis run. A run is queued when its sample is encrypted, goes "
               "through collecting, assessing, escalating, weighing and concluding, and ends completed or failed. A "
               "run left queued or running by a server restart is closed as failed at start-up with an explanation "
               "and can be re-analysed."),
-        ("figure", D + "/state.png", "State transition diagram of an analysis run", 6.0),
+        ("figure", D + "/state.png", "State transition diagram of an analysis run", 6.5),
 
         ("h2", "4.8 Component Diagram"),
-        ("p", "Figure 4.8 shows the software components (Python packages) and their dependencies. Native tools are "
+        ("p", "Figure 4.10 shows the software components (Python packages) and their dependencies. Native tools are "
               "reached only through the execution guard (security control SC-2), and the vault (SC-1) and path "
               "checks (SC-3) are in malsight.core. The packages added in FYP-II are malsight.behaviour, "
               "malsight.llm_engine, malsight.monitor and the guest_fim and llm_lab modules of malsight.dynamic. The orchestrator calls the relay module "
               "of malsight.monitor after each VM run."),
-        ("figure", D + "/component.png", "Component diagram", 6.5),
+        ("figure", D + "/component.png", "Component diagram", 6.0),
 
         ("h2", "4.9 Deployment Diagram"),
-        ("p", "Figure 4.9 shows the deployment. In the normal set-up MalSight runs in two Docker containers "
+        ("p", "Figure 4.11 shows the deployment. In the normal set-up MalSight runs in two Docker containers "
               "(application and PostgreSQL 16) on the analyst's workstation, published only on 127.0.0.1:8000. The "
               "application container runs as user 10001 with all Linux capabilities dropped. Live VM analysis "
               "needs VMware on the host, so for it the server is started directly on the host (port 8001) and "
@@ -272,14 +278,14 @@ def ch4_blocks():
         ("figure", D + "/deployment.png", "Deployment diagram", 6.5),
 
         ("h2", "4.10 Data Flow Diagram"),
-        ("p", "Figure 4.10 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
+        ("p", "Figure 4.12 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
               "changes and receive verdicts, evidence, alerts and reports. A senior analyst supplies approvals for "
               "live execution. The sensor sends file events and dropped files, the analysis VM exchanges an "
-              "approved sample for telemetry. There is no external service in the diagram. Figure 4.11 breaks the "
+              "approved sample for telemetry. There is no external service in the diagram. Figure 4.13 breaks the "
               "system into eight processes and five data stores. In the level-1 diagram the file changes of each "
               "VM run also flow from process 4.0 to process 7.0, the relay described in Section 4.1.1."),
         ("figure", D + "/dfd0.png", "Data flow diagram, level 0 (context)", 6.0),
-        ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 6.3),
+        ("figure", D + "/dfd1.png", "Data flow diagram, level 1", 6.5),
         ("p", "Two properties can be seen in the level-1 diagram. Sample bytes leave the vault (D1) only into "
               "memory for analysis, or to the isolated VM after approval; they are never written back as a "
               "runnable file on the host. And the processes that change state also write to the audit log (D4), "

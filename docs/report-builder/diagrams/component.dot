@@ -1,0 +1,43 @@
+digraph G {
+  layout=neato; inputscale=72; splines=true; overlap=false; dpi=170; sep="+6";
+  node [shape=plain, fontname="DejaVu Sans", fontsize=12];
+  edge [color="#333333", fontname="DejaVu Sans", fontsize=11, arrowsize=0.8, penwidth=1.1];
+
+  web [pos="2.45,0.00!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.web</B></TD></TR><TR><TD ALIGN="LEFT">FastAPI app<BR ALIGN="LEFT"/>monitor_routes<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  ing [pos="0.00,-1.35!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.ingest</B></TD></TR><TR><TD ALIGN="LEFT">pipeline, magic,<BR ALIGN="LEFT"/>archive<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  agent [pos="2.45,-1.35!", label=<<TABLE BORDER="2" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.agent</B></TD></TR><TR><TD ALIGN="LEFT">runner<BR ALIGN="LEFT"/>orchestrator<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  mon [pos="4.90,-1.35!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.monitor</B></TD></TR><TR><TD ALIGN="LEFT">service, sensor,<BR ALIGN="LEFT"/>fim, ransomware,<BR ALIGN="LEFT"/>relay<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  router [pos="0.00,-2.70!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.router</B></TD></TR><TR><TD ALIGN="LEFT">analysis_router<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  ml [pos="2.45,-2.90!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.features / ml</B></TD></TR><TR><TD ALIGN="LEFT">EMBER2024 engine,<BR ALIGN="LEFT"/>classifier, SHAP<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  assess [pos="4.90,-2.90!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.assessment</B></TD></TR><TR><TD ALIGN="LEFT">evaluator<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  tools [pos="0.00,-4.05!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.tools</B></TD></TR><TR><TD ALIGN="LEFT">14 static tools<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  intel [pos="2.45,-4.32!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.intel</B></TD></TR><TR><TD ALIGN="LEFT">correlation, ATT&amp;CK,<BR ALIGN="LEFT"/>IOCs, Sigma<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  rep [pos="4.90,-4.32!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.reporting</B></TD></TR><TR><TD ALIGN="LEFT">builder, renderers<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  core [pos="0.00,-5.40!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.core</B></TD></TR><TR><TD ALIGN="LEFT">vault (SC-1)<BR ALIGN="LEFT"/>exec_guard (SC-2)<BR ALIGN="LEFT"/>paths (SC-3)<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  dyn [pos="2.45,-5.80!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.dynamic</B></TD></TR><TR><TD ALIGN="LEFT">sandbox, vmware,<BR ALIGN="LEFT"/>guest_fim, llm_lab<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  DB [pos="4.90,-5.80!", label="PostgreSQL\nor SQLite", shape=cylinder, style=filled, fillcolor="#F7F7F5"];
+  Native [pos="0.00,-7.16!", label="Native tools\n(capa, FLOSS, DIE,\nGhidra, UPX)", shape=box3d, style=filled, fillcolor="#F7F7F5"];
+  beh [pos="2.45,-7.29!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.behaviour</B></TD></TR><TR><TD ALIGN="LEFT">telemetry, rules,<BR ALIGN="LEFT"/>scoring<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  llm [pos="4.90,-7.29!", label=<<TABLE BORDER="1" COLOR="#555555" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" STYLE="ROUNDED" BGCOLOR="#F7F7F5"><TR><TD ALIGN="LEFT"><B>malsight.llm_engine</B></TD></TR><TR><TD ALIGN="LEFT">extractor, emulator,<BR ALIGN="LEFT"/>evidence, case<BR ALIGN="LEFT"/></TD></TR></TABLE>>];
+  VM [pos="2.45,-8.64!", label="VMware VM\n(ETW collector, no network)", shape=box3d, style=filled, fillcolor="#F7F7F5"];
+  web -> agent;
+  web -> ing;
+  web -> mon;
+  mon -> agent [xlabel="hand-off"];
+  agent -> mon [style=dashed, label="relay"];
+  ing -> router [style=invis];
+  agent -> router;
+  agent -> ml;
+  agent -> assess;
+  agent -> tools;
+  agent -> intel;
+  agent -> dyn;
+  ing -> core;
+  tools -> core;
+  core -> Native [label="SC-2 only"];
+  intel -> rep;
+  rep -> DB;
+  dyn -> beh;
+  dyn -> llm;
+  dyn -> VM;
+}

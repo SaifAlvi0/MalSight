@@ -1,0 +1,72 @@
+digraph G {
+  rankdir=TB; newrank=true; dpi=170; ranksep=0.55; nodesep=0.6;
+  node [fontname="DejaVu Sans", fontsize=12];
+  edge [color="#333333", fontname="DejaVu Sans", fontsize=10, arrowsize=0.8, penwidth=1.1];
+
+  A [label="SOC analyst", shape=box, width=1.5];
+  M [label="Monitoring sensor", shape=box, width=1.5];
+  P1 [label="1.0\nIngest and\nencrypt", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  D4 [label="D4   Audit log", shape=box, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P7 [label="7.0\nMonitor and\nalert", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P2 [label="2.0\nRoute", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  D1 [label="D1   Quarantine vault", shape=box, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  D5 [label="D5   Events and alerts", shape=box, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P3 [label="3.0\nAgentic static\nanalysis", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P4 [label="4.0\nDynamic analysis\nand engines", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  V [label="Analysis VM", shape=box, width=1.5];
+  P5 [label="5.0\nClassify and\nexplain", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  D2 [label="D2   Evidence store", shape=box, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P8 [label="8.0\nReport and\npresent", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  D3 [label="D3   Models", shape=box, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  P6 [label="6.0\nCorrelate and\nnarrate", shape=ellipse, style=filled, fillcolor="#F7F7F5", color="#555555"];
+  A2 [label="SOC analyst", shape=box, width=1.5];
+  G0 [style=invis, label="", width=1.5];
+  {rank=same; A; M}
+  A -> M [style=invis, weight=10];
+  {rank=same; P1; D4; P7}
+  P1 -> D4 [style=invis, weight=10];
+  D4 -> P7 [style=invis, weight=10];
+  {rank=same; P2; D1; D5}
+  P2 -> D1 [style=invis, weight=10];
+  D1 -> D5 [style=invis, weight=10];
+  {rank=same; P3; P4; V}
+  P3 -> P4 [style=invis, weight=10];
+  P4 -> V [style=invis, weight=10];
+  {rank=same; P5; D2; P8}
+  P5 -> D2 [style=invis, weight=10];
+  D2 -> P8 [style=invis, weight=10];
+  {rank=same; D3; P6; A2}
+  D3 -> P6 [style=invis, weight=10];
+  P6 -> A2 [style=invis, weight=10];
+  A -> P1 [style=invis, weight=5];
+  P1 -> P2 [style=invis, weight=5];
+  P2 -> P3 [style=invis, weight=5];
+  P3 -> P5 [style=invis, weight=5];
+  P5 -> D3 [style=invis, weight=5];
+  A -> P1 [label=" file or zip", weight=100];
+  P1 -> D1 [label=" encrypted bytes"];
+  P1 -> D4 [label=" upload", constraint=false];
+  P1 -> P2 [label=" file type"];
+  P2 -> P3 [label=" tool plan"];
+  D1 -> P3 [label=" bytes in memory"];
+  P3 -> D2 [label=" evidence"];
+  P3 -> P4 [label=" approved run", constraint=false];
+  D1 -> P4 [label=" sample"];
+  P4 -> V [label=" sample", constraint=false];
+  V -> P4 [label=" Sysmon, ETW", constraint=false];
+  P4 -> D2 [label=" behaviour"];
+  P4 -> P7 [label=" VM relay", style=dashed, constraint=false];
+  P3 -> P5 [label=" features"];
+  D3 -> P5 [label=" model", constraint=false];
+  P5 -> D2 [label=" score, SHAP", constraint=false];
+  D2 -> P6 [label=" evidence"];
+  P6 -> D2 [label=" verdict", constraint=false];
+  M -> P7 [label=" file events", weight=100];
+  P7 -> D5 [label=" events, alerts"];
+  P7 -> D4 [label=" alerts", constraint=false];
+  P7:n -> P1:n [label=" dropped file (hand-off)", constraint=false];
+  D2 -> P8 [label=" investigation", constraint=false];
+  D5 -> P8 [label=" alerts"];
+  P8 -> A2 [label=" pages, reports"];
+  P8 -> D4 [label=" exports", constraint=false];
+}

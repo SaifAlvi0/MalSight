@@ -1,6 +1,6 @@
 @startuml threat_dfd
 !include common.iuml
-left to right direction
+top to bottom direction
 skinparam rectangle {
   BackgroundColor<<boundary>> #FFFFFF
   BorderColor<<boundary>> #C62020
