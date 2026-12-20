@@ -269,6 +269,10 @@ class Settings:
     # Feed the file changes of every VM run to the Monitor as sensor
     # "win10-sandbox". The VM has no network, so its changes arrive after the run.
     MONITOR_VM_RELAY: bool = _env_bool("MALSIGHT_MONITOR_VM_RELAY", True)
+    # Run the sample from the guest user's Temp folder under its original file
+    # name, as a user who opened it from an archive would, instead of
+    # C:\malsight\<sample id>.exe (an unusual folder and a renamed file).
+    VM_LAUNCH_FROM_TEMP: bool = _env_bool("MALSIGHT_VM_LAUNCH_FROM_TEMP", True)
 
     # ---------------- Scoring thresholds ----------------
     SEVERITY_BANDS: tuple = (

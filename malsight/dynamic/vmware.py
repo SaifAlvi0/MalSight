@@ -969,6 +969,61 @@ def dll_launch(ctx, dll_path: str) -> tuple[str, str]:
     return ('"{0}",{1}'.format(dll_path, entry), "DLL loaded with rundll32, calling " + how)
 
 
+#: Names a sample must not run under: the Sysmon and behaviour views find the
+#: sample's process by its file name, and these belong to Windows itself.
+_SYSTEM_NAMES = frozenset({
+    "svchost.exe", "explorer.exe", "lsass.exe", "csrss.exe", "services.exe", "winlogon.exe",
+    "wininit.exe", "smss.exe", "spoolsv.exe", "rundll32.exe", "regsvr32.exe", "cmd.exe",
+    "powershell.exe", "conhost.exe", "dllhost.exe", "taskhostw.exe", "sihost.exe",
+    "wmiprvse.exe", "mshta.exe", "wscript.exe", "cscript.exe", "notepad.exe", "msiexec.exe",
+    "searchindexer.exe", "runtimebroker.exe", "ctfmon.exe", "fontdrvhost.exe", "dwm.exe",
+    "vmtoolsd.exe", "sysmon.exe", "sysmon64.exe", "malsight_etw.exe", "wevtutil.exe",
+})
+
+
+def launch_name(filename: str, sample_id: str) -> str:
+    """The file name the sample runs under in the guest: its own (as submitted),
+    reduced to safe characters, always ending in .exe. Falls back to the sample
+    id when nothing usable is left or the name is one of Windows' own."""
+    stem = PureWindowsPath(str(filename or "")).name
+    stem = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", stem)
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem).strip("._ ")[:80]
+    name = (stem or sample_id) + ".exe"
+    if name.lower() in _SYSTEM_NAMES or not stem:
+        name = sample_id + ".exe"
+    return name
+
+
+def _launch_path(vm, workdir: str, ctx, default: str, report) -> str:
+    """Where the sample runs: the guest user's own Temp folder, as when a user
+    opens an executable from an archive (where ANY.RUN starts samples too).
+    MalSight's C:\\malsight\\<id>.exe is an unusual folder and an obviously
+    renamed file, and malware that checks its own path or name quits there
+    (measured 20 Dec 2026: db28d5d2 exited after 0.02 s). Any failure keeps
+    the old location, so a run is never lost to this step."""
+    if not settings.VM_LAUNCH_FROM_TEMP:
+        return default
+    try:
+        probe = GUEST_DIR + "\\temp_path.txt"
+        # %LOCALAPPDATA% is always the long form; %TEMP% may be an 8.3 name.
+        script = Path(workdir) / "temp_path.cmd"
+        script.write_text("@echo off\r\n>\"{0}\" echo %LOCALAPPDATA%\\Temp\r\n".format(probe))
+        vm.copy_in(str(script), GUEST_DIR + "\\temp_path.cmd")
+        vm.run(_CMD, "/c", GUEST_DIR + "\\temp_path.cmd", timeout=30)
+        host = Path(workdir) / "temp_path.txt"
+        vm.copy_out(probe, str(host))
+        folder = host.read_text(encoding="utf-8", errors="replace").strip()
+        if not re.fullmatch(r"[A-Za-z]:\\[^\r\n%<>|\"*?]{1,200}\\Temp", folder):
+            raise MalSightError("unexpected Temp folder: {0!r}".format(folder[:80]))
+        path = folder + "\\" + launch_name(getattr(ctx, "filename", ""), ctx.sample_id)
+        report.artifacts["launch_path"] = path
+        return path
+    except (ToolError, MalSightError, OSError) as exc:
+        log.warning("Could not find the guest's Temp folder; running from %s: %s", GUEST_DIR, exc)
+        report.artifacts["launch_path"] = default
+        return default
+
+
 MIN_FREE_GB = 8     # the VM's change disk grows with what the sample writes
 
 
@@ -996,6 +1051,7 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
             # export holds only this run.
             vm.run("C:\\Windows\\System32\\wevtutil.exe", "cl", SYSMON_CHANNEL)
             vm.mkdir(GUEST_DIR)
+            guest_sample = _launch_path(vm, workdir, ctx, guest_sample, report)
             # File integrity monitoring: seed the lab and take the baseline
             # before the sample exists in the guest.
             _defender_off(vm, workdir)
