@@ -203,6 +203,88 @@ UC = [
 ]
 
 
+FR_GROUPS = [(1, "Sample Intake and Storage"), (8, "Static Analysis and Agent Orchestration"),
+             (17, "Classification, Verdict and Live Trace"), (24, "Dynamic Analysis in the VM"),
+             (30, "File Integrity Monitoring and Alerts"), (38, "Reporting and Management"),
+             (44, "LLM-Enabled Malware and Scheduled Tasks")]
+NFR_GROUPS = [(1, "Security and Privacy"), (5, "Explainability and Detection Quality"),
+              (7, "Performance and Reliability"), (10, "Usability, Portability and Maintainability"),
+              (13, "Scalability")]
+
+TRIGGER = {
+    "UC-01": "The analyst has a suspicious file or an encrypted sample archive to examine.",
+    "UC-18": "A sample is accepted, a re-analysis is requested, or a sensor hands over a file.",
+    "UC-08": "The static evidence is not sufficient, or the analyst wants to see what the program does.",
+    "UC-12": "The administrator wants the folders of a machine watched.",
+    "UC-13": "A file in a watched folder is created, changed, renamed or deleted.",
+    "UC-14": "A new executable or script appears in a watched folder.",
+    "UC-11": "A new alert appears on the Monitor page.",
+    "UC-17": "The investigation reports that the sample names an AI service.",
+    "UC-06": "An approved live run starts (UC-08).",
+}
+
+# FR number -> (implementation element, use cases)
+FR_TRACE = {
+    1: ("Upload form and analyze command", "UC-01"), 2: ("In-memory archive extraction", "UC-01"),
+    3: ("Intake checks on size, name and type", "UC-01"), 4: ("Magic-byte identification in the router",
+                                                              "UC-01, UC-18"),
+    5: ("Hashing and similarity hashes", "UC-01, UC-18"), 6: ("SHA-256 duplicate lookup", "UC-01"),
+    7: ("Quarantine vault (SC-1)", "UC-01, UC-14"), 8: ("Pipeline router", "UC-18"),
+    9: ("Tool plan of each pipeline", "UC-18"), 10: ("Internal fallback parsers", "UC-18"),
+    11: ("Evidence records in the database", "UC-03, UC-18"), 12: ("Sufficiency assessment", "UC-02, UC-18"),
+    13: ("Escalation rounds of the orchestrator", "UC-02, UC-18"), 14: ("UPX static unpacker", "UC-18"),
+    15: ("Script analyser", "UC-18"), 16: ("oletools and PDF analyser", "UC-18"),
+    17: ("EMBER2024 XGBoost classifier", "UC-03, UC-18"), 18: ("SHAP explainer", "UC-03"),
+    19: ("Correlation engine and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
+    21: ("Indicator extraction and defanging", "UC-03, UC-05"), 22: ("TLSH and ssdeep comparison", "UC-03"),
+    23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend and approval record",
+                                                                  "UC-08"),
+    25: ("Isolation check (vm-check)", "UC-08, UC-16"), 26: ("Snapshot revert and power-off check", "UC-08"),
+    27: ("Free-disk check before detonation", "UC-08"), 28: ("Lab files and scans in the guest", "UC-06"),
+    29: ("Behaviour engine and its 15 rules", "UC-06"), 30: ("Signed FIM baseline", "UC-12, UC-13"),
+    31: ("Decoy planting", "UC-12"), 32: ("File watcher and periodic rescan", "UC-12, UC-13"),
+    33: ("Sensor registration and heartbeat API", "UC-12"), 34: ("Ransomware detector and alert creation",
+                                                                  "UC-11, UC-13"),
+    35: ("Hand-off endpoint", "UC-14"), 36: ("Alert status form", "UC-11"),
+    37: ("Sigma rules and matcher", "UC-11"), 38: ("HTML, PDF and JSON report renderers", "UC-04"),
+    39: ("Search page", "UC-05"), 40: ("Label form and retraining route", "UC-09, UC-10"),
+    41: ("Re-analysis route", "UC-07"), 42: ("Audit log table and page", "UC-15"),
+    43: ("JSON API under /api", "UC-03, UC-11"), 44: ("AI-service finder tool", "UC-17, UC-18"),
+    45: ("Stand-in AI service in the VM", "UC-08, UC-17"), 46: ("Hash-chained AI log", "UC-17"),
+    47: ("Answer-to-action timeline", "UC-17"), 48: ("Scheduled-task check in the guest scan", "UC-06"),
+}
+
+NFR_TRACE = {
+    1: ("Vault, execution guard and path tests", "UC-01, UC-18"),
+    2: ("vm-check and VMware backend tests", "UC-08, UC-16"),
+    3: ("Offline runs; key redaction test", "UC-01, UC-17"),
+    4: ("Baseline tamper tests, hash-chain check, audit page", "UC-12, UC-15, UC-17"),
+    5: ("Review of the investigation and behaviour pages", "UC-03, UC-06"),
+    6: ("Time-split ML test, monitor-eval, VM runs", "UC-06, UC-13, UC-18"),
+    7: ("Tool time limits; measured time to detect", "UC-01, UC-13"),
+    8: ("Fault tests: failed tool, frozen VM, dead collector", "UC-06, UC-18"),
+    9: ("Hostile-input tests", "UC-01, UC-18"),
+    10: ("Walkthrough of the investigation page", "UC-03"),
+    11: ("docker compose start; fallback parser tests", "UC-18"),
+    12: ("Rule and threshold tests; CI on every push", "UC-06, UC-13"),
+    13: ("Two analyses run in parallel", "UC-18"),
+}
+
+
+def _grouped(items, groups, text):
+    rows, starts = [], dict(groups)
+    for i, item in enumerate(items, 1):
+        if i in starts:
+            rows.append(starts[i])
+        rows.append([item[0].replace("-", " "), text(item)])
+    return rows
+
+
+def _shall(desc):
+    return "The system shall " + desc[0].lower() + desc[1:]
+
+
+
 def ch3_blocks():
     b = [
         ("cover", 3, "Requirement Analysis"),
@@ -235,17 +317,15 @@ def ch3_blocks():
 
         ("h2", "3.2 System Requirements"),
         ("h3", "3.2.1 Functional Requirements"),
-        ("p", "Table 3.2 lists the functional requirements. Each one states what the system shall do. High "
-              "priority marks requirements needed for an investigation or a detection; Medium marks requirements "
-              "that support them. FR-01 to FR-29 cover static and dynamic analysis, FR-30 to FR-37 file integrity "
-              "monitoring, alerts and Sigma rules, FR-38 to FR-43 reporting and management, FR-44 to FR-47 "
-              "LLM-enabled malware, and FR-48 scheduled tasks in the VM."),
-        ("table", "Functional requirements (the system shall ...)", ["ID", "Requirement", "Description",
-                                                                     "Priority"],
-         [list(r) for r in FR], [0.6, 1.3, 3.9, 0.7]),
+        ("p", "The functional requirements state what the system shall do. They are grouped by the part of "
+              "MalSight they belong to: intake, static analysis and the agent, classification and the verdict, "
+              "dynamic analysis, file integrity monitoring and alerts, reporting and management, and LLM-enabled "
+              "malware."),
+        ("table", "Functional Requirements", None, _grouped(FR, FR_GROUPS, lambda r: _shall(r[2])), [0.8, 5.7]),
         ("h3", "3.2.2 Non-Functional Requirements"),
-        ("table", "Non-functional requirements", ["ID", "Quality attribute", "Requirement"],
-         [list(r) for r in NFR], [0.7, 1.3, 4.5]),
+        ("p", "The non-functional requirements define the quality attributes of the system: how secure, "
+              "explainable, fast, reliable, usable and maintainable it must be."),
+        ("table", "Non-Functional Requirements", None, _grouped(NFR, NFR_GROUPS, lambda r: r[2]), [0.8, 5.7]),
 
         ("h2", "3.3 Software Development Life Cycle Model"),
         ("p", "MalSight was built with an incremental and iterative model. The system was divided into "
@@ -281,45 +361,30 @@ def ch3_blocks():
              "in the VM"],
         ], [0.9, 3.6, 2.0]),
 
-        ("h2", "3.4 Use Case Descriptions"),
+        ("h2", "3.4 Use Case Description"),
         ("p", "The main use cases are described in full below. The other use cases (follow the agent live, review "
               "an investigation, export a report, search, re-analyse, label, retrain, review the audit log and "
               "check VM isolation) follow the same pattern and are shown in the use case diagram and the "
               "traceability matrix."),
     ]
-    for uid, name, actors, pre, steps, alt, post in UC:
-        rows = [["Use case ID", uid], ["Name", name], ["Actors", actors], ["Pre-condition", pre],
-                ["Main flow", " ".join("{0}. {1}".format(i + 1, s) for i, s in enumerate(steps))],
-                ["Alternative / exception flow", alt], ["Post-condition", post]]
-        b.append(("table", "Use case {0}: {1}".format(uid, name), ["Field", "Description"], rows, [1.6, 4.9]))
+    for n, (uid, name, actors, pre, steps, alt, post) in enumerate(UC, 1):
+        rows = [("Primary Actor", actors), ("Trigger", TRIGGER[uid]), ("Preconditions", pre),
+                ("Success Flow", steps), ("Postconditions", post)]
+        b.append(("form", "Use Case {0} - {1}".format(n, name), "{0}: {1}".format(uid, name), rows,
+                  [1.5, 5.0]))
 
     b += [
         ("h3", "3.4.1 Requirement Traceability Matrix"),
-        ("p", "The traceability matrix links each objective of Chapter 1 to the functional requirements, the use "
-              "cases that realise them and the tests or measurements that verify them."),
-        ("table", "Requirement traceability matrix", ["Objective", "Functional requirements", "Use cases",
-                                                      "Verified by"], [
-            ["O1 Secure multi-format static analysis", "FR-01 to FR-10, FR-14 to FR-16", "UC-01, UC-18",
-             "Security and archive tests; acceptance on 628 checks"],
-            ["O2 Agentic orchestration", "FR-11 to FR-13, FR-23", "UC-02, UC-18", "Agent and trace tests"],
-            ["O3 Explainable machine learning", "FR-17, FR-18, FR-40", "UC-03, UC-09, UC-10",
-             "EMBER2024 later test weeks; SHAP tests"],
-            ["O4 File integrity monitoring", "FR-30 to FR-33, FR-35", "UC-12, UC-13, UC-14", "FIM tests; signed "
-             "baseline check"],
-            ["O5 Behaviour-based ransomware detection", "FR-28, FR-29, FR-34", "UC-06, UC-13", "monitor-eval "
-             "(Mode B); live runs in the VM"],
-            ["O6 LLM-enabled malware analysis", "FR-44 to FR-47", "UC-08, UC-17", "21 live runs; 12,471 "
-             "ordinary files"],
-            ["O7 SIEM-style console", "FR-34 to FR-37, FR-43", "UC-11, UC-14", "Sigma rule tests, web tests"],
-            ["O8 Controlled dynamic analysis", "FR-24 to FR-27, FR-48", "UC-08, UC-16", "VMware backend tests; "
-             "vm-check"],
-            ["O9 Measurement and SOC reporting", "FR-19 to FR-22, FR-38, FR-39, FR-41, FR-42", "UC-03 to UC-05, "
-             "UC-07, UC-15", "Report renderer tests; evaluation reports"],
-            ["O10 Evaluation on real malware", "FR-02, FR-09, FR-17, FR-19, FR-24", "UC-01, UC-08, UC-18",
-             "55 real samples (Chapter 6)"],
-        ], [1.75, 1.55, 1.2, 2.0]),
+        ("p", "The Requirement Traceability Matrix links each requirement to the part of MalSight that "
+              "implements or verifies it and to the use cases in which it is used."),
+        ("table", "Functional Requirement Traceability Matrix", ["Requirement ID", "Implementation Element(s)",
+                                                                 "Use Case ID"],
+         [[r[0], FR_TRACE[i][0], FR_TRACE[i][1]] for i, r in enumerate(FR, 1)], [1.3, 3.5, 1.7]),
+        ("table", "Non-Functional Requirement Traceability Matrix", ["Requirement ID", "Verification Method",
+                                                                     "Use Case ID"],
+         [[r[0], NFR_TRACE[i][0], NFR_TRACE[i][1]] for i, r in enumerate(NFR, 1)], [1.3, 3.5, 1.7]),
 
-        ("h2", "3.5 Use Case Design"),
+        ("h2", "3.5 Use Case Diagram"),
         ("p", "Figure 3.1 shows the use case diagram. The senior analyst is a specialised SOC analyst who can "
               "also approve live execution, label samples, retrain the model and review the audit log. The "
               "monitoring sensor is a system actor that sends file events and hands dropped files to the "
@@ -332,8 +397,8 @@ def ch3_blocks():
         ("h2", "3.6 Chapter Summary"),
         ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "
               "non-functional requirements, explained the incremental and iterative life cycle with its 15 "
-              "increments, described the main use cases of both modes, and traced every objective to "
-              "requirements, use cases and tests. Chapter 4 presents the design that meets these "
+              "increments, described the main use cases of both modes, and traced every requirement to "
+              "the part of the system that implements or verifies it. Chapter 4 presents the design that meets these "
               "requirements.".format(len(FR), len(NFR))),
     ]
     return b

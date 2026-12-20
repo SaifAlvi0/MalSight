@@ -40,8 +40,8 @@ def level(score):
 
 def ch5_blocks():
     b = [
-        ("cover", 5, "Threat Modeling and Security Analysis"),
-        ("h1", "Chapter 5: Threat Modeling"),
+        ("cover", 5, "Threat Modeling & Security Analysis"),
+        ("h1", "Chapter 5: Threat Modeling & Security Analysis"),
         ("h2", "5.1 Introduction to Threat Modeling"),
         ("p", "Threat modelling is a structured way of finding what can go wrong in a system before an attacker "
               "does. It asks four questions: what are we building, what can go wrong, what are we doing about it, "
@@ -245,10 +245,10 @@ def ch5_blocks():
             ["Shared sensor token", "Accepted", "All sensors use one token over plain HTTP. A sensor on another "
              "machine needs TLS in front of the server, and a token per sensor would be better."],
             ["Decoy avoidance and thresholds", "Accepted", "In the monitoring evaluation every decoy-avoiding "
-             "attack was still detected, but later and with more files lost (Chapter 6). A family written to stay "
+             "attack was still detected, but later and with more files lost (Chapter 8). A family written to stay "
              "under all thresholds would be caught late or not at all; the slow-encryption rule narrows this gap."],
             ["Detection without containment", "Accepted", "MalSight raises an alert but does not stop the "
-             "process, so some files are lost first. Chapter 6 reports how many."],
+             "process, so some files are lost first. Chapter 8 reports how many."],
             ["Native parser memory safety", "Accepted", "LIEF, YARA and the native tools are written in C and C++. "
              "They run in the container as a non-root user with time and memory limits, and native tools get only "
              "a temporary non-executable copy."],
@@ -257,7 +257,81 @@ def ch5_blocks():
              "tools."],
         ], [1.5, 0.8, 4.2]),
 
-        ("h2", "5.7 Security Controls and Mitigation Strategies"),
+        ("h2", "5.7 Remediation and Implementation of Fixes"),
+        ("p", "The main risks from Sections 5.4 to 5.6 were traced to the code and closed with changes that are "
+              "covered by automated tests. This section lists the threat behind each fix and what was changed. Two of the fixes, the disk guard and the power-off check, came from incidents during "
+              "the real-malware evaluation in December 2026."),
+        ("h3", "5.7.1 Host Drive Filled by a Sample - Free-Disk Guard"),
+        ("p", "**Threat:** A sample can write inside the VM until the VM's change disk fills the host drive. In the "
+              "evaluation one sample used about 44 GB of the host drive within minutes and VMware paused the VM "
+              "(R21)."),
+        ("p", "**Remediation:** The VMware backend now checks the free space on the drive that holds the VM before "
+              "every detonation and refuses to start with less than 8 GB free. The change disk is discarded at "
+              "the next snapshot revert, so the space comes back. A unit test checks the refusal."),
+        ("h3", "5.7.2 VM Left Running - Power-Off Check"),
+        ("p", "**Threat:** If vmrun reports an error on the stop command, the VM keeps running with the sample "
+              "still active and the next run starts from a dirty state (R22)."),
+        ("p", "**Remediation:** After every stop MalSight looks for the VM's own vmware-vmx process and ends it if "
+              "it is still there. A failed revert also powers the VM off, a VM that freezes during a run is "
+              "forced off and the run repeated, and only one detonation runs at a time."),
+        ("h3", "5.7.3 Cross-Site Request Forgery - Same-Origin Check"),
+        ("p", "**Threat:** The console has no login. A web page open in the analyst's browser could post a form to "
+              "the local server and start an analysis, approve a live run or change an alert (R9)."),
+        ("p", "**Remediation:** Every state-changing request is checked in malsight/web/app.py. A request whose "
+              "Sec-Fetch-Site or Origin header shows that it came from another site is refused. Requests from the "
+              "same origin, from the sensor and from command-line clients are accepted. Five tests send "
+              "cross-site requests in different forms and check that each is refused."),
+        ("h3", "5.7.4 Fake Sensor and Event Flooding - Token and Size Limits"),
+        ("p", "**Threat:** Anyone who can reach the server could register a fake sensor, send invented file events "
+              "to raise false alerts, or send huge batches to slow the server down (R17, R18)."),
+        ("p", "**Remediation:** The sensor API is off unless a sensor token is set. Each request must carry the token "
+              "in the X-MalSight-Sensor-Token header, and it is compared in constant time. Request bodies are "
+              "limited to 8 MB and batches to 5,000 events. A test checks that requests without the token or "
+              "with a wrong one are refused."),
+        ("h3", "5.7.5 Baseline Tampering - HMAC-Signed Baseline"),
+        ("p", "**Threat:** Malware on a monitored machine could edit the FIM baseline so that its own changes look "
+              "normal (R19)."),
+        ("p", "**Remediation:** The baseline is signed with HMAC-SHA-256 using a key derived from the sensor secret "
+              "for this purpose only, and the server keeps the baseline digest it received at registration. A "
+              "sensor that finds a bad signature on restart refuses the baseline, and a changed digest raises a "
+              "tamper alert mapped to T1562.001. Tests edit and replace the baseline and check both reactions."),
+        ("h3", "5.7.6 Command Injection Through Tool Arguments - Execution Guard (SC-2)"),
+        ("p", "**Threat:** A file name or a string taken from a sample could be passed to a native tool and run as "
+              "a command (R1, R4)."),
+        ("p", "**Remediation:** All native tools are started through exec_guard. It never uses a shell, accepts "
+              "only binaries on an allow-list, rejects arguments shaped like injections (semicolons, pipes, "
+              "back-ticks, $( ), new lines and null bytes), removes secrets from the child environment, and "
+              "ends the whole process tree at the time limit. On Linux each tool also has a 6 GB memory limit."),
+        ("h3", "5.7.7 Accidental Execution of a Stored Sample - Quarantine Vault (SC-1)"),
+        ("p", "**Threat:** A sample stored on disk in its original form could be opened or run by mistake, or "
+              "picked up by another program (R2, R12)."),
+        ("p", "**Remediation:** Samples are stored only in the MSVIR format, encrypted with AES-256-GCM and "
+              "written atomically with mode 0600, so the MZ header of a Windows program never reaches the disk. "
+              "The SHA-256 of the plain file is kept inside the container and checked when it is opened. "
+              "Temporary copies for native tools are non-executable and deleted afterwards, even when the "
+              "tool fails."),
+        ("h3", "5.7.8 Path Traversal and Archive Bombs - Containment and Archive Limits"),
+        ("p", "**Threat:** A crafted archive could write outside the data folder through names such as "
+              "../../etc/passwd, or exhaust memory by expanding to a huge size (R5, R6)."),
+        ("p", "**Remediation:** Archives are opened in memory, member names are reduced to a base name, the number "
+              "of members is capped and a zip bomb is refused before decompression. Every file path is checked "
+              "with resolve_within(), which blocks traversal and symbolic-link escapes, and sample material is "
+              "kept outside the web root (SC-3)."),
+        ("h3", "5.7.9 Over-Trust in One Indicator - Independent Confirmation"),
+        ("p", "**Threat:** A single rule could decide a verdict on its own. One rule fired on legitimate crash "
+              "reporters and debuggers and called them malicious."),
+        ("p", "**Remediation:** Capability rules now require the API that decides the behaviour, and a malicious "
+              "verdict needs confirmation from independent tools. False-alarm tests on clean Windows programs run "
+              "with the rest of the test suite."),
+        ("h3", "5.7.10 Escape Through the Stand-In AI Service - No Network"),
+        ("p", "**Threat:** AI-enabled malware expects to reach an AI service. Giving the VM a network for it would "
+              "let the sample reach the host or the internet (R24)."),
+        ("p", "**Remediation:** The VM has no network adapter. The stand-in AI service runs inside the guest, the "
+              "guest's hosts file points the AI service names to 127.0.0.1, each run gets a fresh certificate, "
+              "the answers are harmless scripted text, and only the expected log files are copied out of the "
+              "guest. Tests check that no lab key leaves the run archive."),
+
+        ("h2", "5.8 Security Controls and Mitigation Strategies"),
         ("table", "Implemented security controls", ["Control", "Mechanism", "Threats addressed"], [
             ["SC-1 Quarantine vault", "Samples stored in the MSVIR format with AES-256-GCM, the plaintext SHA-256 "
              "embedded, written atomically with mode 0600; temporary copies are non-executable and deleted",
@@ -291,7 +365,7 @@ def ch5_blocks():
              "and alert changes", "R16"],
         ], [1.5, 3.6, 1.4]),
 
-        ("h2", "5.8 Secure Architecture Validation"),
+        ("h2", "5.9 Secure Architecture Validation"),
         ("p", "The controls are checked by automated tests that run on every push in GitHub Actions, and by manual "
               "checks:"),
         ("table", "Validation of security controls", ["Control", "Validation", "Result"], [
@@ -316,7 +390,7 @@ def ch5_blocks():
              "Windows System32 files", "Pass"],
         ], [1.4, 3.9, 1.2]),
 
-        ("h2", "5.9 Compliance and Regulatory Considerations"),
+        ("h2", "5.10 Compliance and Regulatory Considerations"),
         ("p", "Under the Prevention of Electronic Crimes Act 2016 of Pakistan [35], possessing and handling "
               "malicious code is lawful only for research and defence. MalSight keeps samples encrypted, never "
               "distributes them and requires a recorded approval for every execution. Live malware was analysed "
@@ -329,7 +403,7 @@ def ch5_blocks():
               "hands to the agent. EMBER2024 and the vendored thrember extractor are under the Apache 2.0 licence, "
               "and third-party tools and rule sets are downloaded under their own licences, not redistributed."),
 
-        ("h2", "5.10 Chapter Summary"),
+        ("h2", "5.11 Chapter Summary"),
         ("p", "This chapter modelled the threats to MalSight itself, including the monitoring sensor and its API, "
               "the signed baseline, the decoys, the detonation VM and the stand-in AI service added in FYP-II. It "
               "identified ten assets, eleven entry points and five trust boundaries, analysed threats with STRIDE "
@@ -337,7 +411,7 @@ def ch5_blocks():
               "Critical after its controls. Two incidents from the real-malware evaluation, a filled host drive "
               "and a VM left running, led to controls that are now tested. The open weaknesses are stated: no "
               "login, one shared sensor token, samples that destroy their event log, thresholds that a determined "
-              "family could stay under, and detection without containment. Chapter 6 describes the implementation "
-              "and the evaluation.".format(len(RISKS))),
+              "family could stay under, and detection without containment. Chapter 6 describes the implementation, "
+              "and Chapter 8 its testing and evaluation.".format(len(RISKS))),
     ]
     return b

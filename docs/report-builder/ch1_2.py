@@ -131,7 +131,7 @@ CH1 = [
           "investigation already done. It also reports how quickly ransomware was detected and how many files "
           "were lost before the alert, which are the numbers an organisation needs when it judges a detector."),
 
-    ("h2", "1.5 Scope and Limitations"),
+    ("h2", "1.5 Scope and Limitation"),
     ("p", "MalSight works in two modes. In Mode A (sample analysis) a user uploads a file. The agent analyses it "
           "statically and, with recorded approval, runs it in the isolated Windows 10 VM, where the detection "
           "engines read the file and process events it causes. In Mode B (monitoring) a MalSight sensor on a "
@@ -195,15 +195,18 @@ CH1 = [
           "encrypted archives were analysed inside Docker and, with approval, detonated in the isolated VM."),
 
     ("h2", "1.7 Structure of the Report"),
-    ("p", "The report has six chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
+    ("p", "The report has nine chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
           "Chapter 2 reviews the literature on static analysis, machine learning, ransomware detection, file "
           "integrity monitoring, SIEM and LLM-enabled malware, and compares existing systems. Chapter 3 lists "
           "the stakeholders and the functional and non-functional requirements of both modes. Chapter 4 "
           "presents the design: architecture, detection engines, database and the UML and data-flow diagrams. "
           "Chapter 5 is the threat model of the platform itself, including the monitoring sensor, using STRIDE, "
-          "MITRE ATT&CK and OWASP. Chapter 6 describes the implementation and the evaluation of the models, "
-          "the detection engines and the whole platform on real malware, and ends with the limitations and "
-          "future work."),
+          "MITRE ATT&CK and OWASP. Chapter 6 describes the implementation: control flow, libraries, deployment, "
+          "tools, coding practices, version control and the final system. Chapter 7 is a short business plan. "
+          "Chapter 8 tests and evaluates the system, from use case test cases and unit tests to the evaluation "
+          "of the models, the detection engines and the whole platform on 55 real malware samples. Chapter 9 "
+          "states what was achieved, reviews the work critically, and lists the lessons learnt and future "
+          "enhancements."),
 
     ("h2", "1.8 Chapter Summary"),
     ("p", "This chapter introduced MalSight and explained why static analysis and behavioural monitoring each "
@@ -447,20 +450,33 @@ CH2 = [
           "service for analysing LLM-enabled malware without a network, and a visible record of every "
           "decision."),
 
-    ("h2", "2.6 Methodological Insights"),
-    ("bullets", [
-        "The quality of feature extraction counts for more than the choice of model, and the same features must be "
-        "computed during training and during analysis.",
-        "Evaluate on a later time period than the training data, report detection at a fixed low false-alarm "
-        "rate, and choose thresholds on validation data, never on the test set [13], [14].",
-        "Measure false alarms on real benign software and on normal work as well as on held-out dataset rows.",
-        "For ransomware, report how long detection took and how many files were lost before the alert, as in "
-        "[41] and [44].",
-        "Test detection rules with harmless simulations of each technique [48]. Live malware belongs only in an "
-        "isolated machine.",
-        "Confirm a malicious conclusion with independent sources before raising its severity, and treat "
-        "explanations as evidence that must itself be checked [16].",
-    ]),
+    ("h2", "2.6 Comparative Analysis of Methodologies"),
+    ("p", "The studies reviewed in this chapter use a small number of methods again and again. Table 2.3 "
+          "compares them by what each one can see, where it fails, and how MalSight uses it."),
+    ("table", "Comparison of analysis and detection methodologies", ["Methodology", "Strength", "Weakness",
+                                                                    "Use in MalSight"], [
+        ["Signatures and YARA rules", "Fast, exact, easy to explain", "Miss new, packed and changed samples",
+         "One evidence source among 14; community rules give family names"],
+        ["Static ML on PE features [1], [2]", "Scores unseen files in milliseconds", "Accuracy falls on later "
+         "malware [13]; label without reasons", "Tuned XGBoost on EMBER2024, split by time, explained with "
+         "SHAP"],
+        ["Dynamic analysis in a sandbox", "Shows what the program actually does", "Slow; evasive samples stay "
+         "quiet; risk if isolation fails", "Approval-gated runs in an isolated VM with no network"],
+        ["Entropy-based ransomware detection [41]", "Simple and fast", "ZIP, JPEG and Office files have high "
+         "entropy too", "Used only with header loss and other signals [43]"],
+        ["Decoy files [42], [44]", "A touch is almost certainly malicious", "Malware can learn to avoid them",
+         "Planted in both modes; one signal among several"],
+        ["File integrity monitoring [45]", "Detects any change to watched files", "Reports changes, not intent",
+         "HMAC-signed baseline, changes mapped to ATT&CK"],
+        ["SIEM rules in Sigma [46]", "Portable, shared by the industry", "Alert does not explain the file",
+         "Three Sigma rules; alert handed to the agent"],
+    ], [1.45, 1.45, 1.65, 1.95]),
+    ("p", "Three lessons about method come out of this comparison. Evaluation should use a later time period "
+          "than the training data and fix the threshold on validation data, never on the test set [13], [14]. "
+          "False alarms should be measured on ordinary work and real benign software as well as on held-out "
+          "dataset rows. For ransomware, the time to detect and the number of files lost before the alert are "
+          "as important as the detection rate [41], [44], and detection rules are best tested with harmless "
+          "simulations of each technique [48], keeping live malware inside an isolated machine."),
 
     ("h2", "2.7 Conclusion"),
     ("p", "This chapter reviewed malware analysis, datasets, machine-learning detectors, explainability, "

@@ -187,7 +187,7 @@ def ch4_blocks():
               "file events and raises alerts; an alert groups events and can hand a sample to the agent."),
         ("figure", D + "/domain.png", "Domain model", 6.3),
 
-        ("h2", "4.3 Entity Relationship Diagram with Data Dictionary"),
+        ("h2", "4.3 Entity Relationship Diagram (ERD)"),
         ("p", "The database has 20 tables (Figure 4.3). analysis_runs is the centre of the analysis side: every "
               "finding, step, classification and report refers to the run that produced it, so each result can be "
               "traced. The three monitor tables hold sensors, file events and alerts. JSON columns keep "
@@ -203,7 +203,7 @@ def ch4_blocks():
                                                                        "Description"],
                   [list(r) for r in rows], [2.1, 1.3, 1.2, 1.9]))
     b += [
-        ("h2", "4.4 Class Diagram"),
+        ("h2", "4.4 Class Diagrams"),
         ("p", "Figure 4.4 shows the main classes. AnalysisRunner runs investigations on a thread pool and creates "
               "an OrchestratorAgent for each run. The agent keeps an InvestigationState and works through "
               "abstractions: every analysis tool extends StaticTool and returns a StaticToolResult from a "
@@ -214,7 +214,7 @@ def ch4_blocks():
               "sensor's signed Baseline and hands dropped files to the AnalysisRunner."),
         ("landscape_figure", D + "/class.png", "Class diagram", 9.0),
 
-        ("h2", "4.5 Sequence / Collaboration Diagram"),
+        ("h2", "4.5 Sequence Diagram"),
         ("p", "Figure 4.5 shows the sequence for submitting a sample. The web request returns as soon as the sample "
               "is encrypted and the run created; the analysis runs on a worker thread. Before each tool starts, the "
               "agent saves a step marked running, with the reason for the choice, so the analyst's page can show "
@@ -257,7 +257,7 @@ def ch4_blocks():
               "over HTTP with a shared token. No external cloud service is part of the deployment."),
         ("figure", D + "/deployment.png", "Deployment diagram", 6.5),
 
-        ("h2", "4.10 Data Flow Diagram (Level 0 & 1)"),
+        ("h2", "4.10 Data Flow Diagram"),
         ("p", "Figure 4.10 is the context diagram (level 0). Analysts send files, labels, queries and alert status "
               "changes and receive verdicts, evidence, alerts and reports. A senior analyst supplies approvals for "
               "live execution. The sensor sends file events and dropped files, the analysis VM exchanges an "
