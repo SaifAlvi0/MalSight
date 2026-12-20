@@ -112,8 +112,9 @@ CH1 = [
         "To measure detection rate, false alarms, time to detect and files lost with harmless simulators and "
         "normal workloads, and to produce PDF, HTML and JSON reports with indicators, ATT&CK mappings and "
         "recommended actions.",
-        "To evaluate the complete platform on real malware samples, statically and in the isolated VM, and to "
-        "report what it detected, what it missed and what went wrong.",
+        "To evaluate the complete platform on real malware samples, statically and in the isolated VM, to "
+        "compare selected samples with a public online sandbox, and to report what MalSight detected, what it "
+        "missed and what went wrong.",
     ]),
 
     ("h2", "1.4 Significance and Motivation"),
@@ -171,8 +172,14 @@ CH1 = [
           "ransomware still encrypts some files before the alert; this loss is measured and reported. SHAP "
           "shows statistical attribution, not cause. The EMBER2024 model gives small unsigned benign programs a "
           "high score. This is reported as a known limitation, and the threshold was not moved to "
-          "hide it. Samples that detect the VM, wait for a network server or wait longer than the observation "
-          "time may show no behaviour. Only Windows executables are run in the VM. The live sensor has been "
+          "hide it. The same model catches about half of the EMBER2024 challenge set of evasive malware (53.4%, "
+          "or 50.4% of its Windows programs), against 94.4% of the ordinary test malware. The analysis VM has "
+          "no network, so a sample that needs the internet cannot show that behaviour, and the VM can be "
+          "recognised as VMware. Samples that detect the VM, wait for a network server or wait longer than "
+          "the observation time may show no behaviour. A comparison of two real samples with the public "
+          "sandbox ANY.RUN, which has internet and hides its virtual machine, showed this directly: ANY.RUN "
+          "saw persistence and data theft that MalSight's VM did not, while MalSight's static analysis had "
+          "already found many of the same capabilities in the file. Only Windows executables are run in the VM. The live sensor has been "
           "measured on Linux folders; on Windows, monitoring has been shown through the analysis VM, whose "
           "changes reach the console after each run, not while the sample runs."),
 
@@ -187,8 +194,9 @@ CH1 = [
           "monitoring mode; (11) FIM and ransomware detection inside the analysis VM; (12) a behaviour engine "
           "with its own kernel event collector, YAML rules and a risk score; (13) Sigma rules and the alert "
           "console; (14) analysis of LLM-enabled malware; (15) an evaluation on real malware, which also "
-          "added safety checks to the VM runs; and (16) a relay that replays every VM run into the monitoring "
-          "console."),
+          "added safety checks to the VM runs; (16) a relay that replays every VM run into the monitoring "
+          "console; and (17) a more realistic start of samples in the VM and family names taken from "
+          "malware-specific rules, both prompted by a comparison with the public sandbox ANY.RUN."),
     ("p", "The detection engines were first measured with harmless material only: inert test programs compiled "
           "from source, crafted documents and scripts, a ransomware simulator that encrypts copies of dummy "
           "files in a test folder, and test programs that ask a stand-in AI service for harmless commands. False alarms are measured on real "
@@ -197,7 +205,8 @@ CH1 = [
           "to a clean snapshot after every run. The models are measured by ROC AUC and by the share of malware "
           "caught at 1% false alarms. The behavioural engines are measured by detection rate, false alarms, "
           "time to detect and files lost before the alert. Finally, 55 real malware samples received as "
-          "encrypted archives were analysed inside Docker and, with approval, detonated in the isolated VM."),
+          "encrypted archives were analysed inside Docker and, with approval, detonated in the isolated VM. Two "
+          "of them were also compared with the report of the public sandbox ANY.RUN [54]."),
 
     ("h2", "1.7 Structure of the Report"),
     ("p", "The report has nine chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
@@ -376,7 +385,11 @@ CH2 = [
           "few engines."),
     ("p", "Sandboxes such as CAPE [28], which grew out of Cuckoo, and commercial sandboxes run samples and "
           "report their behaviour. They show what packing hides, but they need dedicated infrastructure, are "
-          "evaded by samples that detect them, and produce long reports without priorities."),
+          "evaded by samples that detect them, and produce long reports without priorities. Interactive online "
+          "sandboxes such as ANY.RUN [54] run the sample on a Windows machine with internet access, start it "
+          "from the user's own folders under its original name, and take steps to hide the virtual machine, so "
+          "network-dependent and evasive malware shows more of its behaviour there. The price is that the "
+          "sample, and anything it sends, leaves the analyst's own network."),
     ("p", "Static analysis tools such as capa [19], FLOSS [20], Ghidra [21], YARA [22], LIEF [23], Detect It "
           "Easy [37] and oletools [24] each answer one question well. None of them produces a verdict or a "
           "report on its own."),
@@ -391,7 +404,7 @@ CH2 = [
           "changes and log events from many machines and match them against rules. They raise the alert, but "
           "the investigation of the file behind it is left to the analyst."),
     ("table", "Comparison of existing systems with MalSight", [
-        "Capability", "AV / VirusTotal", "Sandbox (CAPE)", "Static tools", "ML detector (EMBER)",
+        "Capability", "AV / VirusTotal", "Sandbox (CAPE, ANY.RUN)", "Static tools", "ML detector (EMBER)",
         "FIM / SIEM (Wazuh)", "MalSight"], [
         ["Static analysis of PE files", "Signatures", "Limited", "One aspect each", "Features only", "No",
          "Yes, 14 tools"],
@@ -406,7 +419,8 @@ CH2 = [
          "Evidence, SHAP and agent trace"],
         ["Alert leads to file analysis", "No", "No", "No", "No", "Manual", "Automatic hand-off to the agent"],
         ["Adaptive choice of tools", "No", "No", "No", "No", "No", "Yes, orchestrator agent"],
-        ["Runs offline on one workstation", "No", "Needs infrastructure", "Yes", "Yes", "Needs a server",
+        ["Runs offline on one workstation", "No", "Needs infrastructure or a cloud service", "Yes", "Yes",
+         "Needs a server",
          "Yes (Docker)"],
     ], [1.35, 0.8, 0.85, 0.75, 0.8, 0.85, 1.1]),
 
@@ -547,6 +561,7 @@ REFERENCES = [
     'J. Pont, B. Arief, and J. Hernandez-Castro, "Why current statistical approaches to ransomware detection fail," in Information Security (ISC 2020), Lecture Notes in Computer Science, vol. 12472. Cham, Switzerland: Springer, 2020, doi: 10.1007/978-3-030-62974-8_12.',
     'S. Wang, F. Dong, H. Yang, J. Xu, and H. Wang, "CanCal: Towards real-time and lightweight ransomware detection and response in industrial environments," in Proc. ACM SIGSAC Conf. Computer and Communications Security (CCS), 2024, doi: 10.1145/3658644.3690269.',
     'G. O. Ganfure, C.-F. Wu, Y.-H. Chang, and W.-K. Shih, "RTrap: Trapping and containing ransomware with machine learning," IEEE Trans. Information Forensics and Security, vol. 18, pp. 1433-1447, 2023, doi: 10.1109/TIFS.2023.3240025.',
+    'ANY.RUN, "ANY.RUN interactive online malware sandbox." [Online]. Available: https://any.run',
 ]
 
 

@@ -30,15 +30,18 @@ FR = [
     ("FR-16", "Documents", "Analyse macros and active content in Office and PDF files.", "High"),
     ("FR-17", "Classification", "Classify PE files with a trained model and give a probability.", "High"),
     ("FR-18", "Explanation", "Show the five features that contributed most to each prediction.", "High"),
-    ("FR-19", "Verdict", "Produce a verdict, confidence, threat score (0-100), severity and a written reason "
-     "composed by MalSight's own local investigator from the stored evidence.", "High"),
+    ("FR-19", "Verdict", "Produce a verdict, confidence, threat score (0-100), severity, a family class and a "
+     "written reason composed by MalSight's own local investigator from the stored evidence. The family "
+     "class comes from a malware-specific rule that counted towards the verdict when there is one, and "
+     "otherwise from the capability profiles.", "High"),
     ("FR-20", "ATT&CK mapping", "Map findings to MITRE ATT&CK techniques, linked to the evidence.", "High"),
     ("FR-21", "Indicators", "Extract indicators of compromise and separate actionable ones from known-benign "
      "ones.", "High"),
     ("FR-22", "Similarity", "Compare a sample with earlier samples by fuzzy hash.", "Medium"),
     ("FR-23", "Live trace", "Show the agent's steps while the analysis is running.", "High"),
     ("FR-24", "Approved execution", "Run a Windows program (.exe, .dll or .cpl) in an isolated VM only after an "
-     "approval is recorded for that sample.", "High"),
+     "approval is recorded for that sample, starting it from the guest user's Temp folder under its "
+     "submitted file name, as a user would open it from an archive.", "High"),
     ("FR-25", "Isolation check", "Refuse live execution if the VM fails the isolation check.", "High"),
     ("FR-26", "Snapshot revert", "Revert the VM to a clean snapshot before each run, power it off after each "
      "run and confirm that the VM process has stopped.", "High"),
@@ -139,7 +142,8 @@ UC = [
      "sample is a Windows program (.exe, .dll or .cpl).",
      ["The senior analyst requests dynamic analysis and types an approval note.",
       "The system checks VM isolation and free disk space (at least 8 GB) and records the approval.",
-      "The system reverts the VM, copies the sample in, starts MalSight's event collector and the stand-in AI "
+      "The system reverts the VM, copies the sample into the guest user's Temp folder under its submitted "
+      "name, starts MalSight's event collector and the stand-in AI "
       "service if the file names one, and runs the sample for the observation time.",
       "The system exports Sysmon and collector events and scans the lab files again.",
       "The behaviour engine scores the run (UC-06); the system powers the VM off, confirms that its process "
@@ -239,9 +243,9 @@ FR_TRACE = {
     13: ("Escalation rounds of the orchestrator", "UC-02, UC-18"), 14: ("UPX static unpacker", "UC-18"),
     15: ("Script analyser", "UC-18"), 16: ("oletools and PDF analyser", "UC-18"),
     17: ("EMBER2024 XGBoost classifier", "UC-03, UC-18"), 18: ("SHAP explainer", "UC-03"),
-    19: ("Correlation engine and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
+    19: ("Correlation engine, family label and local investigator", "UC-03, UC-18"), 20: ("ATT&CK mapping", "UC-03"),
     21: ("Indicator extraction and defanging", "UC-03, UC-05"), 22: ("TLSH and ssdeep comparison", "UC-03"),
-    23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend and approval record",
+    23: ("Agent steps stored before each tool runs", "UC-02"), 24: ("VMware backend, approval record and Temp-folder launch",
                                                                   "UC-08"),
     25: ("Isolation check (vm-check)", "UC-08, UC-16"), 26: ("Snapshot revert and power-off check", "UC-08"),
     27: ("Free-disk check before detonation", "UC-08"), 28: ("Lab files and scans in the guest", "UC-06"),
@@ -366,6 +370,8 @@ def ch3_blocks():
              "in the VM"],
             ["16", "Relay of every VM run into the monitoring console", "Relay tests; real ransomware run in the "
              "VM"],
+            ["17", "Sample started from the guest Temp folder; family class from malware-specific rules",
+             "New unit tests; two real samples run again and compared with ANY.RUN"],
         ], [0.9, 3.6, 2.0]),
 
         ("h2", "3.4 Use Case Description"),
@@ -399,11 +405,11 @@ def ch3_blocks():
               "approving a live run and the sensor hand-off all include the agent investigation (UC-18), and an "
               "approved live run includes the detonation and behaviour scoring (UC-06). The system has no "
               "external actors: no part of an analysis is sent to an outside service."),
-        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 4.6),
+        ("figure", D + "/usecase.png", "Use case diagram of MalSight", 6.5),
 
         ("h2", "3.6 Chapter Summary"),
         ("p", "This chapter identified eight stakeholders and actors, specified {0} functional and {1} "
-              "non-functional requirements, explained the incremental and iterative life cycle with its 16 "
+              "non-functional requirements, explained the incremental and iterative life cycle with its 17 "
               "increments, described the main use cases of both modes, and traced every requirement to "
               "the part of the system that implements or verifies it. Chapter 4 presents the design that meets these "
               "requirements.".format(len(FR), len(NFR))),

@@ -1,90 +1,49 @@
 @startuml component
 !include common.iuml
-skinparam linetype ortho
+skinparam linetype polyline
+skinparam nodesep 22
+skinparam ranksep 38
+hide stereotype
+skinparam componentStyle rectangle
 
-package "malsight.web" {
-  [FastAPI app] as App
-  [monitor_routes] as MonR
-}
-package "malsight.ingest" {
-  [pipeline + magic + archive] as Pipe
-}
-package "malsight.core" {
-  [security: vault SC-1,\npaths SC-3] as Vault
-  [exec_guard SC-2] as Guard
-}
-package "malsight.agent" {
-  [runner] as Runner
-  [orchestrator] as Orch
-}
-package "malsight.router" {
-  [analysis_router] as Router
-}
-package "malsight.tools" {
-  [14 static tools] as Tools
-}
-package "malsight.assessment" {
-  [evaluator] as Eval
-}
-package "malsight.features / ml" {
-  [EMBER2024 engine,\nclassifier, explain] as Cls
-}
-package "malsight.intel" {
-  [correlation, attack, ioc,\nsigma] as Corr
-}
-package "malsight.dynamic" {
-  [sandbox, vmware\n(disk guard, power-off check)] as Sbx
-  [guest_fim] as GFim
-  [llm_lab] as Lab
-}
-package "malsight.behaviour" {
-  [telemetry, features,\nrules, scoring] as Beh
-}
-package "malsight.llm_engine" {
-  [extractor, emulator,\nevidence, timeline, case] as LLM
-}
-package "malsight.monitor" {
-  [fim, ransomware] as Fim
-  [service] as MonS
-  [relay] as Relay
-  [sensor] as Sensor
-}
-package "malsight.reporting" {
-  [builder + renderers] as Rep
-}
-database "PostgreSQL / SQLite" as DB
-node "Native tools\n(capa, FLOSS, DIE,\nGhidra, UPX)" as Native
-node "VMware VM\n(vmrun, no network)" as VM
-node "Guest ETW collector\n(C#, malsight_etw.cs)" as Etw
+component "malsight.web\nFastAPI app,\nmonitor routes" as Web
+component "malsight.monitor\nservice, fim,\nransomware, relay" as Mon
+node "Sensor\n(monitored\nmachine)" as Sensor
+component "malsight.ingest\npipeline, magic,\narchive" as Ingest
+component "malsight.agent\nrunner,\norchestrator" as Agent
+component "malsight.core\nvault SC-1, paths SC-3,\nexec_guard SC-2" as Core
+component "malsight.router\nanalysis router" as Router
+component "malsight.tools\n14 static tools" as Tools
+component "malsight.assessment\nevaluator" as Eval
+component "malsight.ml\nEMBER2024 model,\nSHAP" as ML
+component "malsight.intel\ncorrelation, ATT&CK,\nIOCs, Sigma" as Intel
+component "malsight.dynamic\nvmware, guest_fim,\nllm_lab" as Dyn
+component "malsight.behaviour\nfeatures, 15 rules,\nrisk score" as Beh
+component "malsight.llm_engine\nemulator, evidence,\ntimeline" as LLM
+component "malsight.reporting\nPDF, HTML, JSON" as Rep
+database "PostgreSQL /\nSQLite" as DB
+node "Native tools\n(capa, FLOSS,\nDIE, Ghidra)" as Native
+node "Windows 10 VM\n(vmrun, ETW\ncollector)" as VM
 
-App --> Pipe
-App --> Runner
-App --> Rep
-App --> Corr
-MonR --> MonS
-Sensor --> MonR : HTTP + token
-Sensor --> Fim
-MonS --> Fim
-MonS --> Pipe
-MonS --> Runner
-Pipe --> Vault
-Runner --> Orch
-Orch --> Router
-Orch --> Tools
-Tools --> Guard
-Guard --> Native
-Orch --> Eval
-Orch --> Cls
-Orch --> Corr
-Orch --> Sbx
-Orch --> Relay
-Relay --> MonS
-Sbx --> VM
-VM --> Etw
-Sbx --> GFim
-Sbx --> Beh
-Sbx --> Lab
-Lab --> LLM
-Orch --> DB
-MonS --> DB
+Sensor --> Web : HTTP + token
+Web --> Mon
+Web --> Ingest
+Web --> Rep
+Web ---> Agent
+Mon --> Agent : hand-off
+Ingest --> Core
+Agent --> Router
+Agent --> Tools
+Agent --> Eval
+Agent ---> ML
+Agent ---> Intel
+Agent ---> Dyn
+Tools --> Core
+Core --> Native
+Dyn --> VM
+Dyn --> Beh
+Dyn --> LLM
+Dyn ..> Mon : relay
+Agent ---> DB
+Mon ----> DB
 @enduml

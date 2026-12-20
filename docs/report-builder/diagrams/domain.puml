@@ -59,34 +59,31 @@ class "Dynamic Run" as Dyn {
 class Report {
   format
 }
-class "External Lookup" as VT {
-  provider
-  engines flagged
-}
 class "Audit Entry" as Audit {
   action
   actor
 }
 
 class "Monitoring Sensor" as Sensor {
-  sensor id, watched folders
-  signed baseline digest, decoys
+  watched folders
+  baseline digest
+  decoys
 }
 class "File Event" as FEvent {
-  action, path, real type
-  entropy before / after
+  action, path
+  real type, entropy
 }
 class "Alert" as Alert {
-  engine, score, severity
-  ATT&CK techniques, status
+  engine, score
+  ATT&CK, status
 }
 class "Behaviour Result" as Beh {
-  risk score 0-100, class A/B/C
-  rules fired, confidence
+  risk score 0-100
+  rules fired
 }
 class "AI Exchange" as AIx {
   prompt, answer
-  linked action, link strength
+  linked action
 }
 Sensor "1" -- "*" FEvent : sends >
 Sensor "1" -- "*" Alert : raises >
@@ -101,10 +98,9 @@ Run "1" -- "*" Exec : runs >
 Exec "1" -- "*" Evidence : produces >
 Run "1" -- "0..1" Classification
 Classification "1" -- "*" Shap : explained by >
-Run "1" -- "*" Attack
-Run "1" -- "*" Indicator
+Run "1" ---- "*" Attack
+Run "1" ---- "*" Indicator
 Run "1" -- "0..1" Dyn
-Run "1" -- "*" Report
-Sample "1" -- "*" VT : compared in >
+Run "1" ---- "*" Report
 Analyst "1" -- "*" Audit : performs >
 @enduml

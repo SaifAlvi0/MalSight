@@ -1,155 +1,92 @@
 @startuml class
 !include common.iuml
 hide empty members
+hide circle
 skinparam linetype ortho
+skinparam nodesep 18
+skinparam ranksep 34
+skinparam classAttributeIconSize 0
 
 class AnalysisRunner {
-  -pool : ThreadPoolExecutor
-  +submit(sample_id, run_id)
-  +status(run_id) : JobState
+  -pool : ThreadPool
+  +submit(sample, run)
 }
 class OrchestratorAgent {
-  -session : Session
-  +run(sample, run, data) : AnalysisRun
+  +run(sample, run, data)
   -_collect(tools, reasons)
-  -_assess(state) : AssessmentResult
-  -_choose_tools(state) : list
-  -_maybe_dynamic(state) : bool
+  -_assess(state)
+  -_choose_tools(state)
+  -_maybe_dynamic(state)
   -_synthesise(state)
 }
 class InvestigationState {
-  variant : str
   evidence : list
   tools_run : set
   iteration : int
   stop_reason : str
 }
 class RoutingDecision {
-  pipeline : Pipeline
-  variant : str
+  pipeline : str
   tool_plan : list
-  reason : str
+}
+class AssessmentResult {
+  sufficiency : float
+  missing : list
 }
 abstract class StaticTool {
   name : str
-  description : str
   cost : int
-  +implementation() : str
-  +run(ctx) : StaticToolResult
+  +run(ctx) : Result
   {abstract} +analyze(ctx)
 }
 class ToolContext {
   sample_id : str
   data : bytes
-  identification
-  +materialize() : Path
 }
 class StaticToolResult {
   status : str
-  implementation : str
   evidence : list
   argv : list
-  version : str
 }
-
-class "Concrete tools (14)" as Concrete {
-  reputation, DIE, LIEF, pefile
-  YARA, FLOSS, capa, UPX unpack
-  Ghidra, similarity
-  oletools, PDF, script
-  ai_service
-}
-class AssessmentResult {
-  sufficiency_score : float
-  missing : list<MissingItem>
-  shortfalls : list
-  recommendation : str
+class "14 concrete tools" as Concrete {
+  reputation, DIE,
+  LIEF, pefile, YARA,
+  FLOSS, capa, UPX,
+  Ghidra, similarity,
+  oletools, PDF,
+  script, ai_service
 }
 class MalSightClassifier {
   model_name : str
-  trained_schema : str
-  +predict(values) : ClassificationResult
-  +train_from_dataset(name, path)
+  +predict(vector)
 }
 class Explainer {
-  +explain(classifier, vector) : Explanation
+  +explain(model, vector)
 }
 class CorrelationResult {
   verdict : str
-  threat_score : float
-  malware_family : str
-  attack_mappings : list
-  indicators : list
-}
-abstract class DynamicBackend {
-  +available() : tuple
-  {abstract} +detonate(ctx) : DynamicReport
-}
-class ProjectionBackend
-class VMwareBackend
-class BehaviourEngine {
-  rules : list<Rule>
-  +analyse(telemetry) : BehaviourResult
-}
-class BehaviourResult {
-  score : int
-  verdict : str
-  encryption_class : str
-  rules_fired : list
-  confidence : float
-}
-class LlmLab {
-  +find_endpoints(findings)
-  +start() / stop()
-  +analyse(events) : AiCase
-}
-class EvidenceStore {
-  +add(prompt, answer)
-  +verify() : bool
-}
-class MonitorService {
-  +register(sensor)
-  +ingest(events) : list<Alert>
-  +handoff(file) : run
-}
-class RansomwareDetector {
-  window_s : 10
-  threshold : 0.60
-  +observe(event) : Incident
-}
-class Baseline {
-  files : dict
-  signature : HMAC
-  +compare(snapshot) : changes
+  score : float
+  family : str
+  attack : list
 }
 class LocalInvestigator {
-  +investigate(context) : list<Insight>
+  +investigate(context)
 }
 class ReportService {
-  +generate(run, fmt) : Report
+  +generate(run, fmt)
 }
 
 AnalysisRunner --> OrchestratorAgent : creates
 OrchestratorAgent *-- InvestigationState
-OrchestratorAgent --> RoutingDecision : uses
-OrchestratorAgent --> StaticTool : runs
+OrchestratorAgent --> RoutingDecision
+OrchestratorAgent --> AssessmentResult
+OrchestratorAgent ---> StaticTool : runs
+OrchestratorAgent ---> MalSightClassifier
+OrchestratorAgent ---> CorrelationResult
 StaticTool <|-- Concrete
+StaticTool ..> StaticToolResult
 StaticTool ..> ToolContext
-StaticTool ..> StaticToolResult : returns
-OrchestratorAgent --> AssessmentResult : produces
-OrchestratorAgent --> MalSightClassifier
-MalSightClassifier ..> Explainer
-OrchestratorAgent --> CorrelationResult
-OrchestratorAgent --> DynamicBackend
-DynamicBackend <|-- ProjectionBackend
-DynamicBackend <|-- VMwareBackend
-OrchestratorAgent --> LocalInvestigator
-ReportService ..> CorrelationResult
-VMwareBackend --> BehaviourEngine : telemetry
-BehaviourEngine ..> BehaviourResult : returns
-VMwareBackend --> LlmLab : if AI service named
-LlmLab *-- EvidenceStore
-MonitorService *-- RansomwareDetector
-MonitorService --> Baseline : checks digest
-MonitorService --> AnalysisRunner : hand-off
+MalSightClassifier ...> Explainer
+CorrelationResult <... LocalInvestigator
+CorrelationResult <.. ReportService
 @enduml

@@ -3,194 +3,101 @@
 hide circle
 hide methods
 skinparam linetype ortho
-left to right direction
-skinparam dpi 130
+skinparam nodesep 16
+skinparam ranksep 30
 
+' Keys only; every column is listed in the data dictionary tables.
 entity "samples" as samples {
-  * id : int <<PK>>
-  --
-  * sample_id : varchar(16) <<UQ>>
-  * sha256 : char(64) <<UQ>>
-  md5, sha1, tlsh, ssdeep
-  file_format, architecture
-  vault_path, defang_method
-  status, tags : json
+  * id <<PK>>
+  sha256 <<UQ>>
 }
 entity "analysis_runs" as runs {
-  * id : int <<PK>>
-  --
-  * run_id : varchar(24) <<UQ>>
-  * sample_pk : int <<FK>>
-  pipeline, status
-  iterations, stop_reason
-  sufficiency_score
-  verdict, confidence
-  threat_score, severity
-  malware_family
+  * id <<PK>>
+  * sample_pk <<FK>>
 }
 entity "agent_steps" as steps {
-  * id : int <<PK>>
-  --
-  * run_pk : int <<FK>>
-  step_index, iteration
-  phase, action, target
-  rationale, decision
-  status, state_delta : json
+  * run_pk <<FK>>
 }
 entity "tool_executions" as execs {
-  * id : int <<PK>>
-  --
-  * run_pk : int <<FK>>
-  tool_name, implementation
-  tool_version, binary_path
-  argv : json, status
-  duration_ms, evidence_count
+  * run_pk <<FK>>
 }
 entity "evidence" as ev {
-  * id : int <<PK>>
-  --
-  * evidence_id <<UQ>>
-  * run_pk, sample_pk <<FK>>
+  * run_pk <<FK>>
   tool_execution_pk <<FK>>
-  category, key, value
-  direction, weight, confidence
-  severity, attack_technique
-}
-entity "feature_vectors" as fv {
-  * id : int <<PK>>
-  --
-  * run_pk <<FK>>
-  schema_version
-  feature_names, values : json
-}
-entity "classifications" as cls {
-  * id : int <<PK>>
-  --
-  * run_pk <<FK>>
-  feature_vector_pk <<FK>>
-  model_name, model_source
-  label, calibrated_probability
-  decision_threshold
-}
-entity "shap_values" as shap {
-  * id : int <<PK>>
-  --
-  * classification_pk <<FK>>
-  rank, feature_name
-  feature_value, shap_value
 }
 entity "assessment_snapshots" as assess {
-  * id : int <<PK>>
-  --
   * run_pk <<FK>>
-  iteration, sufficiency_score
-  recommendation
-  missing_evidence : json
+}
+entity "feature_vectors" as fv {
+  * run_pk <<FK>>
+}
+entity "classifications" as cls {
+  * run_pk <<FK>>
+  feature_vector_pk <<FK>>
+}
+entity "shap_values" as shap {
+  * classification_pk <<FK>>
 }
 entity "attack_mappings" as att {
-  * id : int <<PK>>
-  --
   * run_pk <<FK>>
-  tactic_id, technique_id
-  confidence, evidence_refs
 }
 entity "iocs" as ioc {
-  * id : int <<PK>>
-  --
-  * run_pk, sample_pk <<FK>>
-  ioc_type, value
-  defanged_value, confidence
+  * run_pk <<FK>>
 }
 entity "similar_samples" as sim {
-  * id : int <<PK>>
-  --
-  * run_pk, sample_pk <<FK>>
-  * matched_sample_pk <<FK>>
-  method, score
+  * run_pk <<FK>>
+  matched_sample_pk <<FK>>
 }
 entity "dynamic_runs" as dyn {
-  * id : int <<PK>>
-  --
   * run_pk <<FK>>
-  backend, simulated
-  approved_by, approval_note
-  reverted
 }
 entity "dynamic_events" as dev {
-  * id : int <<PK>>
-  --
   * dynamic_run_pk <<FK>>
-  category, operation
-  process_name, target
 }
 entity "ai_insights" as ai {
-  * id : int <<PK>>
-  --
   * run_pk <<FK>>
-  kind, title, body
-  backend, grounded_in
 }
 entity "reports" as rep {
-  * id : int <<PK>>
-  --
-  * report_id <<UQ>>
-  * run_pk, sample_pk <<FK>>
-  fmt, path, size
-}
-entity "audit_log" as audit {
-  * id : int <<PK>>
-  --
-  actor, action
-  target_type, target_id
-  outcome, source_ip
-  detail : json
+  * run_pk <<FK>>
 }
 entity "monitor_sensors" as msen {
-  * id : int <<PK>>
-  --
-  sensor_id <<UQ>>, hostname, platform
-  roots : json
-  baseline_digest, baseline_files
-  decoys, last_seen, status
+  * id <<PK>>
+  sensor_id <<UQ>>
 }
 entity "monitor_alerts" as malert {
-  * id : int <<PK>>
-  --
-  alert_id <<UQ>>
   * sensor_pk <<FK>>
-  engine, title, severity, score, status
-  attack, handoffs : json
-  first_event_at, detected_at
+  alert_id <<UQ>>
 }
 entity "monitor_events" as mev {
-  * id : int <<PK>>
-  --
   * sensor_pk <<FK>>
   alert_pk <<FK>>
-  event_time, category, action
-  path, old_path, sha256, real_type
-  entropy_before, entropy_after
-  decoy, attack : json, score
+}
+entity "audit_log" as audit {
+  * id <<PK>>
+  actor, action
 }
 
 samples ||--o{ runs
 runs ||--o{ steps
 runs ||--o{ execs
-runs ||--o{ ev
-execs |o--o{ ev
-runs ||--o{ fv
-runs ||--o{ cls
-fv |o--o{ cls
-cls ||--o{ shap
 runs ||--o{ assess
-runs ||--o{ att
-runs ||--o{ ioc
-runs ||--o{ sim
+runs ||---o{ ev
+execs |o--o{ ev
+runs ||---o{ fv
+fv |o--o{ cls
+runs ||----o{ cls
+cls ||--o{ shap
+runs ||---o{ att
+runs ||----o{ ioc
+runs ||----o{ sim
 runs ||--o| dyn
 dyn ||--o{ dev
-runs ||--o{ ai
-runs ||--o{ rep
-msen ||--o{ mev
+runs ||-----o{ ai
+runs ||-----o{ rep
 msen ||--o{ malert
+msen ||---o{ mev
 malert |o--o{ mev
+msen -[hidden]-> audit
+shap -[hidden]-> msen
+rep -[hidden]-> audit
 @enduml

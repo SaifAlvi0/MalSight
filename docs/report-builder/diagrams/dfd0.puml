@@ -1,16 +1,17 @@
 @startuml dfd0
 !include common.iuml
-left to right direction
+skinparam nodesep 40
+skinparam ranksep 60
 rectangle "SOC Analyst" as A
 rectangle "Senior Analyst" as S
 rectangle "Monitoring sensor" as M
 rectangle "Analysis VM" as V
 usecase "0\nMalSight" as P
-A --> P : file / encrypted zip,\nlabels, queries, alert status
-P --> A : verdict, evidence, ATT&CK,\nIOCs, trace, alerts, reports,\nlinked investigations
-S --> P : approval for live execution
-P --> S : audit log, behaviour report
-M --> P : registration (token), file events,\nbaseline digest, heartbeat,\ndropped files
-P --> V : approved sample, lab files,\nAI-service answers
-V --> P : Sysmon and ETW events,\nscans, prompts
+A --> P : file or zip, labels,\nqueries, alert status
+P --> A : verdict, evidence,\nATT&CK, IOCs, trace,\nalerts, reports
+S --> P : approval for\nlive execution
+P --> S : audit log,\nbehaviour report
+M --> P : token, file events,\ndigest, heartbeat,\ndropped files
+P --> V : approved sample,\nlab files, AI answers
+V --> P : Sysmon and ETW\nevents, scans, prompts
 @enduml

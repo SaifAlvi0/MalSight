@@ -154,8 +154,9 @@ def ch5_blocks():
             ["T1203 Exploitation for Client Execution", "A crafted document or PE targets a parser",
              "Container, in-memory parsing, pinned versions"],
             ["T1204 User Execution", "An analyst opens a sample by mistake", "No runnable copy outside the vault"],
-            ["T1497 Virtualization/Sandbox Evasion", "A sample stays quiet in the VM", "Reported as evidence; "
-             "static analysis still applies"],
+            ["T1497 Virtualization/Sandbox Evasion", "A sample recognises the VMware VM or its start "
+             "location and stays quiet", "Started from the guest Temp folder under its own name; verdict rests "
+             "on static evidence; VM hiding is future work"],
             ["T1611 Escape to Host", "A sample breaks out of the container or VM", "Isolation check, no shared "
              "folders, snapshot revert"],
             ["T1041 Exfiltration Over C2 Channel", "A running sample sends data out", "VM has no network adapter; "
@@ -256,6 +257,14 @@ def ch5_blocks():
             ["Native parser memory safety", "Accepted", "LIEF, YARA and the native tools are written in C and C++. "
              "They run in the container as a non-root user with time and memory limits, and native tools get only "
              "a temporary non-executable copy."],
+            ["Sandbox evasion", "Partly fixed", "Two real samples were compared with ANY.RUN, whose machine "
+             "has internet. In MalSight's VM, sample db28d5d2 exited 0.02 s after it started and Umbral Stealer "
+             "showed no network, registry or persistence activity, while ANY.RUN saw both persist and Umbral "
+             "send data out. MalSight used to start samples as C:\\malsight\\<id>.exe, an unusual folder and an "
+             "obviously renamed file; it now starts them from the guest user's Temp folder under their own "
+             "name. In one run each after the change, db28d5d2 still exited at once (0.05 s) and Umbral wrote 7 "
+             "registry values that Windows records when a program loads its network library. The VM is still "
+             "recognisable as VMware and has no network, which remain the main reasons."],
             ["Over-trust in one indicator", "Fixed", "A rule fired on legitimate crash reporters and debuggers. "
              "Rules now require the deciding API, and a malicious verdict needs confirmation from independent "
              "tools."],
@@ -390,8 +399,8 @@ def ch5_blocks():
              "taken from the guest", "Pass"],
             ["VM isolation", "vm-check on the hardened VM reports it safe; a VM with a network adapter or shared "
              "folder is refused", "Pass"],
-            ["Full test suite", "572 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real "
-             "Windows System32 files", "Pass"],
+            ["Full test suite", "591 tests passed and 6 skipped on the development machine (20 Dec 2026); the "
+             "skipped tests need real Windows System32 files", "Pass"],
         ], [1.4, 3.9, 1.2]),
 
         ("h2", "5.10 Compliance and Regulatory Considerations"),
@@ -414,8 +423,9 @@ def ch5_blocks():
               "and mapped them to ATT&CK and the OWASP Top 10, and rated {0} risks, none of which stays High or "
               "Critical after its controls. Two incidents from the real-malware evaluation, a filled host drive "
               "and a VM left running, led to controls that are now tested. The open weaknesses are stated: no "
-              "login, one shared sensor token, samples that destroy their event log, thresholds that a determined "
-              "family could stay under, and detection without containment. Chapter 6 describes the implementation, "
+              "login, one shared sensor token, samples that destroy their event log, a VM that evasive malware can "
+              "recognise, thresholds that a determined family could stay under, and detection without "
+              "containment. Chapter 6 describes the implementation, "
               "and Chapter 8 its testing and evaluation.".format(len(RISKS))),
     ]
     return b

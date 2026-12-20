@@ -1,6 +1,8 @@
 @startuml threat_dfd
 !include common.iuml
-left to right direction
+skinparam nodesep 16
+hide stereotype
+skinparam ranksep 34
 skinparam rectangle {
   BackgroundColor<<boundary>> #FFFFFF
   BorderColor<<boundary>> #C62020
@@ -8,37 +10,37 @@ skinparam rectangle {
 }
 
 rectangle "Analyst" as A
-rectangle "Untrusted sample\n(attacker-controlled bytes)" as M
+rectangle "Untrusted sample\n(attacker bytes)" as M
 
-rectangle "TB1: Browser to server (127.0.0.1 only, no login)" <<boundary>> {
+rectangle "TB1: Browser to server\n(127.0.0.1 only, no login)" <<boundary>> {
   rectangle "Web app / API" as W
 }
-rectangle "TB2: Application to stored data" <<boundary>> {
+rectangle "TB2: Application to\nstored data" <<boundary>> {
   database "Vault (AES-256-GCM)" as V
-  database "Database\n(evidence, alerts, audit)" as DB
+  database "Database\n(evidence,\nalerts, audit)" as DB
 }
 rectangle "TB3: Parser / tool boundary" <<boundary>> {
-  rectangle "Native tools via exec guard\n(no shell, allow-list, limits)" as T
-  rectangle "In-process parsers\n(LIEF, pefile, oletools, pypdf)" as Pz
+  rectangle "Native tools via\nexec guard (no shell,\nallow-list, limits)" as T
+  rectangle "In-process parsers\n(LIEF, pefile,\noletools, pypdf)" as Pz
 }
 rectangle "TB4: Host to analysis VM" <<boundary>> {
-  rectangle "Windows 10 VM, no network adapter\nSysmon, ETW collector,\nstand-in AI service (127.0.0.1)" as VM
-  storage "Host disk holding the VM\n(8 GB free-disk check)" as HD
+  rectangle "Windows 10 VM\n(no network adapter;\nSysmon, ETW collector,\nstand-in AI service)" as VM
+  storage "Host disk of the VM\n(8 GB free check)" as HD
 }
-rectangle "TB5: Monitored machine to server" <<boundary>> {
-  rectangle "Sensor\n(HMAC-signed baseline, decoys,\nheartbeat)" as S
+rectangle "TB5: Monitored\nmachine to server" <<boundary>> {
+  rectangle "Sensor\n(signed baseline,\ndecoys, heartbeat)" as S
 }
 
 A --> W : HTTP request
 M --> W : upload
-S --> W : register, events, dropped files\n(token, 8 MB / 5,000 events per batch)
+S --> W : events, files (token;\n8 MB, 5,000 events\nper batch)
 W --> V : encrypt
 W --> DB : records
 V --> Pz : bytes in memory
-V --> T : temporary non-executable copy
+V --> T : temporary\nnon-executable copy
 T --> DB : evidence
 Pz --> DB : evidence
-W --> VM : approved sample only\n(vmrun)
+W --> VM : approved\nsample (vmrun)
 VM --> W : telemetry, prompts
-VM --> HD : change disk grows\nwith what the sample writes
+VM --> HD : change disk\ngrows
 @enduml

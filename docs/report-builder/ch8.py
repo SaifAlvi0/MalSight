@@ -1,6 +1,6 @@
 """Chapter 8: Testing & Evaluation. The use case test cases are the
 automated tests in tests/ that cover each use case; they ran in GitHub
-Actions on 20 Dec 2026 (572 passed, 6 skipped). All measured results come
+Actions on 20 Dec 2026 (591 passed, 6 skipped on the development machine). All measured results come
 from docs/FYP_PROJECT_SUMMARY.md and the evaluation reports in docs/."""
 from ch6 import ML_DOTNET, ML_EMBER2018, ML_EMBER2024
 
@@ -148,11 +148,13 @@ UNIT = [
     ["test_guest_fim.py", "FIM and ransomware inside the VM, scheduled tasks", "22"],
     ["test_vmware_backend.py", "Isolation check, Sysmon parsing, detonation sequence", "17"],
     ["test_ai_service.py", "AI-service finder and stand-in AI service", "17"],
+    ["test_capability_rules.py", "Capability rules and the family label from malware rules", "17"],
     ["test_sigma_rules.py", "The three Sigma rules", "15"],
+    ["test_vm_launch.py", "Starting the sample from the guest Temp folder under its own name", "13"],
     ["test_vm_relay.py", "Relay of analysis-VM runs to the Monitor (sensor win10-sandbox)", "7"],
-    ["24 further files", "Office, native parsers, similarity, reports, rules, archives, ML, trace and more",
-     "192"],
-    ["Total", "37 test files", "578"],
+    ["23 further files", "Office, native parsers, similarity, reports, rules, archives, ML, trace and more",
+     "181"],
+    ["Total", "38 test files", "597"],
 ]
 def ml_blocks():
     b = [
@@ -361,7 +363,7 @@ def ch8_blocks():
               "specified. Unit and integration testing check the code and the complete pipelines. Performance and "
               "stress testing measure the trained models, the detection engines and the whole platform on real "
               "malware. All tests are automated in the tests/ folder and run in GitHub Actions on every push; "
-              "the run of 20 December 2026 gave 572 passed and 6 skipped tests."),
+              "the run of 20 December 2026 on the development machine gave 591 passed and 6 skipped tests."),
 
         ("h2", "8.1 Use Case Testing (Test Cases)"),
         ("p", "Each test case below checks one use case from Chapter 3 or one security control from Chapter 5. "
@@ -438,10 +440,12 @@ def ch8_blocks():
         ], [1.2, 3.1, 2.2]),
 
         ("h2", "8.5 Unit testing"),
-        ("p", "MalSight has 578 automated tests in 37 files, written with pytest. They test each security "
+        ("p", "MalSight has 597 automated tests in 38 files, written with pytest. They test each security "
               "control, parser, rule set and engine on its own, with crafted inputs whose correct result is "
-              "known in advance. In GitHub Actions on 20 December 2026, 572 passed and 6 were skipped; the "
-              "skipped tests need real Windows System32 files, which the Linux runner does not have. Table 8.24 "
+              "known in advance. On the development machine on 20 December 2026, 591 passed and 6 were skipped; the "
+              "skipped tests need real Windows System32 files, which the Linux machines do not have. GitHub "
+              "Actions, which also lacks the compiled VM test programs and one optional library, gave 589 "
+              "passed and 8 skipped. Table 8.24 "
               "shows where the tests are."),
         ("table", "Automated tests by file", ["Test file", "What it tests", "Tests"], UNIT, [1.8, 3.9, 0.8]),
 

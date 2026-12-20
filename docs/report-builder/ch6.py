@@ -80,6 +80,8 @@ function CORRELATE(evidence, model_probability, rules)
     one confirmed technique or self-evident finding
         on a benign or unknown verdict              -> suspicious
     contents never inspected (unknown password)     -> unknown
+    family_class <- class named by a counted malware rule (stealer,
+                    ransomware, RAT, ...), else capability profiles
     return verdict, score, attack_mappings, indicators, family_class
 """
 
@@ -170,7 +172,8 @@ procedure DETONATE(sample)                  # Mode A, approved runs only
     revert(snapshot = clean-baseline); start VM
     seed lab: 55 office files + 3 decoys in Documents, Desktop, Pictures
     before <- scan(lab, startup, tasks, hosts)  # hash, entropy, header
-    start ETW collector; run sample for the observation time
+    path <- guest Temp folder + submitted name   # else C:\\malsight
+    start ETW collector; run sample at path for the observation time
     after  <- scan(lab, startup, tasks, hosts)
     changes <- pair_renames(diff(before, after))
     export Sysmon log; if missing: note "log not collected"
@@ -211,9 +214,9 @@ def ch6_blocks():
               "it uses, the deployment environment, the tools and techniques applied, the secure coding practices "
               "followed, version control, and the final system as the analyst sees it. The testing and "
               "evaluation of the system are reported in Chapter 8."),
-        ("p", "MalSight is mostly the project's own code. Counted from Git on 20 December 2026, it has 36,099 "
-              "lines of Python written for the project, not counting 1,116 lines vendored from the EMBER2024 "
-              "extractor (thrember, Apache 2.0). There are also 8,114 lines of tests, 1,007 lines of C# for the "
+        ("p", "MalSight is mostly the project's own code. Counted from Git at commit c0b918b (20 December 2026), "
+              "it has 36,317 lines of Python written for the project, not counting 1,116 lines vendored from the "
+              "EMBER2024 extractor (thrember, Apache 2.0). There are also 8,369 lines of tests, 1,007 lines of C# for the "
               "guest event collector and the test programs, and 19 rule files (15 ransomware rules, one "
               "thresholds file and three Sigma rules). Table 6.1 shows how the Python code is divided. External "
               "tools such as capa, FLOSS, Ghidra and YARA are evidence sources: each has an internal fallback "
@@ -223,12 +226,12 @@ def ch6_blocks():
             ["Static analysis parsers and rules", "9,158", "Fallback parsers, rule sets, evidence from each "
              "source"],
             ["AI-malware lab", "4,285", "Stand-in AI service, hash-chained log, answer-to-action links"],
-            ["Dynamic analysis and VM control", "3,026", "Detonation, isolation and safety checks, in-VM FIM"],
+            ["Dynamic analysis and VM control", "3,114", "Detonation, isolation and safety checks, in-VM FIM"],
             ["ML", "2,520", "Features, trained models, SHAP"],
-            ["Monitoring", "2,514", "FIM, signed baseline, decoys, ransomware score, alerts, hand-off"],
+            ["Monitoring", "2,575", "FIM, signed baseline, decoys, ransomware score, alerts, hand-off"],
             ["Core security", "2,132", "Vault (SC-1), execution guard (SC-2), path containment (SC-3)"],
-            ["Correlation and intelligence", "2,018", "Verdict, threat score, ATT&CK, family, Sigma matcher"],
-            ["Agent", "1,174", "Which evidence source to run next, and when to stop"],
+            ["Correlation and intelligence", "2,066", "Verdict, threat score, ATT&CK, family, Sigma matcher"],
+            ["Agent", "1,188", "Which evidence source to run next, and when to stop"],
             ["Behaviour engine", "999", "Features over time windows, 15 rules, risk score"],
             ["Assessment", "450", "Sufficiency score and named gaps"],
         ], [2.2, 0.8, 3.5]),
@@ -309,7 +312,8 @@ def ch6_blocks():
             ["ReportLab / Markdown", "4.2.5 / 3.7", "PDF and HTML reports"],
             ["Jinja2 templates and CSS", "3.1.5", "Investigation page, specimen map, ATT&CK grid, live trace, "
              "light and dark themes"],
-            ["PlantUML / Graphviz", "-", "Design diagrams in this report"],
+            ["PlantUML / Graphviz / draw.io", "1.2026.10 / 2.43 / -", "Design diagrams in this report, each "
+             "also saved as an editable draw.io file"],
         ], [2.2, 1.6, 2.7]),
         ("p", "Every verdict on the investigation page names the evidence behind it, the tool and the "
               "implementation that produced it (native tool, library or internal fallback), and the SHAP "
@@ -336,7 +340,8 @@ def ch6_blocks():
             ["Dynamic analysis", "VMware Workstation 17.6.4 on Ubuntu; Windows 10 VM with no network adapter, "
              "Sysmon 15.3 (SwiftOnSecurity configuration), PowerShell script-block logging, MalSight's ETW "
              "collector, snapshot clean-baseline; isolation checked with vm-check; approval needed for each "
-             "sample; .exe, .dll and .cpl files are run, scripts are analysed statically only; detonation "
+             "sample; .exe, .dll and .cpl files are run from the guest user's Temp folder under their "
+             "submitted names, scripts are analysed statically only; detonation "
              "refused below 8 GB free disk; the VM is powered off after every run and its process checked"],
             ["Host run for VM analysis", "Docker cannot reach VMware, so for live runs the server is started on "
              "the host (python main.py serve, port 8001) with the trained models in the local data folder"],
@@ -347,14 +352,59 @@ def ch6_blocks():
             ["Start-up", "python3 tools_fetch.py, then docker compose up -d, then http://localhost:8000"],
         ], [1.5, 5.0]),
 
+        ("h3", "6.3.1 Starting the Sample in the VM, and a Comparison with ANY.RUN"),
+        ("p", "On 20 December 2026 two real samples from the evaluation set were compared with the reports of "
+              "the public sandbox ANY.RUN, whose Windows machine has internet access. Table 6.7 summarises the "
+              "comparison. MalSight's static analysis found many of the capabilities that ANY.RUN then saw at run "
+              "time, but MalSight's own VM saw little: one sample (db28d5d2) exited 0.02 s after it started, and "
+              "Umbral Stealer kept running without any network, registry or persistence activity. A review of the "
+              "43 VM runs of the evaluation showed that about half of the samples exited within nine seconds."),
+        ("table", "Two real samples in MalSight and in ANY.RUN (20 Dec 2026)", ["Sample and finding", "ANY.RUN",
+                                                                                "MalSight static",
+                                                                                "MalSight VM"], [
+            ["Umbral Stealer (d2dc0b57): verdict", "Malicious", "Malicious, score 81.46, ML 0.9999",
+             "Started, then no visible activity"],
+            ["Family", "Umbral, stealer", "YARA rule for Umbral Stealer", "-"],
+            ["Turns off Defender (T1562.001)", "Seen", "Found (Add-MpPreference)", "Not seen"],
+            ["Checks for a VM or analysis tools (T1497.001)", "Seen", "Found (VMware, VirtualBox, QEMU, Xen "
+             "strings)", "Probable reason for the quiet run"],
+            ["Hidden PowerShell, self-delete", "Seen", "Found (T1059.001, T1070.004)", "Not seen"],
+            ["Sends stolen data out", "Seen (POST to Discord)", "Found (send data to a server)", "Not possible: no "
+             "network"],
+            ["Startup persistence, hosts file, public-IP lookup", "Seen", "Not found", "Not seen"],
+            ["db28d5d2: verdict", "Malicious", "Suspicious, score 36.04, ML 0.9994", "Suspicious, score 36.66"],
+            ["Run-key persistence (T1547.001)", "Seen", "Predicted from the code", "Not seen: exited after "
+             "0.02 s"],
+        ], [2.0, 1.3, 1.8, 1.4]),
+        ("p", "Two changes followed. First, the static family label of Umbral Stealer was wrong: capa's \"send "
+              "data to a server\" matched MalSight's remote access trojan profile, although a community YARA rule "
+              "written for Umbral Stealer had fired. The correlation engine now takes the class from a "
+              "malware-specific rule that counted towards the verdict (stealer, ransomware, keylogger, clipper, "
+              "RAT or loader) before guessing from capabilities. Re-checked against all 162 stored runs, this "
+              "changed the label of Umbral's three runs only. Second, MalSight used to start every sample as "
+              "C:\\malsight\\<sample id>.exe, an unusual folder and an obviously renamed file. It now asks the "
+              "guest for the user's Temp folder and starts the sample there under its submitted name, as "
+              "ANY.RUN does; any failure falls back to the old location, and a setting turns the change off."),
+        ("p", "Both samples were run again after the change, once each. db28d5d2 still exited at once (0.05 s), "
+              "so its start location was not the reason. Umbral Stealer wrote 7 registry values under "
+              "HKLM\\SOFTWARE\\Microsoft\\Tracing\\RASAPI32, which Windows records when a program loads its "
+              "network library, where it had written none before. Neither verdict changed. With one run per "
+              "sample this does not prove that the new location caused the difference. The comparison shows "
+              "that the main reasons MalSight's VM sees less than ANY.RUN are that it has no network and that it "
+              "can be recognised as VMware. Both are deliberate or not yet addressed: a simulated internet and a "
+              "hidden VM are future work. Until then the verdict rests on the static evidence, which flagged "
+              "both samples."),
         ("h2", "6.4 Tools and Techniques"),
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "572 tests passed and 6 skipped (20 Dec 2026); the skipped tests need real System32 "
-             "files"],
+            ["pytest", "591 tests passed and 6 skipped on the development machine (20 Dec 2026); the skipped "
+             "tests need real System32 files. GitHub Actions, which also lacks the compiled VM test programs "
+             "and one optional library, gave 589 passed and 8 skipped"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
-            ["PlantUML, Graphviz", "UML, architecture and data-flow diagrams"],
+            ["PlantUML, Graphviz, draw.io", "UML, architecture and data-flow diagrams from text sources; "
+             "render_diagrams.py and svg2drawio.py turn each source into the report figure and an editable "
+             "draw.io file"],
             ["MinGW and the .NET compiler in the VM", "Inert C test programs and harmless C# test programs"],
             ["VMware Workstation, Sysmon", "Isolated analysis VM"],
         ], [2.2, 4.3]),
@@ -382,8 +432,8 @@ def ch6_blocks():
               "tests, and tests with hostile input check that pathological files cannot stall the analysis."),
 
         ("h2", "6.6 Version Control"),
-        ("p", "The project is managed with Git and hosted on GitHub (github.com/SaifAlvi0/MalSight), with 50 "
-              "commits on the main branch at the time of writing. The repository holds the application, tests, test-corpus build "
+        ("p", "The project is managed with Git and hosted on GitHub (github.com/SaifAlvi0/MalSight), with 57 "
+              "commits on the main branch at commit c0b918b (20 December 2026). The repository holds the application, tests, test-corpus build "
               "scripts, training scripts, rules, documentation and this report's generator. Samples, datasets, "
               "models, the database and secrets are excluded by .gitignore."),
         ("bullets", [
