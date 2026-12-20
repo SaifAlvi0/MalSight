@@ -154,6 +154,7 @@ class MonitorService:
     def ingest(self, session: Session, sensor_id: str, events: list[dict]) -> dict:
         sensor = self._sensor(session, sensor_id)
         sensor.last_seen = _now()
+        sensor.status = "online"        # an empty batch is the sensor's heartbeat
         detector = self.detector(sensor_id)
         alerts, stored = [], 0
         with self._lock:

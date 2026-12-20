@@ -194,6 +194,7 @@ class LocalSink:
 class Sensor:
     def __init__(self, roots: list, sink, *, key: bytes, state_dir: Path | None = None,
                  sensor_id: str | None = None, decoys: int = 2, rescan_seconds: float = 300.0,
+                 heartbeat_seconds: float = 30.0,
                  web_roots: tuple = (), handoff: bool = True, debounce: float = 0.25,
                  log=None) -> None:
         self.roots = [Path(r).resolve() for r in roots]
@@ -205,6 +206,9 @@ class Sensor:
         self.state_dir = Path(state_dir or default_state_dir())
         self.decoys = decoys
         self.rescan_seconds = rescan_seconds
+        # A quiet folder sends nothing, so the sensor checks in on its own;
+        # the server shows a sensor offline after two minutes of silence.
+        self.heartbeat_seconds = heartbeat_seconds
         self.web_roots = [Path(w).resolve() for w in web_roots]
         self.handoff_enabled = handoff
         self.debounce = debounce
@@ -278,7 +282,7 @@ class Sensor:
         for root in self.roots:
             self._observer.schedule(handler, str(root), recursive=True)
         self._observer.start()
-        for target in (self._worker, self._rescanner, self._handoff_worker):
+        for target in (self._worker, self._rescanner, self._handoff_worker, self._heartbeat):
             thread = threading.Thread(target=target, daemon=True, name="sensor-" + target.__name__)
             thread.start()
             self._threads.append(thread)
@@ -493,6 +497,21 @@ class Sensor:
         if send and events:
             self._emit(events)
         return events
+
+    def _heartbeat(self) -> None:
+        """Send an empty batch now and then, so the server knows the sensor
+        is alive while nothing changes. Errors are logged once per outage."""
+        failing = False
+        while not self._stop.wait(self.heartbeat_seconds):
+            try:
+                self.sink.send([])
+                if failing:
+                    self.log("[heartbeat] server reachable again")
+                failing = False
+            except Exception as exc:  # noqa: BLE001 - keep watching even if the server is down
+                if not failing:
+                    self.log("[warn] heartbeat failed: {0}".format(exc))
+                failing = True
 
     def _rescanner(self) -> None:
         while not self._stop.wait(self.rescan_seconds):

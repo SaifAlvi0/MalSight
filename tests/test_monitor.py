@@ -501,3 +501,42 @@ def test_a_file_dropped_during_the_incident_joins_the_ransomware_alert(
     alerts = client.get("/api/monitor/alerts").json()
     assert [a["engine"] for a in alerts] == ["ransomware"]
     assert alerts[0]["alert_id"] == reply["alert_id"]
+
+
+def test_an_idle_sensor_keeps_checking_in(tmp_path):
+    lab = tmp_path / "lab"
+    sim.create_lab(lab, files=5)
+    sink = LocalSink()
+    sensor = Sensor([lab], sink, key=sensor_key("t"), state_dir=tmp_path / "state",
+                    rescan_seconds=3600, heartbeat_seconds=0.1, log=lambda m: None)
+    sensor.prepare()
+    sensor.start()
+    try:
+        time.sleep(0.6)
+    finally:
+        sensor.stop()
+    assert not sink.events and not sink.alerts, "a heartbeat carries no events"
+    assert sink.info, "the sensor registered"
+
+
+def test_a_heartbeat_brings_an_offline_sensor_back_online(monitor_client):
+    import datetime as dt
+
+    from sqlalchemy import select
+
+    from malsight.db.models import MonitorSensor
+    from malsight.monitor import service as service_module
+
+    client, factory = monitor_client
+    assert _register(client).status_code == 200
+    with factory() as session:          # three minutes of silence
+        sensor = session.execute(select(MonitorSensor)).scalar_one()
+        sensor.last_seen = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=3)
+        session.commit()
+        assert service_module.overview(session)["sensors"][0].status == "offline"
+        session.commit()
+    beat = client.post("/api/monitor/events", headers=HEADERS,
+                       json={"sensor_id": "lab-01", "events": []})
+    assert beat.status_code == 200
+    with factory() as session:
+        assert service_module.overview(session)["sensors"][0].status == "online"
