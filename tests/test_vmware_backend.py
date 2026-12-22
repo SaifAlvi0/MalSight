@@ -159,6 +159,83 @@ class TestSysmonParsing:
                    for e in events)
         assert sum(1 for e in events if e["operation"] == "FileCreate") <= 40   # not flooded
 
+    # -- processes the sample starts through a Windows launcher -----------
+    @staticmethod
+    def _indirect_log(*extra):
+        start = [_record(1, "2026-10-26T10:00:01Z", ProcessGuid="{s}", Image=SAMPLE,
+                         CommandLine=SAMPLE, ParentProcessGuid="{explorer}", ProcessId="100")]
+        return start + list(extra)
+
+    @staticmethod
+    def _linked(events):
+        return {e["target"]: e["detail"].get("linked_via") for e in events
+                if e["operation"] == "ProcessCreate" and e["detail"].get("linked_via")}
+
+    def test_a_scheduled_task_the_sample_created_is_linked(self):
+        payload = "C:\\Users\\PC\\AppData\\Roaming\\upd.exe"
+        log = self._indirect_log(
+            _record(1, "2026-10-26T10:00:02Z", ProcessGuid="{t}", Image="C:\\Windows\\System32\\schtasks.exe",
+                    CommandLine='schtasks /create /tn upd /tr "{0}" /sc onlogon'.format(payload),
+                    ParentProcessGuid="{s}"),
+            _record(1, "2026-10-26T10:00:09Z", ProcessGuid="{u}", Image=payload, CommandLine=payload,
+                    ParentProcessGuid="{svc}", ParentImage="C:\\Windows\\System32\\svchost.exe"))
+        events, stats = vmware.sysmon_to_events(log, SAMPLE)
+        assert stats["indirect_processes"] == 1
+        assert "svchost.exe" in self._linked(events)[payload]
+
+    def test_a_service_the_sample_installed_is_linked(self):
+        binary = "C:\\ProgramData\\svcx.exe"
+        log = self._indirect_log(
+            _record(1, "2026-10-26T10:00:02Z", ProcessGuid="{c}", Image="C:\\Windows\\System32\\sc.exe",
+                    CommandLine="sc create svcx binPath= {0} start= auto".format(binary), ParentProcessGuid="{s}"),
+            _record(1, "2026-10-26T10:00:04Z", ProcessGuid="{v}", Image=binary, CommandLine=binary,
+                    ParentProcessGuid="{services}", ParentImage="C:\\Windows\\System32\\services.exe"))
+        events, _ = vmware.sysmon_to_events(log, SAMPLE)
+        assert "services.exe" in self._linked(events)[binary]
+
+    def test_a_program_the_sample_dropped_is_linked_whoever_starts_it(self):
+        dropped = "C:\\Users\\PC\\AppData\\Local\\Temp\\stage2.exe"
+        log = self._indirect_log(
+            _record(11, "2026-10-26T10:00:02Z", ProcessGuid="{s}", Image=SAMPLE, TargetFilename=dropped),
+            _record(1, "2026-10-26T10:00:05Z", ProcessGuid="{d}", Image=dropped, CommandLine=dropped,
+                    ParentProcessGuid="{explorer}", ParentImage="C:\\Windows\\explorer.exe"))
+        events, _ = vmware.sysmon_to_events(log, SAMPLE)
+        assert "wrote" in self._linked(events)[dropped]
+
+    def test_shadow_copy_deletion_through_wmi_is_linked_and_critical(self):
+        command = "vssadmin delete shadows /all /quiet"
+        log = self._indirect_log(
+            _record(1, "2026-10-26T10:00:03Z", ProcessGuid="{w}", Image="C:\\Windows\\System32\\vssadmin.exe",
+                    CommandLine=command, ParentProcessGuid="{wmi}",
+                    ParentImage="C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"))
+        events, _ = vmware.sysmon_to_events(log, SAMPLE)
+        linked = [e for e in events if e["target"] == command]
+        assert linked and linked[0]["severity"] == "critical" and "WMI" in linked[0]["detail"]["linked_via"]
+        from malsight.agent.orchestrator import _behavioural_evidence
+        items = _behavioural_evidence(sandbox.DynamicReport(backend="vmware", simulated=False, events=events))
+        shadow = [i for i in items if i["attack_technique"] == "T1490"]
+        assert shadow and "Linked to the sample" in shadow[0]["description"]
+
+    def test_windows_own_activity_is_not_linked(self):
+        log = [
+            # before the sample: even a recovery command is not the sample's
+            _record(1, "2026-10-26T10:00:00Z", ProcessGuid="{early}", Image="C:\\Windows\\System32\\vssadmin.exe",
+                    CommandLine="vssadmin delete shadows /all", ParentProcessGuid="{wmi}",
+                    ParentImage="C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"),
+        ] + self._indirect_log(
+            _record(1, "2026-10-26T10:00:05Z", ProcessGuid="{uso}", Image="C:\\Windows\\System32\\UsoClient.exe",
+                    CommandLine="usoclient.exe StartScan", ParentProcessGuid="{svc}",
+                    ParentImage="C:\\Windows\\System32\\svchost.exe"),
+            _record(1, "2026-10-26T10:00:06Z", ProcessGuid="{sc}", Image="C:\\Windows\\System32\\sc.exe",
+                    CommandLine="sc start pushtoinstall registration", ParentProcessGuid="{svc}",
+                    ParentImage="C:\\Windows\\System32\\svchost.exe"),
+            _record(1, "2026-10-26T10:00:07Z", ProcessGuid="{wq}", Image="C:\\Windows\\System32\\wbem\\WMIC.exe",
+                    CommandLine="wmic os get caption", ParentProcessGuid="{wmi}",
+                    ParentImage="C:\\Windows\\System32\\wbem\\WmiPrvSE.exe"))
+        events, stats = vmware.sysmon_to_events(log, SAMPLE)
+        assert stats["indirect_processes"] == 0 and stats["tree_processes"] == 1
+        assert not self._linked(events)
+
     def test_observed_events_become_weighted_evidence(self):
         from malsight.agent.orchestrator import _behavioural_evidence
 

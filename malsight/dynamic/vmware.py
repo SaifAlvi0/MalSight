@@ -454,13 +454,7 @@ def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
     parsed.sort(key=lambda r: r[1])
 
     sample_name = PureWindowsPath(sample_image).name.lower()
-    tree: set[str] = set()
-    for event_id, _ts, data in parsed:
-        if event_id != 1:
-            continue
-        image = data.get("Image", "").lower()
-        if image.endswith("\\" + sample_name) or data.get("ParentProcessGuid") in tree:
-            tree.add(data.get("ProcessGuid", ""))
+    tree, links = sample_tree(parsed, sample_name)
 
     events, file_writes, file_deletes = [], 0, 0
     # Timeline offsets count from the moment the sample itself started, not
@@ -485,8 +479,12 @@ def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
                 if re.search(pattern, command, re.IGNORECASE):
                     severity = level
                     break
-            events.append({**base, "category": "process", "operation": "ProcessCreate",
-                           "target": command or data.get("Image", ""), "severity": severity})
+            event = {**base, "category": "process", "operation": "ProcessCreate",
+                     "target": command or data.get("Image", ""), "severity": severity}
+            if guid in links:
+                event["detail"] = {**base["detail"], "linked_via": links[guid],
+                                   "parent": PureWindowsPath(data.get("ParentImage", "")).name}
+            events.append(event)
         elif event_id == 3:
             host = data.get("DestinationHostname") or data.get("DestinationIp", "")
             target = "{0}:{1}".format(host, data.get("DestinationPort", ""))
@@ -538,9 +536,84 @@ def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
                        "detail": {"observed": True, "writes": file_writes,
                                   "deletes": file_deletes}})
     stats = {"records": len(parsed), "tree_processes": len(tree),
+             "indirect_processes": len(links),
              "kept_events": len(events), "file_writes": file_writes,
              "file_deletes": file_deletes}
     return events, stats
+
+
+# Processes Windows starts on someone else's behalf: a child of one of these
+# has the launcher, not the sample, as its parent.
+_LAUNCHERS = {"wmiprvse.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe"}
+_GENERIC_IMAGES = {"cmd.exe", "powershell.exe", "pwsh.exe", "rundll32.exe", "regsvr32.exe",
+                   "mshta.exe", "wscript.exe", "cscript.exe", "conhost.exe"}
+_RECOVERY = re.compile(_SUSPICIOUS_COMMANDS[0][0], re.IGNORECASE)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").replace('"', "").replace("'", "")).strip().lower()
+
+
+def sample_tree(parsed: list, sample_name: str) -> tuple:
+    """The sample's processes: ``(guids, links)``.
+
+    A process belongs to the sample when its ancestry leads back to it. Some
+    processes the sample causes have a Windows launcher as their parent
+    instead: a scheduled task (svchost / taskeng), a service (services.exe),
+    or WMI (WmiPrvSE.exe, e.g. Win32_Process.Create or Win32_ShadowCopy).
+    Those are linked only on specific evidence, never on timing alone:
+
+    - **dropped**: the process runs a file a sample process wrote (Sysmon 11);
+    - **named**: its launcher is a Windows launcher and a sample process's
+      command line named it (``schtasks /tr``, ``sc create binPath=``,
+      ``wmic process call create``);
+    - **wmi recovery**: WmiPrvSE started a backup-destroying command
+      (T1490) while the sample was running.
+
+    ``links`` maps each linked process GUID to the reason, shown in the report.
+    """
+    tree: set[str] = set()
+    links: dict[str, str] = {}
+    dropped: set[str] = set()
+    commands: list[str] = []
+    started = False
+    for event_id, _ts, data in parsed:
+        guid = data.get("ProcessGuid", "")
+        if event_id == 11 and guid in tree:
+            dropped.add(data.get("TargetFilename", "").lower())
+            continue
+        if event_id != 1:
+            continue
+        image = data.get("Image", "")
+        if image.lower().endswith("\\" + sample_name) or data.get("ParentProcessGuid") in tree:
+            tree.add(guid)
+            started = True
+            commands.append(_plain(data.get("CommandLine", "")))
+            continue
+        if not started:
+            continue
+        name = PureWindowsPath(image).name.lower()
+        parent = PureWindowsPath(data.get("ParentImage", "")).name.lower()
+        command = data.get("CommandLine", "")
+        reason = None
+        if image.lower() in dropped:
+            reason = "runs {0}, a file the sample wrote".format(PureWindowsPath(image).name)
+        elif parent in _LAUNCHERS:
+            wanted = [_plain(image)]
+            if name not in _GENERIC_IMAGES:
+                wanted.append(name)
+            args = _plain(command)
+            if len(args) >= 12:
+                wanted.append(args)
+            if any(w and w in c for w in wanted for c in commands):
+                reason = "started by {0} because a sample process asked for it".format(parent)
+            elif parent == "wmiprvse.exe" and _RECOVERY.search(command):
+                reason = "backup-destroying command started through WMI while the sample ran"
+        if reason:
+            tree.add(guid)
+            links[guid] = reason
+            commands.append(_plain(command))
+    return tree, links
 
 
 def _int(value) -> int | None:

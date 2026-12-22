@@ -19,11 +19,7 @@ earlier. Say so openly: "this run was recorded on 19 December; it takes about th
    cd ~/MalSight && systemd-inhibit --what=sleep:idle --why="MalSight analysis" env MALSIGHT_DYNAMIC_BACKEND=vmware MALSIGHT_DYNAMIC_TIMEOUT=60 MALSIGHT_CAPA_TIMEOUT=180 .venv/bin/python main.py serve --host 127.0.0.1 --port 8001
    ```
    Also: Settings, Power, turn Automatic Suspend off while plugged in.
-2. **Start the Monitor sensor** in a second terminal (keep it open):
-   ```bash
-   cd ~/MalSight && .venv/bin/python main.py sensor ~/malsight-lab --server http://127.0.0.1:8001
-   ```
-   It prints `[baseline] verified ... (132 files, 12 decoys)`.
+2. (No Ubuntu sensor any more: the Monitor shows the analysis VM, sensor `win10-sandbox`, after each VM run.)
 3. Open Firefox at **http://127.0.0.1:8001**, light theme, zoom 125% (Ctrl and +).
 4. Open these **tabs** in this order, so you only click between tabs:
    - Tab 1: `http://127.0.0.1:8001/submit` (Static analysis page)
@@ -31,7 +27,7 @@ earlier. Say so openly: "this run was recorded on 19 December; it takes about th
    - Tab 3: `http://127.0.0.1:8001/run/RUN-ac493a658f3f` (PromptLock, recorded VM run)
    - Tab 4: `http://127.0.0.1:8001/run/RUN-18ae941f62a7` (real ransomware, recorded VM run)
    - Tab 5: `http://127.0.0.1:8001/monitor`
-5. Check the Monitor page says **Sensors online 1 / 1**.
+5. Check the Monitor page lists the sensor **win10-sandbox** (status `vm relay`) and the critical alert for MS-2026-BGCS0.
 6. Keep the file manager open at `~/Desktop/malware_test/`. The two zips used:
    - PromptLock: `e24fe0dd0bf8d3943d9c4282f172746af6b0787539b371e6626bdb86605ccd70.zip`
    - Ransomware for step 4 (not uploaded live): `06f6df0f5e37620beb9e3e24a8d0f7742e7d5db7d0f8c1bd4fc10a869443e4e4.zip`
@@ -114,21 +110,15 @@ completed run", and switch to **Tab 2**.
 > and how many categories agree. Entropy alone would raise false alarms on zip files and
 > Office saves; we also require the file header to be destroyed."
 
-### Step 5. Monitor mode, live (about 45 s) · Tab 5
+### Step 5. Monitor mode, the analysis VM (about 45 s) · Tab 5
 
-**Do:** show **Sensors online 1 / 1** and the baseline (132 files, 12 decoys). Then in a
-terminal run:
-```bash
-echo "defence demo" > ~/malsight-lab/defence_demo.txt
-```
-Wait a few seconds: the event appears in the **Event timeline** (the page refreshes itself).
-Afterwards you may delete the file: `rm ~/malsight-lab/defence_demo.txt` (also shows up).
+**Do:** show the sensor **win10-sandbox** (status `vm relay`) and the Alerts table.
 
 **Say:**
-> "Mode B watches a real machine instead of a sample. The sensor keeps a signed fingerprint of
-> every file and plants decoys. Every change reaches the server within seconds, and our
-> ransomware engine scores it. In our tests it caught 40 of 40 attacks by our test programs
-> with no false alarms in 40 benign runs. The monitor detects; the agent explains."
+> "Mode B is the SIEM side: alerts, an event timeline and ATT&CK mapping. Every file change
+> inside our analysis VM is checked against a signed baseline with decoys, and scored by our
+> ransomware engine. The VM has no network, on purpose, so its results arrive right after each
+> run. The monitor detects; the agent explains."
 
 **Then show the analysis VM as a sensor:** in the Alerts table, open the critical alert
 **"Ransomware behaviour on analysis VM (MS-2026-BGCS0)"**.

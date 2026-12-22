@@ -269,6 +269,9 @@ class Settings:
     # Feed the file changes of every VM run to the Monitor as sensor
     # "win10-sandbox". The VM has no network, so its changes arrive after the run.
     MONITOR_VM_RELAY: bool = _env_bool("MALSIGHT_MONITOR_VM_RELAY", True)
+    # Show only the analysis VM (sensor "win10-sandbox") on the Monitor pages.
+    # Host sensors still register and store events; they are only hidden.
+    MONITOR_VM_ONLY: bool = _env_bool("MALSIGHT_MONITOR_VM_ONLY", False)
     # Run the sample from the guest user's Temp folder under its original file
     # name, as a user who opened it from an archive would, instead of
     # C:\malsight\<sample id>.exe (an unusual folder and a renamed file).

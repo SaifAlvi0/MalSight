@@ -402,8 +402,22 @@ def get_service() -> MonitorService:
 # --------------------------------------------------------------------------
 # Read side, for the pages and the API
 # --------------------------------------------------------------------------
+def _shown_sensor_pks(session: Session) -> list[int] | None:
+    """Sensors the Monitor pages show: all, or only the analysis VM
+    (MALSIGHT_MONITOR_VM_ONLY). Nothing is deleted; others are only hidden."""
+    if not settings.MONITOR_VM_ONLY:
+        return None
+    from malsight.monitor.relay import SENSOR_ID
+    return list(session.execute(select(MonitorSensor.id).where(
+        MonitorSensor.sensor_id == SENSOR_ID)).scalars())
+
+
 def overview(session: Session) -> dict:
-    sensors = session.execute(select(MonitorSensor).order_by(MonitorSensor.last_seen.desc())).scalars().all()
+    shown = _shown_sensor_pks(session)
+    query = select(MonitorSensor).order_by(MonitorSensor.last_seen.desc())
+    if shown is not None:
+        query = query.where(MonitorSensor.id.in_(shown))
+    sensors = session.execute(query).scalars().all()
     now = _now()
     for sensor in sensors:
         seen = sensor.last_seen
@@ -413,12 +427,17 @@ def overview(session: Session) -> dict:
             sensor.status = "vm relay"     # reports after each VM run, not continuously
         elif seen and now - seen > dt.timedelta(minutes=2):
             sensor.status = "offline"
-    counts = dict(session.execute(select(MonitorAlert.status, func.count(MonitorAlert.id))
-                                  .group_by(MonitorAlert.status)).all())
-    by_severity = dict(session.execute(
-        select(MonitorAlert.severity, func.count(MonitorAlert.id))
-        .where(MonitorAlert.status != "closed").group_by(MonitorAlert.severity)).all())
-    events_total = session.execute(select(func.count(MonitorEvent.id))).scalar_one()
+    count_alerts = select(MonitorAlert.status, func.count(MonitorAlert.id))
+    count_severity = (select(MonitorAlert.severity, func.count(MonitorAlert.id))
+                      .where(MonitorAlert.status != "closed"))
+    count_events = select(func.count(MonitorEvent.id))
+    if shown is not None:
+        count_alerts = count_alerts.where(MonitorAlert.sensor_pk.in_(shown))
+        count_severity = count_severity.where(MonitorAlert.sensor_pk.in_(shown))
+        count_events = count_events.where(MonitorEvent.sensor_pk.in_(shown))
+    counts = dict(session.execute(count_alerts.group_by(MonitorAlert.status)).all())
+    by_severity = dict(session.execute(count_severity.group_by(MonitorAlert.severity)).all())
+    events_total = session.execute(count_events).scalar_one()
     return {"sensors": sensors, "alert_counts": counts, "open_by_severity": by_severity,
             "events_total": events_total}
 
@@ -427,6 +446,9 @@ def list_alerts(session: Session, *, status: str = "", limit: int = 50) -> list[
     query = select(MonitorAlert).order_by(MonitorAlert.created_at.desc()).limit(limit)
     if status:
         query = query.where(MonitorAlert.status == status)
+    shown = _shown_sensor_pks(session)
+    if shown is not None:
+        query = query.where(MonitorAlert.sensor_pk.in_(shown))
     return list(session.execute(query).scalars())
 
 
@@ -438,6 +460,9 @@ def recent_events(session: Session, *, limit: int = 100, alert_pk: int | None = 
         query = query.where(MonitorEvent.alert_pk == alert_pk)
     if sensor_pk is not None:
         query = query.where(MonitorEvent.sensor_pk == sensor_pk)
+    shown = _shown_sensor_pks(session) if alert_pk is None else None
+    if shown is not None:
+        query = query.where(MonitorEvent.sensor_pk.in_(shown))
     return list(session.execute(query).scalars())
 
 

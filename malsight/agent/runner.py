@@ -34,6 +34,13 @@ log = get_logger("malsight.runner")
 MAX_WORKERS = 2
 
 
+def default_workers() -> int:
+    """One analysis at a time on SQLite. SQLite takes one writer at a time:
+    on 19 Dec 2026 two analyses running together failed with "database is
+    locked" despite WAL and a 30 s busy timeout. PostgreSQL keeps two."""
+    return 1 if settings.is_sqlite else MAX_WORKERS
+
+
 @dataclass
 class JobState:
     run_id: str
@@ -58,7 +65,9 @@ class JobState:
 class AnalysisRunner:
     """Owns the worker pool and the in-memory view of in-flight work."""
 
-    def __init__(self, max_workers: int = MAX_WORKERS) -> None:
+    def __init__(self, max_workers: int | None = None) -> None:
+        max_workers = max_workers or default_workers()
+        self.max_workers = max_workers
         self._pool = ThreadPoolExecutor(max_workers=max_workers,
                                         thread_name_prefix="malsight-analysis")
         self._jobs: dict[str, JobState] = {}

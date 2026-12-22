@@ -32,11 +32,19 @@
   {% set online = view.sensors|selectattr('status', 'equalto', 'online')|list|length %}
   {% set relays = view.sensors|selectattr('status', 'equalto', 'vm relay')|list|length %}
   <div class="figures">
+    {% if relays and view.sensors|length == relays %}
+    <div class="figure lead">
+      <div class="figure-label">Monitored machine</div>
+      <div class="figure-value">Analysis VM</div>
+      <div class="figure-foot">{{ '{:,}'.format(view.sensors|sum(attribute='baseline_files')) }} files under baseline &middot; reports after each run</div>
+    </div>
+    {% else %}
     <div class="figure lead">
       <div class="figure-label">Sensors online</div>
       <div class="figure-value">{{ online }}<small class="muted"> / {{ view.sensors|length - relays }}</small></div>
       <div class="figure-foot">{{ '{:,}'.format(view.sensors|sum(attribute='baseline_files')) }} files under baseline{% if relays %} &middot; plus the analysis VM (reports after each run){% endif %}</div>
     </div>
+    {% endif %}
     {% for label, key, tone in [('Critical', 'critical', 'red'), ('High', 'high', 'red'), ('Medium', 'medium', 'amber')] %}
     <div class="figure tone-{{ tone }}">
       <div class="figure-label"><i aria-hidden="true"></i>{{ label }} alerts open</div>

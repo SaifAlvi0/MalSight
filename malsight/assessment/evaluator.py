@@ -356,7 +356,8 @@ def _identify_missing(evidence_items, categories_seen, expected, tools_run,
                 "statically - the configuration is probably encrypted or resolved "
                 "at runtime. Without a destination there is no network IOC to block."
             ),
-            suggested_action="Detonate with FakeNet-NG to capture the resolved destination",
+            suggested_action=("Run it in the isolated VM: Sysmon records the host names it "
+                              "tries to resolve, even though the VM has no network"),
             tool="dynamic",
         ))
 

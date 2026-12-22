@@ -137,3 +137,35 @@ def test_routine_task_updates_raise_no_location_alert(factory, new, alerts):
         fim_alerts = session.execute(select(MonitorAlert).where(MonitorAlert.engine == "fim")).scalars().all()
         assert len(fim_alerts) == alerts
         assert session.execute(select(MonitorEvent).where(MonitorEvent.path == path)).scalar_one()
+
+
+def test_vm_only_hides_host_sensors_without_deleting_them(factory, monkeypatch):
+    """MALSIGHT_MONITOR_VM_ONLY: the Monitor shows only the analysis VM; a host
+    sensor's rows stay in the database and come back when the setting is off."""
+    from malsight.config import settings
+
+    before, result = _run()
+    with factory() as session:
+        relay.relay_vm_run(session, g.monitor_relay(before, result, VSS), sample_id="MS-2026-TEST6",
+                           run_id="RUN-relay000006")
+        service = service_module.get_service()
+        service.register(session, {"sensor_id": "host-1", "hostname": "host", "baseline_digest": "ab" * 32,
+                                   "baseline_files": 10, "decoys": 2})
+        host = session.execute(select(MonitorSensor).where(MonitorSensor.sensor_id == "host-1")).scalar_one()
+        session.add(MonitorEvent(sensor_pk=host.id, event_time=service_module._now(), category="file",
+                                 action="modified", path="/lab/a.txt"))
+        service._new_alert(session, host, engine="fim", severity_="medium", score=0.5, title="host alert",
+                           summary="", attack=[], signals={}, incident={})
+        session.commit()
+
+        everything = service_module.overview(session)
+        all_events = everything["events_total"]
+        assert {s.sensor_id for s in everything["sensors"]} == {"win10-sandbox", "host-1"}
+
+        monkeypatch.setattr(settings, "MONITOR_VM_ONLY", True)
+        vm = service_module.overview(session)
+        assert [s.sensor_id for s in vm["sensors"]] == ["win10-sandbox"]
+        assert vm["events_total"] == all_events - 1
+        assert all(a.sensor.sensor_id == "win10-sandbox" for a in service_module.list_alerts(session))
+        assert all(e.sensor_pk != host.id for e in service_module.recent_events(session, limit=1000))
+        assert session.execute(select(MonitorSensor).where(MonitorSensor.sensor_id == "host-1")).scalar_one()

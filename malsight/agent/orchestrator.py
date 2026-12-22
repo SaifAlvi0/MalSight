@@ -223,8 +223,10 @@ class OrchestratorAgent:
             # The sandbox detonates Windows executables. Opening documents in
             # the analysis VM is not part of the dynamic pipeline yet, so a
             # document's investigation stays static.
+            # Drivers need a kernel-debug VM; the router already says so.
             dynamic_applicable = (decision.pipeline is not None
-                                  and decision.pipeline.name == "pe")
+                                  and decision.pipeline.name == "pe"
+                                  and state.variant != "pe-driver")
             if recommendation == "request_dynamic" and dynamic_applicable:
                 if self._maybe_dynamic(run, sample, ctx, state, pe):
                     state.iteration += 1
@@ -271,7 +273,16 @@ class OrchestratorAgent:
         # the sandbox even when the static evidence alone was enough to decide.
         # The sandbox then confirms (or contradicts) the static verdict with
         # observed behaviour - file encryption, commands, persistence.
-        if self.approved_by and not state.dynamic_done and not state.dynamic_failed \
+        if self.approved_by and state.variant == "pe-driver" and not state.dynamic_done:
+            self._step(run, Phase.DYNAMIC, "dynamic_not_applicable",
+                       rationale=("An analyst approved a live detonation ({0}), but this "
+                                  "file is a kernel driver. Running a driver needs a "
+                                  "kernel-debug-capable VM, which the analysis VM is not, "
+                                  "so the investigation stays static.").format(
+                           self.approved_by[:200]),
+                       decision="not_applicable", iteration=state.iteration)
+            run.dynamic_reason = "Not applicable: kernel driver"
+        elif self.approved_by and not state.dynamic_done and not state.dynamic_failed \
                 and decision.pipeline is not None and decision.pipeline.name == "pe":
             self._step(run, Phase.DYNAMIC, "analyst_requested_dynamic",
                        rationale=("The static evidence was sufficient, but an analyst "
@@ -281,6 +292,9 @@ class OrchestratorAgent:
                        decision="request_dynamic", iteration=state.iteration)
             if self._maybe_dynamic(run, sample, ctx, state, pe):
                 state.iteration += 1
+                # Re-weigh the record with the observed behaviour in it, so
+                # the verdict and the sufficiency score reflect the VM run.
+                state.assessment = self._assess(run, state)
 
         run.iterations = state.iteration + 1
         run.stop_reason = state.stop_reason
@@ -998,7 +1012,9 @@ def _behavioural_evidence(report) -> list:
                 " Projected from: {0}. Recorded as context only - a restatement "
                 "of a static finding that was already weighed, not an "
                 "independent observation.".format(detail["derived_from"])
-                if simulated and detail.get("derived_from") else ""),
+                if simulated and detail.get("derived_from") else
+                " Linked to the sample: {0}.".format(detail["linked_via"])
+                if detail.get("linked_via") else ""),
             confidence=0.6 if simulated else 0.9,
             weight=weight,
             direction=Direction.NEUTRAL if simulated else Direction.SUPPORTING,
