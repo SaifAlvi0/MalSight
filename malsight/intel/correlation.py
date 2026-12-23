@@ -39,6 +39,31 @@ log = get_logger("malsight.intel.correlation")
 #: data, as opposed to the synthetic bootstrap or analyst-labelled samples.
 REAL_CORPUS_SOURCES = frozenset({"ember", "ember2024"})
 
+
+def model_signal(classification) -> float:
+    """The model's score on its own decision scale, 0-1 with 0.5 = threshold.
+
+    A tree model's raw score is not a calibrated probability. The EMBER2024
+    model decides at 0.8616 (1% false alarms on validation), so a raw 0.70
+    is a benign call - yet a blend that reads 0.70 as "70% malicious" would
+    count it as evidence of malice. Mapping the threshold to 0.5 (linearly
+    on each side) keeps the model's own ranking and decision line, and makes
+    0.5 mean "on the line" in the blend, the threat score and the veto.
+    """
+    if classification is None:
+        return 0.0
+    score = float(getattr(classification, "calibrated_probability", 0.0) or 0.0)
+    threshold = getattr(classification, "decision_threshold", None)
+    try:
+        threshold = float(threshold)
+    except (TypeError, ValueError):
+        return score
+    if not 0.0 < threshold < 1.0 or abs(threshold - 0.5) < 1e-9:
+        return score
+    if score <= threshold:
+        return round(0.5 * score / threshold, 6)
+    return round(0.5 + 0.5 * (score - threshold) / (1.0 - threshold), 6)
+
 # Capability profiles used for a best-effort family-class guess. Each entry is
 # (label, required markers, supporting markers, description). A required
 # marker may list alternatives separated by "|": MalSight's fallback capa uses
@@ -157,7 +182,7 @@ def correlate(
     # ---- 4. verdict ----------------------------------------------------
     verdict, confidence, rationale = determine_verdict(
         evidence_score=breakdown["evidence_component"],
-        model_probability=(classification.calibrated_probability if classification else 0.0),
+        model_probability=model_signal(classification),
         model_source=(classification.model_source if classification else "none"),
         assessment=assessment,
         native_ratio=native_ratio,
@@ -276,7 +301,7 @@ def _score(evidence_items: list, result: CorrelationResult,
     # (d) Model probability, 0-15 (0-25 for a real-corpus model).
     model_component = 0.0
     if classification is not None:
-        model_component = model_cap * float(classification.calibrated_probability)
+        model_component = model_cap * model_signal(classification)
 
     # (e) Actionable network indicators, 0-5. A sample with a live destination
     # is immediately actionable regardless of everything else.
@@ -353,7 +378,7 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
     reasons = [
         "Evidence signal {0:.2f} (net weight {1:.1f} supporting vs {2:.1f} "
         "contradictory).".format(evidence_signal, supporting, contradictory),
-        "Model probability {0:.2f} from a '{1}' model, weighted at {2:.0%} "
+        "Model signal {0:.2f} (0.5 is the model's own decision line) from a '{1}' model, weighted at {2:.0%} "
         "because {3}.".format(
             model_probability, model_source, model_trust,
             "it was trained on a large real-world corpus and validated on a later "
@@ -385,8 +410,9 @@ def determine_verdict(*, evidence_score: float, model_probability: float,
         verdict = Verdict.BENIGN
         confidence = min(0.85, 0.45 + 0.4 * (1 - blended) * sufficiency)
         reasons.append(
-            "A model validated on a real corpus puts the probability of malice at "
-            "{0:.0%}, and the heuristic evidence is not strong enough to outweigh it; "
+            "A model validated on a real corpus scores the file well below its own "
+            "decision line (signal {0:.2f}), and the heuristic evidence is not strong "
+            "enough to outweigh it; "
             "the capabilities found are listed for review.".format(model_probability)
             if model_vetoes and threat_score >= 40 else
             "Evidence is sufficient and predominantly contradictory or "
