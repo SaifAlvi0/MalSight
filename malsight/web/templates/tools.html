@@ -158,6 +158,7 @@
         {% endfor %}
       </div>
 
+      {% if model_card.metrics.get('threshold_1pct') %}<p class="small muted">Accuracy, precision, recall and F1 are at a threshold of 0.5. MalSight uses {{ model_card.metrics.threshold_1pct }}: see <a class="link" href="/model">ML model</a> for the results at that setting.</p>{% endif %}
       <div class="notice notice-amber"><strong>How to read these numbers.</strong> {{ model_card.limitations }}</div>
 
       <dl class="kv">

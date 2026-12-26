@@ -227,10 +227,18 @@ class _RollingHash:
         return (self.h1 + self.h2 + self.h3) & 0xFFFFFFFF
 
 
+# The pure-Python ssdeep needs about 3 s per MB on repetitive data and holds
+# Python's global lock, so one padded file could stall the whole server (audit
+# F-03). Above this size only TLSH is recorded; it is native and fast.
+MAX_PYTHON_SSDEEP = 4 * 1024 * 1024
+
+
 def compute_ssdeep(data: bytes) -> tuple[str | None, str]:
     """Return ``(digest, implementation)`` in ``blocksize:hash1:hash2`` form."""
     if len(data) < 16:
         return None, "skipped_too_small"
+    if _SSDEEP_IMPL != "native" and len(data) > MAX_PYTHON_SSDEEP:
+        return None, "skipped_too_large"
 
     if _SSDEEP_NATIVE:  # pragma: no cover - depends on local install
         try:

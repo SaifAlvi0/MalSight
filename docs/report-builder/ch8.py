@@ -186,7 +186,7 @@ def ml_blocks():
             "on the test weeks, and the share of the challenge set caught.",
         ]),
         ("table", "EMBER2024, Win32 + Win64 + .NET (352,464 rows learned, 150,356 test rows)", [
-            "Model", "ROC AUC", "Accuracy", "Caught at 1% FPR", "Actual FPR", "Challenge set caught"],
+            "Model", "ROC AUC", "Accuracy (at 0.5)", "Caught at 1% FPR", "Actual FPR", "Challenge set caught"],
          ML_EMBER2024, [1.8, 0.8, 0.8, 1.0, 0.9, 1.2]),
         ("table", "EMBER2024, .NET only (353,660 rows learned, 120,000 test rows)", [
             "Model", "ROC AUC", "Caught at 1% FPR"], ML_DOTNET, [2.6, 1.6, 2.0]),
@@ -205,7 +205,11 @@ def ml_blocks():
               "ROC AUC 0.9970, 94.4% caught with 0.84% actual false alarms, and 53.4% of the challenge set. The "
               "gain is small, which suggests the model is close to what these features allow. This tuned model, "
               "with the threshold 0.8616 chosen on validation, scores every PE file uploaded to MalSight. At "
-              "threshold 0.5 its precision is 0.9829, recall 0.9645 and F1 0.9736, and its Brier score is 0.0210."),
+              "threshold 0.5 its accuracy is 0.9739, precision 0.9829, recall 0.9645 and F1 0.9736; at the deployed "
+              "threshold 0.8616 they are 0.9679, 0.9911, 0.9442 and 0.9671. Its Brier score is 0.0210. The published "
+              "tables hold every file twice, always within one split, so 150,356 test rows are 75,172 different "
+              "files; no file is in both training and test. On those files the official EMBER2024 LightGBM model, "
+              "which learned from the whole training set, does better: ROC AUC 0.9982 against 0.9970."),
         ("p", "The model has two weaknesses. Only about half of the challenge set is caught (53.4% against 94.4% of ordinary test "
               "malware): malware picked because antivirus engines missed it is also hard for a static model. For that "
               "reason the verdict is never based on the model score alone. The model also scores small unsigned "

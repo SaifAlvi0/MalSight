@@ -1,5 +1,18 @@
 # Future work
 
+> **Current list (27 December 2026).** The sections further down were written in October and are kept as
+> design notes; unpacking (UPX), EMBER training, CI and real detonation have been built since.
+>
+> 1. User login and roles; one key per sensor.
+> 2. Run every parser in a disposable container without a network.
+> 3. A test set of several hundred clean programs, as a gate before each change to the verdict rules.
+> 4. Use the official EMBER2024 model or train on the full dataset; an "uncertain" result between two thresholds.
+> 5. Repeat the 43-sample VM test (the verdict now uses what the VM saw).
+> 6. Simulated internet, user activity, longer runs, a live view and memory analysis (Volatility 3) in the VM.
+> 7. Connect the Wazuh export to a running server.
+> 8. Detect very slow encryption on a live folder; name the process that changed a file.
+> 9. Database migrations and a persistent job queue.
+
 Honest limitations of the current build, and the design for closing them.
 
 ---

@@ -39,7 +39,7 @@ from malsight.core.exceptions import MalformedSampleError, MalSightError
 from malsight.core.exec_guard import tool_inventory
 from malsight.core.ids import is_valid_sample_id
 from malsight.core.logging_conf import get_logger
-from malsight.core.security import resolve_within
+from malsight.core.security import purge_abandoned, resolve_within
 from malsight.db import repository as repo
 from malsight.db.base import SessionLocal, get_session, healthcheck, init_db
 from malsight.db.models import AnalysisRun, RunStatus
@@ -56,6 +56,7 @@ from malsight.reporting.renderers import available_formats, classification_view
 from malsight.router.analysis_router import describe_pipelines
 from malsight.tools.base import tool_catalog
 from malsight import presentation, specimen
+from malsight.web.library import register_routes as register_library_routes
 from malsight.web.monitor_routes import register_routes as register_monitor_routes
 
 log = get_logger("malsight.web")
@@ -84,6 +85,41 @@ def cross_site_reason(headers) -> str | None:
     return None
 
 
+def host_allowed(host: str | None) -> bool:
+    """Is the Host header a name MalSight is known by? (stops DNS rebinding)"""
+    if "*" in settings.ALLOWED_HOSTS:
+        return True
+    name = (host or "").strip().lower()
+    if name.startswith("["):                                  # [::1]:8000
+        name = name[1:].split("]", 1)[0]
+    elif name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    return name in settings.ALLOWED_HOSTS
+
+
+def oversized_reason(headers) -> str | None:
+    """Refuse a body by its declared size before anything parses it."""
+    kind = (headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    length = headers.get("content-length") or ""
+    size = int(length) if length.isdigit() else None
+    if kind == "application/x-www-form-urlencoded" and (size is None or size > MAX_FORM_BYTES):
+        return "Form too large"
+    if kind == "multipart/form-data" and size is not None \
+            and size > settings.MAX_UPLOAD_BYTES + 1024 * 1024:
+        return "Upload is larger than the {0} MiB limit".format(settings.MAX_UPLOAD_BYTES // 1048576)
+    return None
+
+
+MAX_FORM_BYTES = 64 * 1024
+_SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; "
+                               "form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="{0} - {1}".format(settings.APP_NAME, settings.APP_TAGLINE),
@@ -105,6 +141,10 @@ def create_app() -> FastAPI:
         (the sensor, curl, the test client) send neither header and are let
         through; the sensor API keeps its own token check.
         """
+        if not host_allowed(request.headers.get("host")):
+            log.warning("Refused unknown host name", extra={"host": request.headers.get("host", "")[:200]})
+            return JSONResponse({"detail": "Unknown host name. Open MalSight as http://localhost, or add "
+                                           "this name to MALSIGHT_ALLOWED_HOSTS."}, status_code=421)
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             reason = cross_site_reason(request.headers)
             if reason:
@@ -112,7 +152,15 @@ def create_app() -> FastAPI:
                             extra={"path": request.url.path, "reason": reason})
                 return JSONResponse({"detail": "Cross-site request refused: " + reason},
                                     status_code=403)
-        return await call_next(request)
+            too_big = oversized_reason(request.headers)
+            if too_big:
+                return JSONResponse({"detail": too_big}, status_code=413)
+        response = await call_next(request)
+        # No other site may show MalSight in a frame: a click on a hidden page
+        # could otherwise approve a detonation.
+        for name, value in _SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -134,6 +182,10 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     def _startup() -> None:
         init_db()
+        purged = purge_abandoned()
+        if purged:
+            log.warning("Shredded unsealed samples left by a killed run",
+                        extra={"folders": purged, "control": "SC-1"})
         # Runs a previous server left queued or mid-tool would otherwise show
         # "running" forever; close them honestly so they can be re-analysed.
         closed = 0
@@ -272,7 +324,7 @@ def create_app() -> FastAPI:
         per_page = 50
         context = {"request": request, "view": view, "q": q, "type": type,
                    "benign": benign == "1", "page": page, "pages": 1,
-                   "type_counts": repo.ioc_type_counts(session), "nav": "intel"}
+                   "type_counts": repo.ioc_type_counts(session), "nav": view}
         if view == "indicators":
             rows, total = repo.ioc_rollup(
                 session, search=_refang(q), ioc_type=type, include_benign=benign == "1",
@@ -446,12 +498,14 @@ def create_app() -> FastAPI:
     # Actions
     # ==================================================================
     @app.post("/upload")
-    async def upload(request: Request, file: UploadFile,
-                     analyze: str = Form("1"),
-                     archive_password: str = Form(""),
-                     dynamic: str = Form("0"),
-                     confirm_vm: str = Form(""),
-                     session: Session = Depends(get_session)):
+    def upload(request: Request, file: UploadFile,
+               analyze: str = Form("1"),
+               archive_password: str = Form(""),
+               dynamic: str = Form("0"),
+               confirm_vm: str = Form(""),
+               session: Session = Depends(get_session)):
+        # Not ``async``: opening the archive, hashing and sealing are CPU work,
+        # so FastAPI runs this in a worker thread and the site stays responsive.
         # From the Dynamic analysis page: the ticked confirmation is the
         # analyst's approval to run the file in the isolated VM.
         approved_by = None
@@ -461,7 +515,7 @@ def create_app() -> FastAPI:
                     "Tick the confirmation to run the file in the isolated VM"))
             approved_by = "{0} (dynamic analysis page)".format(_actor(request))
             analyze = "1"
-        data = await read_upload(file)
+        data = read_upload(file.file)
         filename = file.filename or "unnamed"
 
         # An encrypted malware archive is opened in memory and each member is
@@ -750,6 +804,8 @@ def create_app() -> FastAPI:
 
     # Monitoring console and sensor API (FIM, ransomware, alerts).
     register_monitor_routes(app, templates, actor=_actor, client_ip=_client_ip)
+    # Detections, Reports, Rules, ML model, indicator exports.
+    register_library_routes(app, templates)
 
     return app
 
@@ -788,12 +844,13 @@ def _wants_json(request: Request) -> bool:
 def _actor(request: Request) -> str:
     """Identify the submitter.
 
-    MalSight ships without authentication because it is designed to run on an
-    analyst workstation or inside an already-authenticated SOC network. Putting
-    a half-built login screen in front of it would imply a protection it does
-    not provide. Deploy it behind your existing SSO proxy, which is where the
-    identity header below comes from.
+    MalSight ships without a login: it listens on this computer only. Behind
+    an authenticating proxy, list the proxy in MALSIGHT_TRUSTED_PROXIES and
+    its identity header is recorded. From anyone else the header is ignored,
+    because a client could otherwise sign the audit log with any name.
     """
+    if not _from_trusted_proxy(request):
+        return "analyst"
     for header in ("x-forwarded-user", "x-remote-user", "x-auth-request-user"):
         value = request.headers.get(header)
         if value:
@@ -801,9 +858,13 @@ def _actor(request: Request) -> str:
     return "analyst"
 
 
+def _from_trusted_proxy(request: Request) -> bool:
+    return request.client is not None and request.client.host in settings.TRUSTED_PROXIES
+
+
 def _client_ip(request: Request) -> str | None:
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
+    if forwarded and _from_trusted_proxy(request):
         return forwarded.split(",")[0].strip()[:64]
     return request.client.host if request.client else None
 

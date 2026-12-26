@@ -324,18 +324,17 @@ def _initial_tags(identification: FileIdentification, hashes: HashSet) -> list:
 # ==========================================================================
 # Streaming helper for the web layer
 # ==========================================================================
-async def read_upload(upload, *, limit: int | None = None) -> bytes:
-    """Read a Starlette ``UploadFile`` with a hard byte ceiling.
+def read_upload(stream, *, limit: int | None = None) -> bytes:
+    """Read an uploaded file object with a hard byte ceiling.
 
-    Enforcing the limit during the read - rather than after - means an
-    oversized upload is abandoned mid-stream instead of being buffered in
-    full and then rejected.
+    The web layer already refuses a request whose declared size is over the
+    limit; this catches one that declared no size or a false one.
     """
     limit = limit or settings.MAX_UPLOAD_BYTES
     chunks: list[bytes] = []
     total = 0
     while True:
-        chunk = await upload.read(settings.UPLOAD_CHUNK_BYTES)
+        chunk = stream.read(settings.UPLOAD_CHUNK_BYTES)
         if not chunk:
             break
         total += len(chunk)

@@ -184,6 +184,26 @@ def snapshot(root: Path, path: Path, *, decoy: bool = False) -> FileRecord | Non
     )
 
 
+def format_broken(path: Path, kind: str) -> bool:
+    """Does a changed file keep its header but no longer end like its format?
+
+    A zip (and every .docx / .xlsx) ends with a central directory and a PDF
+    with an ``%%EOF`` marker. Encrypting everything but the first bytes, or
+    putting a fake header before ciphertext, destroys both.
+    """
+    tail = {"zip": (b"PK\x05\x06", 66_000), "pdf": (b"%%EOF", 4096)}.get(kind)
+    if tail is None:
+        return False
+    marker, length = tail
+    try:
+        with open(path, "rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - length))
+            return marker not in handle.read(length)
+    except OSError:
+        return False
+
+
 def walk(root: Path):
     """Every regular file under ``root``, skipping MalSight's own folders."""
     for directory, dirnames, filenames in os.walk(root):

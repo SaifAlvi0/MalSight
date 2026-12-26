@@ -10,7 +10,7 @@ Everything below was agreed with the students in earlier sessions.
 
 - **MalSight: Agentic Malware Analysis Architecture.** Final-year project (FYP), BS Cyber Security.
   Two students, one supervisor and one co-supervisor.
-- **FYP-II defence: 15 December 2026.** Code freeze target: about 10 December. Then rehearsal only.
+- **FYP-II defence: Monday 28 December 2026** (moved from 15 and 21 December). Rehearsal only after 27 December.
 - Repository: `https://github.com/SaifAlvi0/MalSight` (branch `main`). CI runs `pytest` on every push
   (`.github/workflows/tests.yml`, Ubuntu 24.04, Python 3.12).
 - What it does: a user uploads a suspicious file (PE, Office, PDF, script). An **orchestrator agent**
@@ -36,16 +36,17 @@ Everything below was agreed with the students in earlier sessions.
 | `malsight/dynamic/guest_fim.py` | **Mode A FIM + ransomware in the VM (13 Dec 2026):** seeds a lab (55 office files + 3 decoys) into the guest, PowerShell/C# scan before and after the sample (SHA-256, entropy, first-4-KB entropy, chi-square, header), diff + rename pairing, replay through the ransomware engine with Sysmon command lines; evidence `RansomwareBehaviour` (T1486, decisive), `DecoyFileTouched`, `RansomNoteDropped`. Guide: `docs/DYNAMIC_RANSOMWARE.md` |
 | `malsight/behaviour/`, `rules/ransomware/`, `malsight/dynamic/guest/malsight_etw.cs` | **Behaviour engine (15 Dec 2026), from the students' implementation guide:** own ETW collector in the guest (who did what to which file, measured on close), features over 5/30/120 s, encryption classes A/B/C, 15 YAML rules RDX-001..015 + `thresholds.yaml`, risk score 0-100 with confidence and breakdown. Recordings in `data/recordings/` replay deterministically. Guide: `docs/RANSOMWARE_ENGINE.md` |
 | `malsight/tools/ai_service_tool.py`, `malsight/dynamic/llm_lab.py`, `malsight/llm_engine/llmlab/` | **LLM-enabled malware (15 Dec 2026):** finds AI services and prompts for code; imitates the AI service inside the VM and links replies to actions. Guide: `docs/AI_MALWARE.md` |
-| `malsight/intel/sigma.py`, `rules/sigma/` | Three Sigma rules (T1490 recovery inhibition, ransom note, decoy touched) and a small matcher used by `tests/test_sigma_rules.py` |
-| `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend`; `CapeBackend` exists but is **not implemented** |
+| `malsight/intel/sigma.py`, `rules/sigma/` | Four Sigma rules (T1490 recovery inhibition, T1070.001 log clearing, ransom note, decoy touched) and a small matcher used by `tests/test_sigma_rules.py` |
+| `malsight/dynamic/sandbox.py` | Backends: `ProjectionBackend` (default, no execution), `VMwareBackend` (the CAPE stub was removed) |
 | `malsight/ai/investigator.py` | Local investigator, optional Anthropic investigator (`MALSIGHT_AI_BACKEND`) |
 | `malsight/core/` | `security.py` (SC-1 vault), `exec_guard.py` (SC-2), path containment (SC-3), exceptions |
-| `malsight/monitor/` | **Mode B (new, Dec 2026):** `fim.py` (baseline, HMAC signing, real type, entropy, ATT&CK location rules), `ransomware.py` (weighted detector, T1490 patterns, time to detect / files lost), `sensor.py` (watchdog watcher, decoys, HttpSink / LocalSink, hand-off), `service.py` (server side: register, ingest, alerts, hand-off to the agent), `simulator.py` (harmless ransomware simulator + benign workloads, lab folders only), `evaluate.py` (`monitor-eval`). Web: `malsight/web/monitor_routes.py`, `monitor.html`, `alert.html`. Guide: `docs/MONITORING.md` |
+| `malsight/monitor/` | **Mode B (Dec 2026):** `fim.py` (baseline, HMAC signing, real type, entropy, ATT&CK location rules), `ransomware.py` (weighted detector, T1490 patterns, time to detect / files lost), `sensor.py` (watchdog watcher, decoys, HttpSink / LocalSink, hand-off), `service.py` (server side: register, ingest, alerts, hand-off to the agent), `simulator.py` (harmless ransomware simulator + benign workloads, lab folders only), `evaluate.py` (`monitor-eval`). Web: `malsight/web/monitor_routes.py`, `monitor.html`, `alert.html`. Guide: `docs/MONITORING.md` |
 | `malsight/db/` | SQLAlchemy models and repository (PostgreSQL 16 in Docker, SQLite locally). Tables include runs, agent steps, evidence, `ExternalLookup` |
 | `malsight/web/` | FastAPI app, Jinja templates, `presentation.py`, `static/malsight.css` (light and dark themes, sidebar) |
+| `malsight/web/library.py`, `malsight/integrations/wazuh.py`, `malsight/core/commands.py`, `malsight/tools/authenticode.py` | **27 Dec 2026:** Detections, Reports, Rules and ML model pages + indicator exports (Monitor is out of the menu, still at `/monitor`); Wazuh alert export (`docs/WAZUH.md`, off by default, not yet connected to a real server); the one place for backup-destroying command patterns; real signature validation |
 | `malsight/reporting/` | Report renderers (HTML / PDF / JSON) |
 | `rules/` | YARA rules (built-in + YARA-Forge community), reputation lists |
-| `tests/` | pytest suite (Windows: 375 passed, 1 skipped; Linux: 410 passed, 6 skipped - the 6 need real System32 files, see `MALSIGHT_WIN_SYSTEM32`), `tests/static_corpus/evaluate.py` acceptance test |
+| `tests/` | pytest suite (Windows: 375 passed, 1 skipped; Linux, 27 Dec 2026: 706 passed, 6 skipped - the 6 need real System32 files, see `MALSIGHT_WIN_SYSTEM32`), `tests/static_corpus/evaluate.py` acceptance test |
 | `training/` | ML scripts: `prepare_ember2018.py`, `prepare_ember2024.py`, `download_ember2024.py`, `train_compare.py`; `training/lab/` (Docker lab image, Windows helper) |
 | `docs/` | `TRAINING_ML.md`, `VM_SETUP.md`, `TESTING_STATIC.md`, `FUTURE_WORK.md`, `report-builder/` |
 
@@ -69,10 +70,10 @@ with tabs incl. the live trace), `/run/{id}/trace`, `/agent`, `/intel`, `/audit`
 - **SC-2** `exec_guard`: no shell, binary allow-list, scrubbed environment, timeouts, and on Linux a
   per-tool memory ceiling (`prlimit`, 6 GB, `MALSIGHT_TOOL_MEMORY_MB`; Ghidra exempt).
 - **SC-3** path containment for every file path.
-- The container runs as uid 10001 (`malsight`). There is **no login and no CSRF token**; the app is
-  protected by binding to 127.0.0.1 only. (A CSRF test for an Origin / Sec-Fetch-Site check was drafted
-  on Windows in `tests/test_web_pages.py` but the check itself is **not implemented**, so that test was
-  not committed.)
+- The container runs as uid 10001 (`malsight`). There is **no login**. The app listens on 127.0.0.1,
+  refuses cross-site POSTs, refuses unknown Host names (`MALSIGHT_ALLOWED_HOSTS`, against DNS rebinding) and
+  believes `X-Forwarded-User` only from `MALSIGHT_TRUSTED_PROXIES`. Audit of 25 Dec 2026 and its fixes:
+  `reports/MalSight independent technical audit.pdf`, `tests/test_audit_fixes.py`.
 
 ## 3. Running it
 

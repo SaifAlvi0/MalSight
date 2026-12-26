@@ -43,7 +43,7 @@ _BAD_ZIP = tuple({zipfile.BadZipFile, getattr(_zip, "BadZipFile", zipfile.BadZip
 ARCHIVE_EXTENSIONS = frozenset({".zip"})
 DEFAULT_PASSWORD = "infected"
 MAX_MEMBERS = 32
-MAX_EXPANSION = 8          # total expanded size may not exceed this multiple of the cap
+MAX_EXPANSION = 2          # total expanded size may not exceed this multiple of the cap
 
 
 class ArchivePasswordError(IngestError):

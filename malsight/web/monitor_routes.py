@@ -30,6 +30,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from malsight.integrations import wazuh
 from malsight.config import settings
 from malsight.core.ids import is_valid_alert_id
 from malsight.db import repository as repo
@@ -106,6 +107,7 @@ def register_routes(app: FastAPI, templates, *, actor, client_ip) -> None:
             try:
                 result = work(session)
                 session.commit()
+                wazuh.flush_alerts(session)
                 return result
             except LookupError as exc:
                 session.rollback()
@@ -206,7 +208,7 @@ def register_routes(app: FastAPI, templates, *, actor, client_ip) -> None:
     def monitor_page(request: Request, status: str = "", session: Session = Depends(get_session)):
         view = monitor.overview(session)
         return templates.TemplateResponse("monitor.html", {
-            "request": request, "nav": "monitor", "view": view,
+            "request": request, "nav": "detections", "view": view,
             "alerts": monitor.list_alerts(session, status=status, limit=100),
             "events": monitor.recent_events(session, limit=80),
             "status": status, "statuses": ALERT_STATUSES,
@@ -223,7 +225,7 @@ def register_routes(app: FastAPI, templates, *, actor, client_ip) -> None:
             if run is not None:
                 runs[link["run_id"]] = run
         return templates.TemplateResponse("alert.html", {
-            "request": request, "nav": "monitor", "alert": alert,
+            "request": request, "nav": "detections", "alert": alert,
             "events": list(reversed(events)), "runs": runs, "statuses": ALERT_STATUSES,
         })
 

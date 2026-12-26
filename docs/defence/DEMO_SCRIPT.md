@@ -5,7 +5,7 @@ Supervisor: Mr Abdul Qadeer
 
 **Length:** about 7 minutes, shown after slide 14 ("Live demonstration").
 **Who does what:** one person drives the mouse, the other speaks. Swap at step 4 if you like.
-**What is live and what is recorded:** the static analysis (step 1) and the Monitor (step 5) run
+**What is live and what is recorded:** the static analysis (step 1) and the Detections page (step 5) run
 live. A VM run takes 3 to 4 minutes, so steps 3 and 4 open VM runs that MalSight recorded
 earlier. Say so openly: "this run was recorded on 19 December; it takes about three minutes".
 
@@ -19,15 +19,15 @@ earlier. Say so openly: "this run was recorded on 19 December; it takes about th
    cd ~/MalSight && systemd-inhibit --what=sleep:idle --why="MalSight analysis" env MALSIGHT_DYNAMIC_BACKEND=vmware MALSIGHT_DYNAMIC_TIMEOUT=60 MALSIGHT_CAPA_TIMEOUT=180 .venv/bin/python main.py serve --host 127.0.0.1 --port 8001
    ```
    Also: Settings, Power, turn Automatic Suspend off while plugged in.
-2. (No Ubuntu sensor any more: the Monitor shows the analysis VM, sensor `win10-sandbox`, after each VM run.)
+2. (No Ubuntu sensor any more: every VM run that raised something is on the Detections page.)
 3. Open Firefox at **http://127.0.0.1:8001**, light theme, zoom 125% (Ctrl and +).
 4. Open these **tabs** in this order, so you only click between tabs:
    - Tab 1: `http://127.0.0.1:8001/submit` (Static analysis page)
    - Tab 2: `http://127.0.0.1:8001/run/RUN-a117362057fe` (PromptLock, finished static run, the backup for step 1)
    - Tab 3: `http://127.0.0.1:8001/run/RUN-ac493a658f3f` (PromptLock, recorded VM run)
    - Tab 4: `http://127.0.0.1:8001/run/RUN-18ae941f62a7` (real ransomware, recorded VM run)
-   - Tab 5: `http://127.0.0.1:8001/monitor`
-5. Check the Monitor page lists the sensor **win10-sandbox** (status `vm relay`) and the critical alert for MS-2026-BGCS0.
+   - Tab 5: `http://127.0.0.1:8001/detections`
+5. Check the Detections page shows MS-2026-BGCS0 in the first row: critical, 5.12 s, 4 files lost.
 6. Keep the file manager open at `~/Desktop/malware_test/`. The two zips used:
    - PromptLock: `e24fe0dd0bf8d3943d9c4282f172746af6b0787539b371e6626bdb86605ccd70.zip`
    - Ransomware for step 4 (not uploaded live): `06f6df0f5e37620beb9e3e24a8d0f7742e7d5db7d0f8c1bd4fc10a869443e4e4.zip`
@@ -110,25 +110,16 @@ completed run", and switch to **Tab 2**.
 > and how many categories agree. Entropy alone would raise false alarms on zip files and
 > Office saves; we also require the file header to be destroyed."
 
-### Step 5. Monitor mode, the analysis VM (about 45 s) · Tab 5
+### Step 5. Detections (about 45 s) · Tab 5
 
-**Do:** show the sensor **win10-sandbox** (status `vm relay`) and the Alerts table.
+**Do:** point at the first row, MS-2026-BGCS0, then click the file name to open its investigation.
 
 **Say:**
-> "Mode B is the SIEM side: alerts, an event timeline and ATT&CK mapping. Every file change
-> inside our analysis VM is checked against a signed baseline with decoys, and scored by our
-> ransomware engine. The VM has no network, on purpose, so its results arrive right after each
-> run. The monitor detects; the agent explains."
-
-**Then show the analysis VM as a sensor:** in the Alerts table, open the critical alert
-**"Ransomware behaviour on analysis VM (MS-2026-BGCS0)"**.
-
-> "The analysis VM is monitored too. It has no network, so its sensor reports after each run.
-> This is the real ransomware from step 4: the Monitor detected it 5.1 seconds after the first
-> suspicious change, with 4 files lost, and it also caught the files it dropped in the Startup
-> folder for persistence."
-
-**Do not** run ransomware or the simulator on the laptop.
+> "This page lists every VM run in which one of our own engines raised something. The first row is the
+> real ransomware from step 4: ransomware behaviour, decoy files touched and the same note in many
+> folders. The engine would have raised the alert 5.1 seconds after the first suspicious change, with
+> 4 files lost. The VM has no network, so this is worked out from the times recorded inside the VM.
+> The Rules page shows the rules behind it, and one click opens the evidence."
 
 ### Step 6. Report (about 30 s) · Tab 2 or Tab 3
 
@@ -148,7 +139,7 @@ Then return to the slides (slide 15, limitations).
 |---|---|
 | Page does not load | Check terminal 1 is still running; if not, run the start command again (A.1), wait 10 s, reload |
 | Static analysis slow | Switch to Tab 2 (finished run) and continue; say it is the same sample |
-| Monitor shows offline | Check terminal 2; restart the sensor (A.2); it reconnects within 30 s |
+| Detections page empty | You opened the Docker version (port 8000); use port 8001 |
 | Upload refused | Check the password is `infected`; use Tab 2 instead |
 | Anything else | Use the screenshots in `docs/defence/shots/` or the backup video, and keep talking |
 

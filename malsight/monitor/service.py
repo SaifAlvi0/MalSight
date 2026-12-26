@@ -27,6 +27,7 @@ from malsight.core.ids import generate_alert_id
 from malsight.core.logging_conf import get_logger
 from malsight.db import repository as repo
 from malsight.db.models import MonitorAlert, MonitorEvent, MonitorSensor
+from malsight.integrations import wazuh
 from malsight.monitor.fim import FimEvent
 from malsight.monitor.ransomware import RansomwareDetector, severity
 
@@ -290,8 +291,8 @@ class MonitorService:
         ttd = incident.time_to_detect
         tail = ""
         if ttd is not None:
-            tail = " Detected {0:.1f} s after the first suspicious change, with {1} file(s) " \
-                   "already encrypted.".format(ttd, incident.files_lost_before_alert)
+            tail = " Detected {0:.1f} s after the first suspicious change. By then at least " \
+                   "{1} file(s) had been encrypted; a fast attack may have reached more.".format(ttd, incident.files_lost_before_alert)
         return "; ".join(parts) + "." + tail
 
     def _fim_location_alert(self, session: Session, sensor: MonitorSensor, event: FimEvent):
@@ -328,6 +329,8 @@ class MonitorService:
                            "sensor": sensor.sensor_id, "title": title[:120]})
         log.warning("Monitoring alert", extra={"alert": alert.alert_id, "engine": engine,
                                                "severity": severity_, "score": round(score, 3)})
+        if (sensor.detail or {}).get("version") != RELAY_VERSION:   # a VM run reports itself
+            wazuh.queue_alert(session, alert, sensor)
         return alert
 
     # ------------------------------------------------------------------

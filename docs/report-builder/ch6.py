@@ -295,7 +295,10 @@ def ch6_blocks():
         ("p", "The web application offers the pages and the JSON API in Table 6.3. The sensor API is the only "
               "part meant to be called by another machine."),
         ("table", "Web pages and JSON API", ["Method and path", "Purpose"], [
-            ["GET /, /submit, /samples, /agent, /intel, /search, /audit, /system", "Console pages"],
+            ["GET /, /submit, /dynamic, /samples, /reports, /detections, /rules, /model, /intel, /search, /audit, "
+             "/system", "Console pages"],
+            ["GET /intel/export/{csv, json, stix, navigator}", "Indicators as CSV, JSON or STIX 2.1; ATT&CK "
+             "Navigator layer"],
             ["POST /upload", "Submit a file or encrypted zip"],
             ["GET /run/{run_id}, /run/{run_id}/trace, /run/{run_id}/ai-case", "Investigation page, live trace, AI "
              "case"],
@@ -433,17 +436,17 @@ def ch6_blocks():
               "repacked or new family gets a category and an Unknown family. Static capabilities are "
               "possibilities, not observed actions, and the report labels the layer of each indicator. Without "
               "a network in the VM, botnet, worm and banking categories can only be reached from strings and "
-              "capabilities. A further gap was found during the same review: dynamic events are linked to the "
-              "sample's own process tree, so a program that the sample starts through WMI, the Task Scheduler or "
-              "a service, or a dropped or injected program, is not yet linked back to it. Linking these "
-              "launches is the next step; it is not built."),
+              "capabilities. The same review found that a program the sample starts through WMI, the Task "
+              "Scheduler or a service was not linked back to it, because Windows is then its parent. It is now "
+              "linked on specific evidence only: it runs a file the sample wrote, a command of the sample named "
+              "it, or WMI started a command that destroys backups. Replaying the 131 recorded VM runs added no "
+              "link: the rule raises no false links, but no recorded sample used these routes either."),
         ("h2", "6.4 Tools and Techniques"),
         ("table", "Development tools", ["Tool", "Use"], [
             ["Visual Studio Code, Claude Code", "Editing, refactoring and code review"],
             ["Git, GitHub, GitHub Actions", "Version control and continuous integration (tests on every push)"],
-            ["pytest", "637 tests in 40 files. Development machine (20 Dec 2026): 631 passed, 6 skipped, because they need "
-             "real Windows System32 files. GitHub Actions run 50636395356 on commit fcbf26d: 629 passed, 8 skipped, the same 6 plus "
-             "one that needs the VM test programs built and one that needs the optional tlsh library"],
+            ["pytest", "712 tests in 46 files. Development machine (27 Dec 2026): 706 passed, 6 skipped, because they need "
+             "real Windows System32 files"],
             ["Docker, Docker Compose", "Reproducible deployment with all native tools"],
             ["PlantUML, Graphviz, draw.io", "UML, architecture and data-flow diagrams from text sources; "
              "render_diagrams.py and svg2drawio.py turn each source into the report figure and an editable "
@@ -518,8 +521,14 @@ def ch6_blocks():
               "technique supported by weighted evidence in kill-chain order, with the number of samples that "
               "showed it."),
         ("figure", str(Path(IMG) / "attack.png"), "ATT&CK coverage across all analysed samples", 6.3),
-        ("h3", "6.7.5 Monitoring Console and Alert Page"),
-        ("p", "The Monitor page shows the sensors, the open alerts and a timeline of file events. Figure 6.16 "
+        ("h3", "6.7.5 Detections and Monitoring Pages"),
+        ("p", "The Detections page lists every VM run in which one of MalSight's engines raised something, with "
+              "the findings, rules, ATT&CK techniques, time to detect and files lost, and links to the "
+              "investigation. The Rules page shows the rules behind them and how often each one fired. With "
+              "MALSIGHT_WAZUH_EXPORT set, verdicts and detections are also written as JSON lines, with a rule file "
+              "that ranks them, for a Wazuh agent to read. This export is tested against the rule file but has not "
+              "yet been connected to a running Wazuh server."),
+        ("p", "The Monitor page (/monitor) serves the folder sensors. It shows the sensors, the open alerts and a timeline of file events. Figure 6.16 "
               "and Figure 6.17 were taken on 20 December 2026 during a run of the project's harmless ransomware "
               "simulator against a 120-file lab folder watched by the sensor. The alert came 0.36 s after the "
               "first suspicious change, with one file encrypted before it. The alert page explains which signals "

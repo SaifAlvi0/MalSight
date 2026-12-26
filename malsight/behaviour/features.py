@@ -9,17 +9,12 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from malsight.behaviour.telemetry import Telemetry, norm
+from malsight.core.commands import normalise, recovery_options, shadow_copies
 from malsight.monitor.fim import real_type
-from malsight.monitor.ransomware import KNOWN_EXTENSIONS
+from malsight.monitor.ransomware import ENCODED, KNOWN_EXTENSIONS, TEXT_CEILING
 
 WINDOWS = (5, 30, 120)                 # burst, main, slow and stealthy
 
-_SHADOW = re.compile(r"vssadmin(\.exe)?\s+(delete\s+shadows|resize\s+shadowstorage)|"
-                     r"wmic(\.exe)?\s+shadowcopy\s+delete|"
-                     r"wbadmin(\.exe)?\s+delete\s+(catalog|systemstatebackup|backup)|"
-                     r"Win32_ShadowCopy.{0,80}(Delete|Remove)", re.I | re.S)
-_RECOVERY = re.compile(r"bcdedit(\.exe)?\s+/set\s+\S+\s+(recoveryenabled\s+no|bootstatuspolicy\s+"
-                       r"ignoreallfailures)|reagentc(\.exe)?\s+/disable", re.I)
 _SERVICE = re.compile(r"\b(net1?(\.exe)?\s+stop|sc(\.exe)?\s+(stop|config\s+\S+\s+start=\s*disabled)|"
                       r"taskkill(\.exe)?\s+.*/im)\b", re.I)
 _LLM_HOST = re.compile(r"(^|\.)(api\.openai\.com|openai\.azure\.com|api\.anthropic\.com|"
@@ -74,6 +69,14 @@ def content_change(before, m: dict, th: dict) -> set:
     if kind == "data" and before.entropy < th["entropy_jump_baseline"] \
             and 0 < m["random_blocks"] < m["blocks"]:
         flags.add("INTERMITTENT_BLOCKS")
+    # A header that was kept or faked (audit F-06): "text" as random as
+    # ciphertext, or a document that became one base64 string. A document that
+    # turned into a zip is left alone: archivers do that, and whether the zip
+    # is complete cannot be told from these measurements.
+    if before.real_type not in ("data", "empty") and kind == "text" and (
+            m["entropy"] >= TEXT_CEILING or (ENCODED[0] <= m["entropy"] <= ENCODED[1] and (
+                "ENTROPY_JUMP" in flags or before.real_type != "text"))):
+        flags.update(("MAGIC_LOST", "ENCRYPTED"))
     # Encrypted: the format is gone and the content looks random somewhere -
     # everywhere, at the start, in some blocks, or clearly more than before.
     # Compressed files keep a valid header, so they never get here.
@@ -254,8 +257,9 @@ class FactBuilder:
 
     def _command(self, e) -> None:
         text = e.data.get("command", "")
-        for kind, pattern in (("shadow", _SHADOW), ("recovery", _RECOVERY), ("service", _SERVICE)):
-            if pattern.search(text):
+        for kind, hit in (("shadow", shadow_copies(text)), ("recovery", recovery_options(text)),
+                          ("service", _SERVICE.search(normalise(text)))):
+            if hit:
                 self.add(e.ts, kind, text[:300], [e.id])
         lowered = norm(text)
         for f in self.facts:

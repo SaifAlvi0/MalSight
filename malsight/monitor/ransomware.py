@@ -42,6 +42,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from malsight.core.commands import RECOVERY_INHIBITION, recovery_inhibition  # noqa: F401 - re-exported
 from malsight.monitor.fim import COMPRESSED_FORMATS, FimEvent
 
 WEIGHTS = {
@@ -78,28 +79,8 @@ KNOWN_EXTENSIONS = frozenset({
     ".png", ".gif", ".mp3", ".mp4", ".html", ".md", ".py", ".c", ".h",
 })
 
-# T1490 Inhibit System Recovery: the commands ransomware runs before (or
-# while) encrypting, so the victim cannot roll back.
-RECOVERY_INHIBITION = (
-    (re.compile(r"vssadmin(\.exe)?\s+(delete\s+shadows|resize\s+shadowstorage)", re.I),
-     "vssadmin deletes or shrinks shadow copies"),
-    (re.compile(r"wmic(\.exe)?\s+shadowcopy\s+delete", re.I), "wmic deletes shadow copies"),
-    (re.compile(r"Win32_ShadowCopy.{0,80}(Delete|Remove)", re.I | re.S),
-     "WMI/PowerShell deletes shadow copies"),
-    (re.compile(r"bcdedit(\.exe)?\s+/set\s+\S+\s+(recoveryenabled\s+no|"
-                r"bootstatuspolicy\s+ignoreallfailures)", re.I),
-     "bcdedit disables Windows recovery"),
-    (re.compile(r"wbadmin(\.exe)?\s+delete\s+(catalog|systemstatebackup|backup)", re.I),
-     "wbadmin deletes the backup catalog"),
-    (re.compile(r"reagentc(\.exe)?\s+/disable", re.I), "reagentc disables the recovery agent"),
-)
 _NOTE_NAME = re.compile(r"(readme|read_me|decrypt|restore|recover|ransom|how.?to|help|"
                         r"instruction|!!!|unlock)", re.I)
-
-
-def recovery_inhibition(text: str) -> list[str]:
-    """T1490 commands found in a command line or script text."""
-    return [why for pattern, why in RECOVERY_INHIBITION if pattern.search(text or "")]
 
 
 def encryption_strength(event: FimEvent) -> float:
@@ -121,7 +102,7 @@ def encryption_strength(event: FimEvent) -> float:
     before = event.before
     random_looking = max(after.entropy, after.head_entropy) >= HIGH_ENTROPY
     if after.real_type != "data":
-        return 0.0
+        return _disguised_encryption(event)
     if not random_looking:
         if before is not None and before.real_type not in ("data", "empty") \
                 and after.entropy - before.entropy >= INTERMITTENT_JUMP:
@@ -133,6 +114,34 @@ def encryption_strength(event: FimEvent) -> float:
             and after.entropy - before.entropy >= 1.5:
         return 1.0
     return 0.5
+
+
+# Text cannot carry this much entropy: 95 printable characters allow at most
+# 6.57 bits/byte, and real text stays near 4-5.
+TEXT_CEILING = 7.0
+# base64 of random bytes measures 5.9-6.1 bits/byte; ordinary text does not.
+ENCODED = (5.8, 6.3)
+
+
+def _disguised_encryption(event: FimEvent) -> float:
+    """Encryption that keeps or fakes a file header (audit F-06, 25 Dec 2026).
+
+    An existing file, changed in place, whose header still looks fine but
+    whose content does not fit it: "text" as random as ciphertext (the first
+    bytes were left alone), or a document that became one long base64 string.
+    A kept or faked zip / PDF header is caught by the sensor, which checks
+    that a changed zip or PDF is still complete (``fim.format_broken``).
+    """
+    before, after = event.before, event.after
+    if before is None or event.action != "modified" or before.real_type in ("data", "empty"):
+        return 0.0
+    if after.real_type == "text":
+        if after.entropy >= TEXT_CEILING:
+            return 1.0
+        rose = after.entropy - before.entropy >= INTERMITTENT_JUMP
+        return 1.0 if ENCODED[0] <= after.entropy <= ENCODED[1] and (
+            rose or before.real_type != "text") else 0.0
+    return 0.0
 
 
 def entropy_only(event: FimEvent) -> bool:

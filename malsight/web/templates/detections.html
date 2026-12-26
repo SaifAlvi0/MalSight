@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge, severity_badge, technique_link %}
+{% block title %}Detections &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Detections</h1>
+    <p class="sub">What MalSight's own engines caught while samples ran in the isolated VM: ransomware, touched decoy files, ransom notes and AI-driven commands</p>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Detections by VM run</h2>
+    <span class="meta">{{ rows|length }} of {{ runs }} VM run{{ '' if runs == 1 else 's' }} raised one, newest first</span>
+  </div>
+  {% if rows %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr>
+        <th>Sample</th><th>Severity</th><th>What was detected</th><th>ATT&amp;CK</th>
+        <th class="r">Detected after</th><th class="r">Files lost</th><th>Verdict</th><th>When (UTC)</th>
+      </tr></thead>
+      <tbody>
+        {% for d in rows %}
+        <tr>
+          <td>
+            <a href="/run/{{ d.run_id }}#behaviour" class="name truncate">{{ d.file }}</a>
+            <div class="mono xsmall muted">{{ d.sample_id }}{% if d.family %}<span class="sans"> &middot; {{ d.family }}</span>{% endif %}</div>
+          </td>
+          <td class="nowrap">{{ severity_badge(d.severity) }}</td>
+          <td>
+            {% if d.findings %}<div>{{ d.findings|join(', ') }}</div>{% endif %}
+            {% if d.rules %}<div class="xsmall muted">{% for r in d.rules %}<span title="{{ r.name }}" class="mono">{{ r.id }}</span>{% if not loop.last %} {% endif %}{% endfor %}</div>{% endif %}
+          </td>
+          <td class="small">{% for t in d.techniques[:5] %}{{ technique_link(t) }} {% endfor %}</td>
+          <td class="r num nowrap">{{ '%.2f s'|format(d.time_to_detect) if d.time_to_detect is not none else '—' }}</td>
+          <td class="r num">{{ d.files_lost if d.files_lost is not none else '—' }}</td>
+          <td>{{ verdict_badge(d.verdict) }}</td>
+          <td class="small muted nowrap">{{ d.when.strftime('%Y-%m-%d %H:%M') if d.when else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>Nothing detected yet</strong>Run a sample in the VM from <a class="link" href="/dynamic">Dynamic analysis</a>.</div>
+  {% endif %}
+</section>
+<p class="small muted mt-12">
+  The VM has no network, so runs are scored when they finish. "Detected after" and "Files lost" are worked out
+  from the times recorded inside the VM: how soon the engine would have raised the alert, and how many files were encrypted by then.
+</p>
+{% endblock %}

@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Iterable, Sequence
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from malsight.core.ids import (
@@ -863,6 +863,17 @@ def _ioc_match(term: str):
                func.lower(Ioc.defanged_value).like(pattern))
 
 
+def file_name_domain():
+    """Rows stored before 27 Dec 2026 whose "domain" is a source file name
+    such as panicking.rs. Hidden, not deleted: the evidence stays as it was."""
+    return or_(
+        and_(Ioc.ioc_type == "domain", Ioc.context == "Domain recovered from strings",
+             or_(*(Ioc.value.like("%." + ext) for ext in ("rs", "md", "sh"))),
+             Ioc.value.not_like("%.%.%")),
+        # Windows rewrites this task of its own during almost every VM run.
+        and_(Ioc.ioc_type == "filepath", Ioc.value.like("%SoftwareProtectionPlatform/SvcRestartTask")))
+
+
 def ioc_rollup(session: Session, *, search: str = "", ioc_type: str = "",
                include_benign: bool = False, limit: int = 100,
                offset: int = 0) -> tuple[list[dict], int]:
@@ -872,6 +883,7 @@ def ioc_rollup(session: Session, *, search: str = "", ioc_type: str = "",
     stmt = (select(Ioc.ioc_type, Ioc.value, func.max(Ioc.defanged_value), samples,
                    func.max(Ioc.confidence), func.min(Ioc.created_at),
                    func.max(Ioc.created_at), benign)
+            .where(~file_name_domain())
             .group_by(Ioc.ioc_type, Ioc.value))
     if search:
         stmt = stmt.where(_ioc_match(search))
@@ -896,7 +908,7 @@ def ioc_rollup(session: Session, *, search: str = "", ioc_type: str = "",
 def ioc_type_counts(session: Session) -> dict:
     rows = session.execute(
         select(Ioc.ioc_type, func.count(func.distinct(Ioc.value)))
-        .where(Ioc.is_benign_known.is_(False))
+        .where(Ioc.is_benign_known.is_(False)).where(~file_name_domain())
         .group_by(Ioc.ioc_type)
         .order_by(func.count(func.distinct(Ioc.value)).desc())
     ).all()

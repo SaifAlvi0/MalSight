@@ -193,6 +193,10 @@ def correlate(
     # *does*. When independent tools confirm the same malicious behaviour,
     # that observation may not be vetoed by a structural score.
     behaviour = corroborated_behaviour(evidence_items)
+    behaviour["trusted_publisher"] = (
+        classification is not None and model_signal(classification) < 0.5
+        and any(_get(i, "key") == "pe.authenticode" and _get(i, "value") == "verified"
+                for i in evidence_items))
     breakdown["corroborated"] = behaviour
     verdict, confidence, rationale = _apply_corroboration(
         behaviour, verdict, confidence, rationale, result, breakdown)
@@ -593,7 +597,8 @@ def corroborated_behaviour(evidence_items: list) -> dict:
         if severity < 2 or technique not in _INTENT_TECHNIQUES:
             continue
         tool = str(_get(item, "source_tool", "") or "")
-        entry = techniques.setdefault(technique, {"sources": set(), "top": 0})
+        entry = techniques.setdefault(technique, {"sources": set(), "top": 0, "observed": False})
+        entry["observed"] |= _get(item, "source_component") == "dynamic"
         entry["sources"].add(_SOURCE_FAMILY.get(tool, tool))
         entry["top"] = max(entry["top"], severity)
 
@@ -602,6 +607,8 @@ def corroborated_behaviour(evidence_items: list) -> dict:
                  if len(entry["sources"]) >= 2 and entry["top"] >= 3}
     return {
         "techniques": confirmed,
+        # Was any of it seen happening in the VM, or only read from the file?
+        "observed": any(entry["observed"] for t, entry in techniques.items() if t in confirmed),
         "high_impact": sorted(t for t in confirmed if t in _HIGH_IMPACT_TECHNIQUES),
         "self_evident": sorted(set(self_evident)),
         "decisive": [label for keys, label in _DECISIVE_COMBINATIONS if keys <= present],
@@ -651,6 +658,19 @@ def _apply_corroboration(behaviour: dict, verdict: str, confidence: float,
         rationale += overruled + (" However, the file contains {0}. That combination is decisive on its own, "
                       "so the verdict is malicious.").format(
                           "; and ".join(behaviour["decisive"]))
+    elif verdict != Verdict.MALICIOUS and len(confirmed) >= 2 \
+            and behaviour["high_impact"] and behaviour.get("trusted_publisher") \
+            and not behaviour.get("observed"):
+        # Administration and security tools can do what malware does: Sysmon
+        # was called malicious (audit F-08). What the code is able to do, in an
+        # unchanged file from a verified publisher that the model also calls
+        # benign, deserves a look but does not prove intent. Behaviour seen in
+        # the VM still does.
+        floor, verdict, confidence = 40.0, Verdict.SUSPICIOUS, max(confidence, 0.6)
+        rationale += overruled + (" Independent tools agree on {0}, so it is at least suspicious. It is not called "
+                      "malicious, because the file is unchanged since a verified publisher signed it, "
+                      "the model scores it as benign, and none of this was seen happening.").format(
+                          described)
     elif verdict != Verdict.MALICIOUS and len(confirmed) >= 2 and behaviour["high_impact"]:
         floor, verdict, confidence = 55.0, Verdict.MALICIOUS, max(confidence, 0.75)
         rationale += overruled + (" However, independent tools agree on {0} malicious behaviours, including "

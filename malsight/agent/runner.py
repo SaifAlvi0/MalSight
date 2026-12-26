@@ -28,6 +28,7 @@ from malsight.core.security import vault
 from malsight.db import repository as repo
 from malsight.db.base import SessionLocal
 from malsight.db.models import RunStatus
+from malsight.integrations import wazuh
 
 log = get_logger("malsight.runner")
 
@@ -120,6 +121,7 @@ class AnalysisRunner:
             job.message = "Verdict: {0} (threat score {1:.0f})".format(
                 run.verdict, run.threat_score)
             job.error = run.error
+            wazuh.export_run(session, job.run_id)
         except Exception as exc:  # noqa: BLE001 - the pool must never swallow this silently
             log.exception("Analysis job failed", extra={"run_id": job.run_id})
             job.status = "failed"

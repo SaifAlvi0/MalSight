@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "base.html" import verdict_badge %}
-{% block title %}Threat intelligence &middot; {{ app_name }}{% endblock %}
+{% block title %}{{ {'attack': 'ATT&CK matrix', 'similar': 'Similar samples', 'families': 'Malware families'}.get(view, 'Indicators') }} &middot; {{ app_name }}{% endblock %}
 
 {% macro sample_cell(s) -%}
   {%- set run = s.latest_run -%}
@@ -10,18 +10,23 @@
 {%- endmacro %}
 
 {% block content %}
+{% set heads = {
+  'indicators': ('Indicators', 'Web addresses, files, registry keys and wallets recovered from all samples. Review them before blocking: they come from strings inside malware'),
+  'attack': ('ATT&CK matrix', 'The attacker techniques MalSight found, by tactic, across all samples'),
+  'similar': ('Similar samples', 'Files that are nearly the same as another file already analysed'),
+  'families': ('Malware families', 'The family where a family-specific signature matched, otherwise the category')} %}
 <div class="page-head">
   <div>
-    <h1>Threat intelligence</h1>
-    <p class="sub">What all the analyses add up to: shared indicators, techniques, related samples and families</p>
+    <h1>{{ heads[view][0] }}</h1>
+    <p class="sub">{{ heads[view][1] }}</p>
   </div>
+  {% if view == 'indicators' %}
+  <div class="toolbar"><span class="small muted">Export</span>
+    <a class="btn btn-sm" href="/intel/export/csv">CSV</a><a class="btn btn-sm" href="/intel/export/json">JSON</a><a class="btn btn-sm" href="/intel/export/stix">STIX 2.1</a></div>
+  {% elif view == 'attack' %}
+  <div class="toolbar"><a class="btn btn-sm" href="/intel/export/navigator">Export for ATT&amp;CK Navigator</a></div>
+  {% endif %}
 </div>
-
-<nav class="tabs" aria-label="Intelligence views">
-  {% for key, label in [('indicators', 'Indicators'), ('attack', 'ATT&CK coverage'), ('similar', 'Similar samples'), ('families', 'Families')] %}
-  <a class="tab" href="/intel?view={{ key }}" {% if view == key %}aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</nav>
 
 {% if view == 'indicators' %}
 <!-- ======================= indicators ======================= -->

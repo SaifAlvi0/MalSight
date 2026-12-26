@@ -31,6 +31,7 @@ Supporting helpers
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import os
@@ -344,6 +345,49 @@ def assert_not_web_readable(path: Path) -> None:
 # ==========================================================================
 # Quarantine vault
 # ==========================================================================
+LIVE_PREFIX = "malsight_live_"
+
+
+def purge_abandoned(folder: Path | None = None) -> int:
+    """Shred unsealed samples left by a MalSight process that was killed.
+
+    :meth:`QuarantineVault.materialize_bytes` cleans up in a ``finally``
+    block, which a kill or a power cut skips: live samples stayed on disk for
+    days (audit F-04). Called at every start. Only folders named after a
+    process that no longer runs are touched. Returns how many were removed.
+    """
+    removed = 0
+    for path in Path(folder or tempfile.gettempdir()).glob(LIVE_PREFIX + "*"):
+        owner = path.name[len(LIVE_PREFIX):].split("_", 1)[0]
+        if path.is_symlink() or not path.is_dir() or not owner.isdigit() or _alive(int(owner)):
+            continue
+        for item in path.iterdir():
+            if item.is_symlink() or not item.is_file():
+                continue
+            with contextlib.suppress(OSError):
+                with open(item, "r+b") as handle:
+                    handle.write(b"\x00" * min(item.stat().st_size, 8 * 1024 * 1024))
+                item.unlink()
+        with contextlib.suppress(OSError):
+            path.rmdir()
+            removed += 1
+    return removed
+
+
+def _alive(pid: int) -> bool:
+    if pid == os.getpid():
+        return True
+    try:
+        if os.name == "nt":                 # os.kill(pid, 0) would end the process there
+            return True
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 class QuarantineVault:
     """Owns the on-disk lifecycle of defanged samples (SC-1 + SC-3)."""
 
@@ -447,7 +491,8 @@ class QuarantineVault:
         themselves - a payload unpacked from a vaulted sample in memory."""
         if not name or _SAFE_NAME_RE.search(name):
             raise SecurityViolation("Unsafe temp-file name: {0!r}".format(name))
-        tmpdir = tempfile.mkdtemp(prefix="malsight_work_")
+        # The process id lets a later start recognise folders whose owner died.
+        tmpdir = tempfile.mkdtemp(prefix="{0}{1}_".format(LIVE_PREFIX, os.getpid()))
         target = Path(tmpdir) / (name + suffix)
         sample_id = name
         try:

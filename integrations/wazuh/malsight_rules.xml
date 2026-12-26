@@ -1,0 +1,78 @@
+<!--
+  Wazuh rules for MalSight (docs/WAZUH.md).
+  Copy to /var/ossec/etc/rules/malsight_rules.xml on the Wazuh manager.
+  Ids 100500-100529 are in the range Wazuh reserves for local rules.
+  Levels: 12 and above are "high importance" in Wazuh.
+-->
+<group name="malsight,">
+
+  <rule id="100500" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="integration">^malsight$</field>
+    <description>MalSight event</description>
+  </rule>
+
+  <!-- Final verdicts -->
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="malsight.kind">^verdict$</field>
+    <description>MalSight analysed $(malsight.file): $(malsight.verdict)</description>
+  </rule>
+  <rule id="100502" level="7">
+    <if_sid>100501</if_sid>
+    <field name="malsight.verdict">^suspicious$</field>
+    <description>MalSight: $(malsight.file) is suspicious (score $(malsight.threat_score))</description>
+  </rule>
+  <rule id="100503" level="12">
+    <if_sid>100501</if_sid>
+    <field name="malsight.verdict">^malicious$</field>
+    <description>MalSight: $(malsight.file) is malicious (score $(malsight.threat_score))</description>
+  </rule>
+
+  <!-- What the engines saw in the analysis VM -->
+  <rule id="100510" level="7">
+    <if_sid>100500</if_sid>
+    <field name="malsight.kind">^detection$</field>
+    <description>MalSight VM run of $(malsight.file): $(malsight.findings)</description>
+  </rule>
+  <rule id="100511" level="10">
+    <if_sid>100510</if_sid>
+    <field name="malsight.severity">^high$</field>
+    <description>MalSight VM run of $(malsight.file): $(malsight.findings)</description>
+  </rule>
+  <rule id="100512" level="13">
+    <if_sid>100510</if_sid>
+    <field name="malsight.severity">^critical$</field>
+    <description>MalSight VM run of $(malsight.file): $(malsight.findings)</description>
+  </rule>
+  <rule id="100513" level="14">
+    <if_sid>100512</if_sid>
+    <field name="malsight.findings">Ransomware behaviour</field>
+    <description>MalSight: $(malsight.file) behaved as ransomware in the analysis VM</description>
+    <mitre><id>T1486</id></mitre>
+  </rule>
+  <rule id="100514" level="13">
+    <if_sid>100512</if_sid>
+    <field name="malsight.findings">AI reply executed</field>
+    <description>MalSight: $(malsight.file) ran commands written by an AI service</description>
+    <mitre><id>T1059</id></mitre>
+  </rule>
+
+  <!-- Folder monitor (file integrity and live ransomware alerts) -->
+  <rule id="100520" level="7">
+    <if_sid>100500</if_sid>
+    <field name="malsight.kind">^monitor_alert$</field>
+    <description>MalSight monitor on $(malsight.host): $(malsight.title)</description>
+  </rule>
+  <rule id="100521" level="11">
+    <if_sid>100520</if_sid>
+    <field name="malsight.severity">^high$</field>
+    <description>MalSight monitor on $(malsight.host): $(malsight.title)</description>
+  </rule>
+  <rule id="100522" level="14">
+    <if_sid>100520</if_sid>
+    <field name="malsight.severity">^critical$</field>
+    <description>MalSight monitor on $(malsight.host): $(malsight.title)</description>
+  </rule>
+
+</group>

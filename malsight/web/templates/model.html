@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}ML model &middot; {{ app_name }}{% endblock %}
+{% macro pct(v, d=1) %}{{ ('%.' ~ d ~ 'f%%')|format(v * 100) if v is not none else '—' }}{% endmacro %}
+
+{% block content %}
+{% set m = card.metrics or {} %}
+<div class="page-head">
+  <div>
+    <h1>Machine-learning model</h1>
+    <p class="sub">How the model that scores Windows programs was built, how well it does, and where it is weak</p>
+  </div>
+</div>
+
+<div class="stack">
+{% if points %}
+<section class="panel">
+  <div class="panel-head"><h2>Results on later weeks it never saw</h2>
+    <span class="meta">ROC AUC {{ m.roc_auc }} &middot; {{ '{:,}'.format(m.test_rows or 0) }} test rows</span></div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Setting</th><th class="r">Threshold</th><th class="r">Malware caught</th><th class="r">False alarms</th>
+        <th class="r">Accuracy</th><th class="r">Alerts that are real, 1 in 10 malicious</th><th class="r">1 in 100 malicious</th></tr></thead>
+      <tbody>
+        {% for p in points %}
+        <tr>
+          <td>{% if p.used %}<strong>{{ p.name }}</strong>{% else %}{{ p.name }}{% endif %}</td>
+          <td class="r num">{{ '%.4f'|format(p.threshold) }}</td>
+          <td class="r num">{{ pct(p.caught) }}</td><td class="r num">{{ pct(p.false_alarms, 2) }}</td>
+          <td class="r num">{{ pct(p.accuracy) }}</td>
+          <td class="r num">{{ pct(p.precision[0.1], 0) }}</td><td class="r num">{{ pct(p.precision[0.01], 0) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="panel-note mt-12">The score is not a probability: MalSight reads it against its threshold. The last two columns show why the
+    model is one piece of evidence and not the verdict. When malware is rare, even a low false-alarm rate produces many false alerts.</p>
+</section>
+{% endif %}
+
+<div class="grid-main-aside">
+  <section class="panel">
+    <div class="panel-head"><h2>What the model relies on most</h2><span class="meta">across all samples</span></div>
+    {% if importances %}{% set peak = importances[0].importance or 1 %}
+    <ul class="rows">
+      {% for f in importances %}
+      <li><div class="between"><span class="small truncate">{{ f.label }}</span><span class="num small muted">{{ '%.4f'|format(f.importance) }}</span></div>
+        <div class="meter mt-8"><span style="width: {{ (100 * f.importance / peak)|round(1) }}%"></span></div></li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty">Available once a model is trained</div>{% endif %}
+  </section>
+  <div class="stack">
+    <section class="panel">
+      <div class="panel-head"><h2>Model card</h2></div>
+      <div class="panel-body">
+        <dl class="kv">
+          {% for label, value in [('Model', card.model_name), ('Type', card.estimator), ('Dataset', m.dataset), ('Features', m.features),
+            ('Rows learned from', m.training_rows), ('Rows for choosing the threshold', m.validation_rows), ('Evaluation', m.evaluation),
+            ('Brier score', m.brier), ('Hard "challenge" files caught', m.challenge_pe_only_caught_at_1pct)] %}
+          {% if value not in (none, '') %}<div><dt>{{ label }}</dt><dd>{{ '{:,}'.format(value) if value is number and value > 999 else value }}</dd></div>{% endif %}
+          {% endfor %}
+        </dl>
+      </div>
+    </section>
+    {% if card.limitations %}
+    <section class="panel"><div class="panel-head"><h2>Known limits</h2></div><div class="panel-body small">{{ card.limitations }}</div></section>
+    {% endif %}
+  </div>
+</div>
+</div>
+{% endblock %}

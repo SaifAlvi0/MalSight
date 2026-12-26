@@ -403,8 +403,12 @@ def ch5_blocks():
              "taken from the guest", "Pass"],
             ["VM isolation", "vm-check on the hardened VM reports it safe; a VM with a network adapter or shared "
              "folder is refused", "Pass"],
-            ["Full test suite", "631 passed and 6 skipped on the development machine (20 Dec 2026), the skipped tests need "
-             "real Windows System32 files; GitHub Actions run 50636395356 on commit fcbf26d: 629 passed, 8 skipped", "Pass"],
+            ["Host name check", "A request that names an unknown host is refused, which stops DNS rebinding", "Pass"],
+            ["Upload of a padded archive", "A 61 KB zip that expands to 60 MB is taken in 6.8 s while other pages "
+             "answer at once; before the fix a 21 KB zip blocked the server for 157 s", "Pass"],
+            ["Unsealed samples", "Samples left by a killed analysis are shredded at the next start", "Pass"],
+            ["Full test suite", "706 passed and 6 skipped on the development machine (27 Dec 2026); the skipped tests "
+             "need real Windows System32 files", "Pass"],
         ], [1.4, 3.9, 1.2]),
 
         ("h2", "5.10 Compliance and Regulatory Considerations"),

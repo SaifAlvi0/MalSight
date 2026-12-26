@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 from malsight.config import settings
+from malsight.core.commands import log_clearing, normalise, recovery_inhibition
 from malsight.core.exceptions import MalSightError, ToolError
 from malsight.dynamic import guest_fim, llm_lab
 from malsight.core.logging_conf import get_logger
@@ -370,8 +371,6 @@ class Vmrun:
 # 3. Sysmon -> events
 # ==========================================================================
 _SUSPICIOUS_COMMANDS = (
-    (r"vssadmin(\.exe)?\s+delete\s+shadows|wmic(\.exe)?\s+shadowcopy\s+delete|"
-     r"bcdedit(\.exe)?.*recoveryenabled\s+no|wbadmin(\.exe)?\s+delete", "critical"),
     (r"schtasks(\.exe)?\s+/create|sc(\.exe)?\s+create", "high"),
     (r"powershell(\.exe)?.*(-enc|-encodedcommand|downloadstring|iex)", "high"),
     (r"reg(\.exe)?\s+add.*\\run", "high"),
@@ -475,10 +474,16 @@ def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
         if event_id == 1:
             command = data.get("CommandLine", "")
             severity = "low" if process.lower() == sample_name else "medium"
-            for pattern, level in _SUSPICIOUS_COMMANDS:
-                if re.search(pattern, command, re.IGNORECASE):
-                    severity = level
-                    break
+            if recovery_inhibition(command):
+                severity = "critical"
+            elif log_clearing(command):
+                severity = "high"
+            else:
+                plain = normalise(command)
+                for pattern, level in _SUSPICIOUS_COMMANDS:
+                    if re.search(pattern, plain, re.IGNORECASE):
+                        severity = level
+                        break
             event = {**base, "category": "process", "operation": "ProcessCreate",
                      "target": command or data.get("Image", ""), "severity": severity}
             if guid in links:
@@ -547,7 +552,6 @@ def sysmon_to_events(xml_records: list, sample_image: str) -> tuple:
 _LAUNCHERS = {"wmiprvse.exe", "svchost.exe", "services.exe", "taskeng.exe", "taskhostw.exe"}
 _GENERIC_IMAGES = {"cmd.exe", "powershell.exe", "pwsh.exe", "rundll32.exe", "regsvr32.exe",
                    "mshta.exe", "wscript.exe", "cscript.exe", "conhost.exe"}
-_RECOVERY = re.compile(_SUSPICIOUS_COMMANDS[0][0], re.IGNORECASE)
 
 
 def _plain(text: str) -> str:
@@ -607,7 +611,7 @@ def sample_tree(parsed: list, sample_name: str) -> tuple:
                 wanted.append(args)
             if any(w and w in c for w in wanted for c in commands):
                 reason = "started by {0} because a sample process asked for it".format(parent)
-            elif parent == "wmiprvse.exe" and _RECOVERY.search(command):
+            elif parent == "wmiprvse.exe" and recovery_inhibition(command):
                 reason = "backup-destroying command started through WMI while the sample ran"
         if reason:
             tree.add(guid)
@@ -1112,6 +1116,34 @@ def check_vm_disk(vmx: str, min_free_gb: float = MIN_FREE_GB) -> None:
                             "free at least {1} GB before running samples.".format(free, min_free_gb))
 
 
+def _export_sysmon(vm, guest_log: str, host_log: str, report, *, others: bool) -> list:
+    """Sysmon's records, or none when the log cannot be read any more.
+
+    Seven of 55 real samples (19-20 Dec 2026) left the log unreadable, and
+    everything else the run had recorded was thrown away with it. The other
+    recorders are independent, so their results are kept, and the missing log
+    is reported as an event of its own. With nothing else recorded the run has
+    failed, as before.
+    """
+    try:
+        vm.run("C:\\Windows\\System32\\wevtutil.exe", "epl", SYSMON_CHANNEL, guest_log)
+        vm.copy_out(guest_log, host_log)
+        return records_from_evtx(host_log)
+    except Exception as exc:  # noqa: BLE001 - a damaged .evtx raises many kinds
+        if not others:
+            raise exc if isinstance(exc, (ToolError, MalSightError)) else MalSightError(
+                "The Sysmon log could not be read: {0}".format(exc)) from exc
+        _require_guest(vm)
+        report.artifacts["sysmon_error"] = str(exc)[:200]
+        report.events.append({
+            "source": "malsight", "event_code": "log", "category": "process",
+            "process": None, "pid": None, "result": "UNAVAILABLE", "offset_ms": 0,
+            "operation": "EventLogUnavailable", "severity": "medium",
+            "target": "The Sysmon log could not be read after the sample ran",
+            "detail": {"observed": True}})
+        return []
+
+
 def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, guest_log: str) -> None:
     check_vm_disk(vm.vmx)
     started = time.monotonic()
@@ -1159,9 +1191,8 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
                 _require_guest(vm)
             ai_result = llm_lab.stop(vm, workdir, report) if ai else None
             fim_after = _guest_fim_scan(vm, workdir, guest_fim.SCAN_AFTER) if fim_ready else None
-            vm.run("C:\\Windows\\System32\\wevtutil.exe", "epl", SYSMON_CHANNEL, guest_log)
-            vm.copy_out(guest_log, host_log)
-            records = records_from_evtx(host_log)
+            records = _export_sysmon(vm, guest_log, host_log, report,
+                                     others=bool(collected) or fim_after is not None)
             events, stats = sysmon_to_events(records, guest_sample)
             report.events.extend(events)
             report.artifacts["sysmon"] = stats
@@ -1171,7 +1202,11 @@ def _detonate_once(vm, vault, ctx, report, snapshot: str, guest_sample: str, gue
                 _behaviour_analyse(collected, records, fim_ready, guest_sample, report)
             if ai_result:
                 _llm_analyse(vm, vault, workdir, ai_result, records, collected, ctx, guest_sample, report)
-            if not stats["records"]:
+            if report.artifacts.get("sysmon_error"):
+                report.artifacts["warning"] = (
+                    "The Sysmon log could not be read after the run ({0}). The file scan and the "
+                    "file-event collector still count.").format(report.artifacts["sysmon_error"])
+            elif not stats["records"]:
                 report.artifacts["warning"] = (
                     "The Sysmon log was empty. Is Sysmon installed and running in the "
                     "'{0}' snapshot?".format(snapshot))

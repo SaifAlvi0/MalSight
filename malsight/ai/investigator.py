@@ -585,6 +585,8 @@ class AnthropicInvestigator(LocalInvestigator):
 
     def investigate(self, ctx: InvestigationContext) -> list:
         local = super().investigate(ctx)
+        for insight in local:           # written by MalSight, not by the language model
+            insight.backend = "local"
 
         if not settings.ANTHROPIC_API_KEY:
             local.insert(0, Insight(
@@ -629,6 +631,11 @@ class AnthropicInvestigator(LocalInvestigator):
                 dropped.append((str(entry.get("title", ""))[:80], invented))
                 continue
             grounded = [k for k in entry.get("grounded_in", []) if k in valid_keys]
+            # Rule 1, enforced: a statement that names no real evidence item
+            # ("this file is clean, whitelist it") is not passed on.
+            if not grounded:
+                dropped.append((str(entry.get("title", ""))[:80], ["no evidence cited"]))
+                continue
             insights.append(Insight(
                 kind=entry.get("kind", "summary"),
                 title=str(entry.get("title", ""))[:190],
@@ -644,13 +651,13 @@ class AnthropicInvestigator(LocalInvestigator):
             insights.append(Insight(
                 kind="verification",
                 title="Model statements removed (deterministic check)",
-                body=("{0} insight(s) from the language model named ATT&CK techniques that "
-                      "no evidence item supports and were removed: {1}.").format(
+                body=("{0} insight(s) from the language model were removed because they cite "
+                      "no evidence item, or name ATT&CK techniques that none supports: {1}.").format(
                     len(dropped), "; ".join("'{0}' ({1})".format(t, ", ".join(ids))
                                            for t, ids in dropped)),
                 confidence=1.0, backend="local", order=len(insights),
             ))
-            log.warning("Dropped LLM insights with unsupported techniques",
+            log.warning("Dropped unsupported LLM insights",
                         extra={"dropped": len(dropped)})
 
         if not any(i.backend == "anthropic" for i in insights):

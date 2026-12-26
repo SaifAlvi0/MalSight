@@ -70,6 +70,17 @@ class Settings:
 
     HOST: str = _env("MALSIGHT_HOST", "127.0.0.1")
     PORT: int = _env_int("MALSIGHT_PORT", 8000)
+    # Names a browser may use to reach MalSight. Any other Host header is
+    # refused, which stops DNS rebinding: a web page whose own domain is
+    # pointed at 127.0.0.1. Add this computer's name or address when sensors
+    # or browsers on other machines connect to it ("*" turns the check off).
+    ALLOWED_HOSTS: frozenset = frozenset(
+        h.strip().lower() for h in _env("MALSIGHT_ALLOWED_HOSTS",
+                                        "localhost,127.0.0.1,::1").split(",") if h.strip())
+    # Reverse proxies whose X-Forwarded-User / X-Forwarded-For are believed.
+    # Empty: those headers are ignored, because any client can send them.
+    TRUSTED_PROXIES: frozenset = frozenset(
+        h.strip() for h in _env("MALSIGHT_TRUSTED_PROXIES", "").split(",") if h.strip())
 
     # Used for session/CSRF signing. A generated ephemeral key means sessions
     # do not survive a restart - acceptable for dev, flagged loudly in prod.
@@ -269,6 +280,9 @@ class Settings:
     # Feed the file changes of every VM run to the Monitor as sensor
     # "win10-sandbox". The VM has no network, so its changes arrive after the run.
     MONITOR_VM_RELAY: bool = _env_bool("MALSIGHT_MONITOR_VM_RELAY", True)
+    # Write verdicts and detections as JSON lines for a Wazuh agent (docs/WAZUH.md).
+    WAZUH_EXPORT: bool = _env_bool("MALSIGHT_WAZUH_EXPORT", False)
+    WAZUH_LOG: str = _env("MALSIGHT_WAZUH_LOG", str(DATA_DIR / "logs" / "wazuh-alerts.json"))
     # Show only the analysis VM (sensor "win10-sandbox") on the Monitor pages.
     # Host sensors still register and store events; they are only hidden.
     MONITOR_VM_ONLY: bool = _env_bool("MALSIGHT_MONITOR_VM_ONLY", False)

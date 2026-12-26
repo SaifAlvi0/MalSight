@@ -91,7 +91,8 @@ def test_pages_render(client, path):
 def test_navigation_lists_every_section(client):
     html = client.get("/").text
     for label in ("Dashboard", "Static analysis", "Dynamic analysis", "Investigations",
-                  "Monitor", "Threat intelligence", "Audit logs", "System"):
+                  "Reports", "Detections", "Rules", "ML model", "ATT&amp;CK matrix", "Malware families",
+                  "Indicators", "Similar samples", "Audit logs", "System", "API"):
         assert ">{0}</span></a>".format(label) in html
 
 

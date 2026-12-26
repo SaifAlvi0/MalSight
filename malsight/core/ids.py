@@ -3,7 +3,7 @@
 Sample identifiers follow the ``MS-YYYY-XXXXX`` convention required by the
 architecture.  ``XXXXX`` is drawn from a Crockford-style base32 alphabet
 (digits plus uppercase letters, minus I/L/O/U) using :mod:`secrets`, giving
-28^5 == 17.2 million values per year with no ambiguous glyphs - important for
+32^5 == 33.5 million values per year with no ambiguous glyphs - important for
 identifiers that get read aloud in a SOC handover or typed from a PDF report.
 """
 from __future__ import annotations

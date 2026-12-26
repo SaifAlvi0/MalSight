@@ -354,17 +354,19 @@ ch.value_axis.minimum_scale = 0
 ch.value_axis.maximum_scale = 100
 ch.category_axis.tick_labels.font.size = Pt(16)
 bullets(s, 8.6, 1.95, 4.1, 4.6, [
-    ("Data: ", "352,464 Windows programs learned; later weeks for testing"),
+    ("Data: ", "176,000 different Windows programs learned, 75,172 later ones for testing"),
     ("Deployed: ", "tuned XGBoost, ROC AUC 0.997, 94.4% caught at 1% false alarms (actual 0.84%)"),
     ("Honest method: ", "split by time, threshold from validation, test used once"),
     ("Challenge set: ", "harder, evasive samples: 50.4% of PE caught"),
     ("Real malware: ", "50 of 52 programs above the threshold"),
-    ("Limitation: ", "small unsigned programs score high")], size=13)
+    ("Limits: ", "the official model, trained on 13x more files, reaches 0.998; signed malware 66% caught")], size=13)
 footer(s)
 notes(s, "Five model types were trained on EMBER2024, split by time. XGBoost catches the most "
          "malware at one percent false alarms, 94.4 percent after tuning. The threshold comes from "
-         "validation weeks only, and the test set was used once. One limitation we report: small "
-         "unsigned programs score high, likely dataset bias, so the evidence can overrule the model. "
+         "validation weeks only, and the test set was used once. The published tables hold every file twice, so we "
+         "quote different files, not rows; no file is in both training and test. Accuracy at the setting we use is "
+         "96.8 percent. We also compared with the official EMBER2024 model on the same files: it is better, 0.998 "
+         "against 0.997, because it learned from about thirteen times more files. Signed malware is our weak spot: 66 percent caught. "
          "The challenge set is much harder: 50.4 percent of its Windows programs are caught. "
          "Logistic regression and the neural net learned from a 100,000-row sample.")
 
@@ -437,7 +439,8 @@ bullets(s, 0.6, 1.85, 6.0, 3.6, [
     ("Intermittent encryption: ", "header lost and entropy up by 1.5 bits (LockFile style)"),
     ("Same new extension, same note ", "in many folders"),
     ("Decoy (canary) file touched: ", "the strongest single signal"),
-    ("Recovery inhibition (T1490): ", "vssadmin, wmic shadowcopy, bcdedit, wbadmin")], size=14)
+    ("Recovery inhibition (T1490): ", "vssadmin, wmic, diskshadow, bcdedit, wbadmin"),
+    ("Disguised encryption: ", "header kept or faked, or base64 output; slow attacks can still get through")], size=14)
 data = CategoryChartData()
 data.categories = ["MalSight engine", "Entropy only"]
 data.add_series("False alarms in 40 benign runs", (0, 30))
@@ -556,7 +559,7 @@ text(s, 0.9, 4.28, 6.8, 2.3, [[("Category for 39 and family for 26 of 53 threats
       ("a 69 MB signed program and a 274-byte script", {})]], size=14)
 rect(s, 8.2, 4.1, 4.5, 2.55, fill=TINT)
 text(s, 8.5, 4.28, 4.0, 2.3, [[("Also measured", {"bold": True, "color": INK, "size": 17})],
-     "631 tests pass, 6 skipped (CI: 629 / 8)",
+     "706 tests pass, 6 skipped",
      "195 / 195 static acceptance checks",
      "21 / 21 AI-malware lab runs correct"], size=14)
 footer(s)
@@ -572,7 +575,7 @@ title(s, "Live demonstration", "Demo")
 steps = [("1", "Static analysis", "Upload PromptLock's encrypted zip; watch the agent choose tools live"),
          ("2", "Verdict", "Malicious 83/100, decisive finding, ATT&CK, SHAP explanation"),
          ("3", "Dynamic analysis", "VM run: 50 AI requests caught by the stand-in AI service"),
-         ("4", "Monitor", "Real ransomware VM run replayed as sensor win10-sandbox: critical alert after 5.1 s"),
+         ("4", "Detections", "Real ransomware in the VM: detected 5.1 s into the attack, 4 files lost, 507 encrypted"),
          ("5", "Report", "Export the PDF report")]
 for i, (k, h, d) in enumerate(steps):
     y = 1.85 + i * 0.95
@@ -585,7 +588,7 @@ text(s, 0.85, 6.43, 11.6, 0.44, "A VM run takes about 3 to 4 minutes: we show a 
      size=13, color=SLATE, anchor=MSO_ANCHOR.MIDDLE)
 footer(s)
 notes(s, "Now a short live demonstration. I will upload PromptLock, show the agent working, the verdict, "
-         "the recorded VM run with the AI requests, and the Monitor alert for a real ransomware run. "
+         "the recorded VM run with the AI requests, and the Detections page for a real ransomware run. "
          "If anything fails, we have a backup video.")
 
 # ---------------------------------------------------------------- 14 limitations
@@ -597,16 +600,17 @@ text(s, 0.9, 2.05, 5.5, 4.4, [[("Limitations", {"bold": True, "color": RED, "siz
      "VMware can be recognised; about half of the 43 VM runs ended within 9 s",
      "Some ransomware needs the attacker's password (Qilin, The Gentlemen): static detection only",
      "For 7 of 55 real samples the event log could not be collected; the verdict rests on static evidence",
-     "ML: 50.4% on the challenge set; small unsigned programs score high",
-     "Family names: only 2 independently labelled samples so far"], size=14)
+     "ML: 50.4% on the challenge set; signed malware 66%",
+     "Very slow encryption and plain deletion are not detected; no user login",
+     "Families: only 2 independently labelled samples"], size=13)
 rect(s, 6.9, 1.85, 5.8, 4.75, fill=TINT)
 text(s, 7.2, 2.05, 5.3, 4.4, [[("Future work", {"bold": True, "color": INK, "size": 18})],
      "Simulated internet (INetSim) and a VM that is harder to recognise",
      "Live event streaming from the VM over an isolated network, with a token per sensor and TLS",
-     "Link programs started through WMI, Task Scheduler or services back to the sample",
      "Linux and Android analysis pipelines",
-     "Keep a missing event log as evidence; a live view of each VM run",
-     "SIEM forwarding (Wazuh)"], size=14)
+     "A live view of each VM run",
+     "Connect the Wazuh export (built, with rules) to a running Wazuh server",
+     "User login and roles; train on the full dataset"], size=14)
 footer(s)
 notes(s, "We state our limits openly. The VM has no network, some ransomware needs an attacker "
          "password, and some malware recognises the virtual machine; about half of the 43 VM runs ended "
@@ -618,7 +622,7 @@ s = slide_base(dark=True)
 text(s, 0.6, 1.6, 12, 1.0, "MalSight investigates, runs safely, detects and explains", size=36,
      color=WHITE, bold=True)
 for i, (v, l) in enumerate([("53 / 55", "real malware flagged"), ("43", "real samples run in the VM"),
-                            ("0.997", "ML ROC AUC"), ("0 / 40", "ransomware false alarms")]):
+                            ("0.997", "ML ROC AUC"), ("0 / 40", "false alarms, simulated work")]):
     stat(s, 0.6 + i * 3.1, 3.0, 2.9, v, l, color=AMBER, vsize=44, dark=True)
 text(s, 0.6, 5.6, 12, 0.8, "Thank you. Questions?", size=30, color=WHITE, bold=True)
 notes(s, "To conclude: MalSight investigates a file like an analyst, runs it safely in an isolated VM, "

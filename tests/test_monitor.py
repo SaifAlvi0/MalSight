@@ -445,7 +445,7 @@ def test_handoff_seals_the_file_and_queues_the_agent(monitor_client, monkeypatch
 def test_monitor_page_renders_empty_and_in_navigation(monitor_client):
     client, _ = monitor_client
     html = client.get("/monitor", headers={"accept": "text/html"}).text
-    assert "No alerts" in html and ">Monitor</span></a>" in html
+    assert "No alerts" in html and ">Detections</span></a>" in html
     assert client.get("/alert/AL-2026-ZZZZZ", headers={"accept": "text/html"}).status_code == 404
 
 

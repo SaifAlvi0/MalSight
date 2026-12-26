@@ -44,7 +44,8 @@ _HIGH_SIGNAL_CATEGORIES = frozenset({
 _HIGH_SIGNAL_THRESHOLD = 3.0
 
 
-def structural_evidence(pe: PEStructure, source_tool: str, implementation: str) -> list:
+def structural_evidence(pe: PEStructure, source_tool: str, implementation: str,
+                        signature=None) -> list:
     """Full structural evidence set for a parsed PE."""
     items: list[dict] = []
     if not pe.parsed:
@@ -65,7 +66,7 @@ def structural_evidence(pe: PEStructure, source_tool: str, implementation: str) 
     items.extend(_import_evidence(pe))
     items.extend(_export_evidence(pe))
     items.extend(_tls_evidence(pe))
-    items.extend(_misc_evidence(pe))
+    items.extend(_misc_evidence(pe, signature))
 
     for item in items:
         item["source_tool"] = source_tool
@@ -484,10 +485,32 @@ def _tls_evidence(pe: PEStructure) -> list:
     )]
 
 
-def _misc_evidence(pe: PEStructure) -> list:
+def _misc_evidence(pe: PEStructure, signature=None) -> list:
     items: list[dict] = []
 
-    if pe.has_signature:
+    if pe.has_signature and signature is not None and signature.status == "verified":
+        items.append(evidence(
+            "signature", "pe.authenticode", "verified",
+            description=(
+                "The digital signature is genuine: the file is unchanged since {0} signed it, and "
+                "the certificate leads to a trusted root. That says who made the file, not that it "
+                "is harmless."
+            ).format(signature.publisher or "its publisher"),
+            confidence=0.95, weight=1.2, direction=Direction.CONTRADICTORY,
+            context={"publisher": signature.publisher},
+        ))
+    elif pe.has_signature and signature is not None and signature.status == "broken":
+        items.append(evidence(
+            "signature", "pe.signature_broken", "does not match",
+            description=(
+                "The file carries a digital signature that does not belong to it: the signed hash "
+                "does not match the content. Either the program was changed after it was signed, or "
+                "the signature was copied from another file."
+            ),
+            confidence=0.95, weight=1.5, direction=Direction.SUPPORTING, severity="medium",
+            attack_technique="T1036.001",
+        ))
+    elif pe.has_signature:
         items.append(evidence(
             "signature", "pe.authenticode", "present",
             description=(

@@ -47,6 +47,7 @@ from malsight.ml import explain as explain_module
 from malsight.ml.classifier import get_classifier
 from malsight.ml.ember2024 import EMBER2024_SCHEMA, ember_input_provenance
 from malsight.ml.ember2024 import active_engine as active_ember2024
+from malsight.core.commands import log_clearing, recovery_inhibition
 from malsight.router import analysis_router
 from malsight.tools import base as tool_base
 from malsight.tools.api_intel import capability_api_names
@@ -1044,8 +1045,10 @@ def _technique_for_event(event: dict) -> str | None:
         return "T1543.003"
     if "schtasks" in target:
         return "T1053.005"
-    if "vssadmin" in target or "delete shadows" in target:
+    if recovery_inhibition(target) or "delete shadows" in target:
         return "T1490"
+    if log_clearing(target):
+        return "T1070.001"
     if "lsass" in target:
         return "T1003.001"
     if "login data" in target or "credential" in target:

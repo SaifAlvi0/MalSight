@@ -37,10 +37,12 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from malsight.monitor.fim import (
+    format_broken,
     EXECUTABLE_FORMATS,
     SCRIPT_EXTENSIONS,
     SKIP_DIRS,
@@ -95,7 +97,8 @@ def plant_decoys(root: Path, *, per_folder: int = 2, max_folders: int = 10) -> s
     decoys' paths relative to ``root`` (existing decoys are kept as they are)."""
     root = Path(root)
     folders = [root] + sorted(p for p in root.iterdir()
-                              if p.is_dir() and p.name not in SKIP_DIRS)[:max_folders - 1]
+                              if p.is_dir() and not p.is_symlink()   # never outside the root
+                              and p.name not in SKIP_DIRS)[:max_folders - 1]
     planted = set()
     for folder in folders:
         for name in DECOY_NAMES[:per_folder]:
@@ -191,6 +194,10 @@ class LocalSink:
 # --------------------------------------------------------------------------
 # The sensor
 # --------------------------------------------------------------------------
+SEND_BATCH = 2000          # events per request (the server takes 5,000)
+MAX_UNSENT = 100_000       # kept while the server is unreachable; oldest dropped first
+
+
 class Sensor:
     def __init__(self, roots: list, sink, *, key: bytes, state_dir: Path | None = None,
                  sensor_id: str | None = None, decoys: int = 2, rescan_seconds: float = 300.0,
@@ -226,6 +233,8 @@ class Sensor:
         self._handed: set[str] = set()
         self._handoff_queue: queue.Queue = queue.Queue()
         self.stats = {"events": 0, "batches": 0, "handoffs": 0, "rescans": 0}
+        self._send_lock = threading.Lock()
+        self._unsent: deque = deque(maxlen=MAX_UNSENT)
 
     # -- baseline ---------------------------------------------------------
     def _baseline_path(self, root: Path) -> Path:
@@ -329,6 +338,10 @@ class Sensor:
         record = snapshot(root, path, decoy=getattr(self.state.get(str(path)), "decoy", False))
         if record is not None:
             record.path = str(path)
+            before = self.state.get(str(path))
+            if before is not None and before.sha256 != record.sha256 \
+                    and format_broken(path, record.real_type):
+                record.real_type = "data"
         return record, root
 
     def _finish(self, event: FimEvent | None) -> FimEvent | None:
@@ -415,12 +428,30 @@ class Sensor:
         for event in events:
             payload.append({"kind": "file", "fim": event.to_dict()})
             payload.extend(self._inspect(event))
-        try:
-            self.sink.send(payload)
-            self.stats["events"] += len(payload)
-            self.stats["batches"] += 1
-        except Exception as exc:  # noqa: BLE001 - keep watching even if the server is down
-            self.log("[warn] could not send {0} event(s): {1}".format(len(payload), exc))
+        self._deliver(payload)
+
+    def _deliver(self, payload: list[dict]) -> None:
+        """Send events, oldest first, keeping what the server did not take.
+
+        The sensor's own state has already moved on, so a batch dropped here
+        would never be reported again: a change made while the server was
+        unreachable was lost for good (audit F-12, 25 Dec 2026). The queue is
+        in memory; a full rescan at the next start covers a sensor restart.
+        """
+        with self._send_lock:
+            self._unsent.extend(payload)
+            while self._unsent:
+                batch = [self._unsent[i] for i in range(min(len(self._unsent), SEND_BATCH))]
+                try:
+                    self.sink.send(batch)
+                except Exception as exc:  # noqa: BLE001 - keep watching even if the server is down
+                    self.log("[warn] could not send; {0} event(s) kept for later: {1}".format(
+                        len(self._unsent), exc))
+                    return
+                for _ in batch:
+                    self._unsent.popleft()
+                self.stats["events"] += len(batch)
+                self.stats["batches"] += 1
 
     def _inspect(self, event: FimEvent) -> list[dict]:
         """Script content checks and hand-off scheduling for one change."""
@@ -505,6 +536,8 @@ class Sensor:
         while not self._stop.wait(self.heartbeat_seconds):
             try:
                 self.sink.send([])
+                if self._unsent:
+                    self._deliver([])
                 if failing:
                     self.log("[heartbeat] server reachable again")
                 failing = False

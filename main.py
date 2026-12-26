@@ -393,6 +393,28 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_wazuh_export(args) -> int:
+    from sqlalchemy import select
+
+    from malsight.db.base import SessionLocal
+    from malsight.db.models import AnalysisRun
+    from malsight.integrations import wazuh
+
+    if args.test:
+        written = wazuh.write([wazuh._event(
+            "verdict", None, file="wazuh-connection-test.exe", verdict="suspicious", severity="low",
+            threat_score=0, summary="Connection test, not a real sample")])
+    else:
+        written = 0
+        with SessionLocal() as session:
+            for run_id in session.scalars(select(AnalysisRun.run_id).order_by(AnalysisRun.id)):
+                written += wazuh.write(wazuh.run_events(session, run_id))
+    print("{0} event(s) written to {1}".format(written, settings.WAZUH_LOG))
+    if not settings.WAZUH_EXPORT:
+        print("New analyses are not exported yet: set MALSIGHT_WAZUH_EXPORT=1 in .env and restart.")
+    return 0
+
+
 def cmd_report(args) -> int:
     from malsight.db.base import SessionLocal
     from malsight.reporting import service as report_service
@@ -641,6 +663,10 @@ def build_parser() -> argparse.ArgumentParser:
     recl.add_argument("run_id", nargs="*", help="run ids (default: every completed run)")
     recl.add_argument("--dry-run", action="store_true", help="show the changes without saving")
     recl.set_defaults(func=cmd_reclassify)
+
+    wazuh = sub.add_parser("wazuh-export", help="write stored verdicts and detections for a Wazuh agent")
+    wazuh.add_argument("--test", action="store_true", help="write one test event only")
+    wazuh.set_defaults(func=cmd_wazuh_export)
 
     sensor = sub.add_parser("sensor", help="watch folders (FIM + ransomware) and stream to a MalSight server")
     sensor.add_argument("paths", nargs="+", help="folders to watch")

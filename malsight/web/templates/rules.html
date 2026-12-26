@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "base.html" import severity_badge, technique_link %}
+{% block title %}Detection rules &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Detection rules</h1>
+    <p class="sub">The rules behind the detections, read from the rule files this installation uses</p>
+  </div>
+</div>
+
+<div class="figures">
+  {% for label, value, foot in [
+    ('Behaviour rules', view.behaviour|length, 'ransomware and process behaviour in the VM'),
+    ('Sigma rules', view.sigma|length, 'portable rules for a SIEM'),
+    ('MalSight YARA rules', view.yara|length, 'written for this project'),
+    ('Community YARA rules', view.community.total, 'YARA-Forge collection')] %}
+  <div class="figure"><div class="figure-label">{{ label }}</div><div class="figure-value">{{ '{:,}'.format(value) }}</div><div class="figure-foot">{{ foot }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="stack mt-24">
+<section class="panel">
+  <div class="panel-head"><h2>Behaviour rules</h2><span class="meta">how many of {{ view.runs }} VM runs each fired in</span></div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Rule</th><th>What it looks for</th><th>Severity</th><th>ATT&amp;CK</th><th class="r">Runs</th></tr></thead>
+      <tbody>
+        {% for r in view.behaviour %}
+        <tr>
+          <td class="nowrap"><span class="mono small">{{ r.id }}</span><div class="strong">{{ r.name }}</div></td>
+          <td class="small">{{ r.description }}{% if r.false_positives %}<div class="xsmall muted">Can also be: {{ r.false_positives|join('; ') }}</div>{% endif %}</td>
+          <td class="nowrap">{{ severity_badge(r.severity) }}</td>
+          <td class="small">{% for t in r.mitre %}{{ technique_link(t) }} {% endfor %}</td>
+          <td class="r num">{{ r.hits }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>Sigma rules</h2><span class="meta">for use in Wazuh, Elastic, Splunk and other SIEMs</span></div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Rule</th><th>What it looks for</th><th>Level</th><th>ATT&amp;CK</th></tr></thead>
+      <tbody>
+        {% for r in view.sigma %}
+        <tr><td class="strong">{{ r.title }}</td><td class="small">{{ r.description }}</td><td class="nowrap">{{ severity_badge(r.level) }}</td>
+          <td class="small">{% for t in r.techniques %}{{ technique_link(t) }} {% endfor %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="grid-main-aside">
+  <section class="panel">
+    <div class="panel-head"><h2>MalSight YARA rules</h2><span class="meta">samples each matched</span></div>
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th>Rule</th><th>Severity</th><th>ATT&amp;CK</th><th class="r">Samples</th></tr></thead>
+        <tbody>
+          {% for r in view.yara %}
+          <tr><td class="mono small">{{ r.name }}</td><td class="nowrap">{{ severity_badge(r.severity) }}</td>
+            <td class="small">{% if r.technique %}{{ technique_link(r.technique) }}{% else %}—{% endif %}</td><td class="r num">{{ r.hits }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Community rules by author</h2></div>
+    <div class="panel-body"><dl class="kv">
+      {% for name, count in view.community.sources %}<div><dt>{{ name }}</dt><dd>{{ '{:,}'.format(count) }}</dd></div>{% endfor %}
+    </dl></div>
+  </section>
+</div>
+</div>
+{% endblock %}

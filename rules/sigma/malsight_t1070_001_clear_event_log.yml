@@ -1,0 +1,27 @@
+title: Windows Event Log Cleared From the Command Line
+id: 0c1c3a52-6d0e-4b5e-8a52-5f0d1f7a7c11
+status: experimental
+description: >
+  A command that clears a Windows event log. Malware does this to remove the
+  record of what it did (T1070.001).
+references:
+  - https://attack.mitre.org/techniques/T1070/001/
+author: MalSight
+date: 2026-12-27
+tags:
+  - attack.defense_evasion
+  - attack.t1070.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  wevtutil:
+    CommandLine|contains|all: ['wevtutil', ' cl ']
+  wevtutil_long:
+    CommandLine|contains|all: ['wevtutil', 'clear-log']
+  powershell:
+    CommandLine|contains: ['Clear-EventLog', 'Remove-EventLog']
+  condition: 1 of them
+falsepositives:
+  - Administrators clearing a log on purpose (rare)
+level: high

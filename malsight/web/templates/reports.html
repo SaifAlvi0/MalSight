@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "base.html" import verdict_badge %}
+{% block title %}Reports &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Reports</h1>
+    <p class="sub">Every report exported from an investigation, ready to download again</p>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Exported reports</h2><span class="meta">{{ rows|length }}, newest first</span></div>
+  {% if rows %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>Report</th><th>Sample</th><th>Verdict</th><th>Format</th><th class="r">Size</th><th>Created (UTC)</th><th>SHA-256</th></tr></thead>
+      <tbody>
+        {% for report, run, sample in rows %}
+        <tr>
+          <td class="nowrap"><a href="/report/{{ report.report_id }}" class="link mono small">{{ report.report_id }}</a></td>
+          <td>
+            <a href="/run/{{ run.run_id }}" class="name truncate">{{ sample.safe_filename }}</a>
+            <div class="mono xsmall muted">{{ sample.sample_id }}</div>
+          </td>
+          <td>{{ verdict_badge(run.verdict) }}</td>
+          <td><span class="tag">{{ report.fmt|upper }}</span></td>
+          <td class="r num nowrap">{{ report.size|human_bytes }}</td>
+          <td class="small muted nowrap">{{ report.created_at.strftime('%Y-%m-%d %H:%M') if report.created_at else '—' }}</td>
+          <td class="mono xsmall muted" title="{{ report.sha256 or '' }}">{{ (report.sha256 or '—')[:16] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>No reports yet</strong>Open an <a class="link" href="/samples">investigation</a> and choose Export report.</div>
+  {% endif %}
+</section>
+{% endblock %}

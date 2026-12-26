@@ -36,6 +36,12 @@ detection:
     CommandLine|contains: ['catalog', 'systemstatebackup', 'backup']
   reagentc:
     CommandLine|contains|all: ['reagentc', '/disable']
+  diskshadow_script:
+    CommandLine|contains|all: ['diskshadow', '/s']
+  diskshadow_delete:
+    CommandLine|contains|all: ['diskshadow', 'delete', 'shadows']
+  vss_service:
+    CommandLine|contains: ['net stop vss', 'sc stop vss', 'sc config vss start= disabled']
   condition: 1 of them
 falsepositives:
   - Administrators resizing shadow storage or rebuilding the backup catalog (rare, scheduled)

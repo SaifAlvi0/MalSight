@@ -201,10 +201,18 @@ def _bare_domain_ok(candidate: str) -> bool:
     labels = candidate.lower().rstrip(".").split(".")
     if len(labels) < 2 or len(labels[-2]) < 3:
         return False
+    # "panicking.rs", "readme.md", "install.sh": source and script file names
+    # whose extension is also a country code. 155 of the 260 domains stored by
+    # 25 Dec 2026 were Rust file names compiled into the samples. A real
+    # two-label .rs / .md / .sh domain is still found in a URL or a DNS query.
+    if len(labels) == 2 and labels[-1] in _FILE_EXTENSION_TLDS:
+        return False
     # Qualified names from code - Go "runtime.link", "json.name", "quic.stream",
     # JavaScript "window.top" - end in words that are now gTLDs.
     return labels[0] not in _CODE_IDENTIFIERS
 
+
+_FILE_EXTENSION_TLDS = frozenset({"rs", "md", "sh"})
 
 # First labels that mark a dotted string as a code identifier, not a host:
 # Go standard-library and common module packages, and script globals.

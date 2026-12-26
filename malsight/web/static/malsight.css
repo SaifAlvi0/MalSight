@@ -174,9 +174,9 @@ body { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); grid-
 .topsearch kbd { position: absolute; right: 8px; width: 20px; border: 1px solid var(--side-rule); border-radius: var(--r-tag); font: 12px/18px var(--mono); text-align: center; color: var(--side-muted); }
 .topsearch input:focus ~ kbd { display: none; }
 
-.nav-label { margin: 24px 8px 8px; font-size: 12px; line-height: 16px; color: var(--side-muted); }
-.nav-group { display: grid; gap: 4px; }
-.nav a { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border-radius: var(--r-control); font-weight: 500; color: var(--side-soft); text-decoration: none; transition: color .15s var(--ease), background-color .15s var(--ease); }
+.nav-label { margin: 16px 8px 4px; font-size: 12px; line-height: 16px; color: var(--side-muted); }
+.nav-group { display: grid; gap: 2px; }
+.nav a { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--r-control); font-weight: 500; color: var(--side-soft); text-decoration: none; transition: color .15s var(--ease), background-color .15s var(--ease); }
 .nav a svg { flex: none; width: 16px; height: 16px; color: var(--side-muted); }
 .nav a:hover { color: var(--side-ink); background: var(--side-raised); }
 .nav a.active { color: var(--side-ink); background: var(--side-raised); }

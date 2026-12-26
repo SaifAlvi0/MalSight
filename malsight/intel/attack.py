@@ -117,6 +117,8 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
     _t("T1055.002", "Portable Executable Injection", "TA0005"),
     _t("T1055.004", "Asynchronous Procedure Call", "TA0005"),
     _t("T1055.012", "Process Hollowing", "TA0005"),
+    _t("T1036.001", "Invalid Code Signature", "TA0005"),
+    _t("T1070.001", "Clear Windows Event Logs", "TA0005"),
     _t("T1070.004", "File Deletion", "TA0005"),
     _t("T1070.006", "Timestomp", "TA0005"),
     _t("T1112", "Modify Registry", "TA0005"),

@@ -30,6 +30,7 @@ import io
 import time
 
 from malsight.db.models import ToolImplementation
+from malsight.tools import authenticode
 from malsight.tools.base import (
     Direction,
     StaticTool,
@@ -85,7 +86,8 @@ class LiefTool(StaticTool):
             version=_LIEF_VERSION or "malsight-pe/1.0",
         )
 
-        result.extend(structural_evidence(pe, self.name, result.implementation))
+        signature = authenticode.check(ctx.data) if pe.has_signature else None
+        result.extend(structural_evidence(pe, self.name, result.implementation, signature))
 
         summary = {
             "parser": "lief" if _LIEF_AVAILABLE else "malsight-internal",
