@@ -62,3 +62,6 @@ rules/reputation/*.tsv
 
 # Third-party YARA rule sets (installed by tools_fetch.py; their own licences)
 rules/yara/yara-forge-*.yar
+
+# Report builder: students' private details (contact numbers)
+docs/report-builder/students.local.json

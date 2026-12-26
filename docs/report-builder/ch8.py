@@ -1,6 +1,7 @@
 """Chapter 8: Testing & Evaluation. The use case test cases are the
 automated tests in tests/ that cover each use case; they ran in GitHub
-Actions on 20 Dec 2026 (572 passed, 6 skipped). All measured results come
+Actions on 20 Dec 2026 (631 passed, 6 skipped on the development machine;
+629 passed, 8 skipped in GitHub Actions run 50636395356). All measured results come
 from docs/FYP_PROJECT_SUMMARY.md and the evaluation reports in docs/."""
 from ch6 import ML_DOTNET, ML_EMBER2018, ML_EMBER2024
 
@@ -144,15 +145,18 @@ UNIT = [
     ["test_scripts.py", "Script decoding and hostile script input", "35"],
     ["test_web_pages.py", "Pages, search, uploads, cross-site checks, dynamic approval", "34"],
     ["test_datasets.py", "Dataset loading, time split, feature alignment", "30"],
+    ["test_classifier.py", "Classification engine: indicators, bands, family policy, benign controls", "30"],
     ["test_pdf_documents.py", "PDF analyser", "27"],
     ["test_guest_fim.py", "FIM and ransomware inside the VM, scheduled tasks", "22"],
     ["test_vmware_backend.py", "Isolation check, Sysmon parsing, detonation sequence", "17"],
     ["test_ai_service.py", "AI-service finder and stand-in AI service", "17"],
+    ["test_capability_rules.py", "Capability rules, family names and ATT&CK from community rules", "22"],
     ["test_sigma_rules.py", "The three Sigma rules", "15"],
+    ["test_vm_launch.py", "Starting the sample from the guest Temp folder under its own name", "13"],
     ["test_vm_relay.py", "Relay of analysis-VM runs to the Monitor (sensor win10-sandbox)", "7"],
     ["24 further files", "Office, native parsers, similarity, reports, rules, archives, ML, trace and more",
-     "192"],
-    ["Total", "37 test files", "578"],
+     "186"],
+    ["Total", "40 test files", "637"],
 ]
 def ml_blocks():
     b = [
@@ -361,7 +365,7 @@ def ch8_blocks():
               "specified. Unit and integration testing check the code and the complete pipelines. Performance and "
               "stress testing measure the trained models, the detection engines and the whole platform on real "
               "malware. All tests are automated in the tests/ folder and run in GitHub Actions on every push; "
-              "the run of 20 December 2026 gave 572 passed and 6 skipped tests."),
+              "on 20 December 2026 the development machine gave 631 passed and 6 skipped, and GitHub Actions run 50636395356 on commit fcbf26d gave 629 passed and 8 skipped."),
 
         ("h2", "8.1 Use Case Testing (Test Cases)"),
         ("p", "Each test case below checks one use case from Chapter 3 or one security control from Chapter 5. "
@@ -438,10 +442,13 @@ def ch8_blocks():
         ], [1.2, 3.1, 2.2]),
 
         ("h2", "8.5 Unit testing"),
-        ("p", "MalSight has 578 automated tests in 37 files, written with pytest. They test each security "
+        ("p", "MalSight has 637 automated tests in 40 files, written with pytest. They test each security "
               "control, parser, rule set and engine on its own, with crafted inputs whose correct result is "
-              "known in advance. In GitHub Actions on 20 December 2026, 572 passed and 6 were skipped; the "
-              "skipped tests need real Windows System32 files, which the Linux runner does not have. Table 8.24 "
+              "known in advance. On the development machine on 20 December 2026, 631 passed and 6 were skipped; the "
+              "skipped tests need real Windows System32 files, which the Linux machines do not have. "
+              "GitHub Actions run 50636395356 on commit fcbf26d skipped the same 6 plus "
+              "two more: one needs the VM test programs built inside the VM and one needs the optional tlsh "
+              "library, so it gave 629 passed and 8 skipped. Table 8.24 "
               "shows where the tests are."),
         ("table", "Automated tests by file", ["Test file", "What it tests", "Tests"], UNIT, [1.8, 3.9, 0.8]),
 

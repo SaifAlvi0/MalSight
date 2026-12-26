@@ -1,46 +1,52 @@
 digraph G {
-  rankdir=TB; newrank=true; nodesep=0.25; ranksep=0.45; dpi=170;
-  node [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=10];
+  rankdir=TB; newrank=true; nodesep=0.18; ranksep=0.32; dpi=170;
+  node [shape=box, style="rounded,filled", fillcolor="#F7F7F5", color="#555555", fontname="DejaVu Sans", fontsize=10, margin="0.08,0.04"];
   edge [color="#333333", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
-  graph [fontname="DejaVu Sans", fontsize=11, style="rounded", color="#888888"];
+  graph [fontname="DejaVu Sans", fontsize=10, style="rounded", color="#888888"];
 
+  Sensor [label="Monitoring sensor\n(watched folders,\ndecoys)", shape=box3d];
   subgraph cluster_p { label="Presentation layer";
-    Web [label="Web console\n(investigations, Monitor, alerts)"]; API [label="JSON API\n(/api/*, sensor API)"]; CLI [label="Command line\n(main.py)"]; }
-  Sensor [label="Monitoring sensor\n(watched folders, decoys)", shape=box3d];
+    Web [label="Web console"]; API [label="JSON API"]; CLI [label="Command line"]; }
   subgraph cluster_i { label="Intake layer";
-    Input [label="Sample input\n(upload, encrypted zip)"]; Pre [label="Pre-processing\n(real type, hashes, AES-256-GCM vault)"]; Router [label="Analysis router\n(PE / Office / PDF / Script)"]; Vault [label="Quarantine vault", shape=cylinder]; }
+    Pre [label="Upload, real type,\nhashes"]; Vault [label="Encrypted\nvault", shape=cylinder]; Router [label="Router\n(PE, Office,\nPDF, script)"]; }
   subgraph cluster_a { label="Agentic analysis layer";
-    Agent [label="Orchestrator agent\n(collect - assess - escalate)", penwidth=2];
-    Tools [label="14 static tools\nreputation, DIE, LIEF, pefile, YARA, FLOSS, capa,\nUPX unpack, Ghidra, similarity, oletools, PDF,\nscript, AI-service finder"];
-    Assess [label="Evidence assessment\n(sufficiency, gaps)"];
-    Dyn [label="Dynamic analysis\n(VMware, approval,\ndisk guard, revert)"]; }
-  VM [label="Isolated Windows 10 VM\n(no network adapter,\nSysmon, ETW collector)", shape=box3d];
-  subgraph cluster_d { label="Detection engines (project's own work)"; style="rounded,bold";
-    Beh [label="Behaviour engine\n(ETW + Sysmon, 15 rules,\nrisk score 0-100)"];
-    GFim [label="In-VM FIM\n(lab files, decoys,\nbefore / after scan)"];
-    LLM [label="LLM-malware engine\n(stand-in AI service,\nanswer-to-action links)"];
-    Mon [label="Monitoring service\n(signed FIM baseline,\nransomware score, alerts)"]; }
+    Agent [label="Orchestrator agent\n(collect, assess,\nescalate)", penwidth=2];
+    Tools [label="14 static\nevidence sources"];
+    Assess [label="Sufficiency\nand gaps"]; }
+  subgraph cluster_d { label="Detection engines"; style="rounded,bold";
+    Dyn [label="VM control\n(approval, disk\nguard, revert)"];
+    Beh [label="Behaviour engine\n(15 rules, 0-100)"];
+    GFim [label="In-VM FIM\n(lab files, decoys)"];
+    LLM [label="LLM-malware\nengine"];
+    Mon [label="Monitoring\n(signed baseline,\nransomware score)"]; }
+  VM [label="Windows 10 VM\n(no network,\nSysmon, ETW)", shape=box3d];
   subgraph cluster_n { label="Intelligence layer";
-    ML [label="Features + ML\n(EMBER2024 XGBoost)"]; XAI [label="SHAP explanation"];
-    Corr [label="Correlation\n(verdict, ATT&CK, IOCs)"]; AI [label="Narrative\n(local rule-based\ninvestigator)"]; }
+    ML [label="EMBER2024\nXGBoost + SHAP"];
+    Corr [label="Correlation\n(verdict, score,\nATT&CK, IOCs)"];
+    Cls [label="Classification\n(category, family,\nconfidence)"];
+    AI [label="Rule-based\nnarrative"]; }
   subgraph cluster_o { label="Output and storage layer";
-    Rep [label="Reports\n(PDF, HTML, JSON)"]; DB [label="Database\n(PostgreSQL / SQLite)", shape=cylinder]; }
+    Rep [label="Reports\n(PDF, HTML, JSON)"]; DB [label="PostgreSQL /\nSQLite", shape=cylinder]; }
 
-  {rank=same; Web; API; CLI; Sensor}
-  {rank=same; Input; Pre; Router; Vault}
-  {rank=same; Beh; GFim; LLM; Mon}
-  {rank=same; ML; XAI; Corr; AI}
-  {rank=same; Rep; DB}
+  {rank=same; Web; API; CLI}
+  {rank=same; Pre; Vault; Router}
+  {rank=same; Sensor; Agent; Tools; Assess}
+  {rank=same; Dyn; Mon; VM}
+  {rank=same; Beh; GFim; LLM}
+  {rank=same; ML; Corr; AI}
+  {rank=same; Cls; Rep; DB}
 
-  Web -> Input; CLI -> Input; API -> Input;
-  Sensor -> API [label="events + token"];
-  Input -> Pre; Pre -> Router; Pre -> Vault;
+  Sensor -> Mon [label="events\n+ token"];
+  Web -> Pre; CLI -> Pre; API -> Pre;
+  Pre -> Vault; Pre -> Router;
   Router -> Agent;
   Agent -> Tools; Tools -> Assess; Assess -> Agent [label="gaps", constraint=false];
-  Agent -> Dyn [label="if approved"]; Dyn -> VM;
+  Agent -> Dyn [label="if\napproved"]; Dyn -> VM [constraint=false];
   Dyn -> Beh; Dyn -> GFim; Dyn -> LLM;
-  API -> Mon; Dyn -> Mon [label="VM relay\n(win10-sandbox)", style=dashed, constraint=false]; Mon -> Agent [label="dropped file\n(hand-off)", style=dashed];
+  Dyn -> Mon [label="relay", style=dashed, constraint=false];
+  Mon -> Agent [label="hand-off", style=dashed];
   Beh -> Corr; GFim -> Corr; LLM -> Corr;
-  Agent -> ML [constraint=false]; Agent -> Corr [style=invis]; ML -> XAI [constraint=false]; Corr -> AI [constraint=false];
-  Corr -> DB; Mon -> DB [constraint=false]; AI -> Rep;
+  GFim -> ML [style=invis];
+  ML -> Corr [constraint=false]; Corr -> AI [constraint=false];
+  Corr -> Cls; Cls -> DB [constraint=false]; AI -> Rep;
 }

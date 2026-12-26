@@ -10,8 +10,8 @@ CH1 = [
     ("p", "Banks, hospitals, universities and government offices now keep most of their records on networked "
           "computers, and malware is one of the main ways those records are stolen or locked. Ransomware "
           "alone can encrypt thousands of documents in a few minutes and delete the shadow copies that would "
-          "restore them [27], [34]. Since 2025 there has also been malware that asks a large language model "
-          "(LLM) for its commands while it runs, so part of its logic is never stored in the file [49], [50]."),
+          "restore them [25], [32]. Since 2025 there has also been malware that asks a large language model "
+          "(LLM) for its commands while it runs, so part of its logic is never stored in the file [45], [46]."),
     ("p", "A single defence rarely stops this. Packing and obfuscation hide code from signature scanners and "
           "static classifiers before the program runs, and once it runs the damage is done quickly. Analysts in "
           "a Security Operations Centre (SOC) therefore run several tools by hand and combine the results "
@@ -36,15 +36,15 @@ CH1 = [
     ("p", "Most attacks no longer start with a plain executable. The first stage is usually a document or a "
           "script, such as a macro in a Word file or a PowerShell one-liner, which then downloads or unpacks a "
           "Windows program. Attacks that aim at money often end with ransomware, which encrypts the victim's "
-          "files and deletes the backups [18], [34]. The newest variation sends a prompt to an AI service and "
-          "runs the code that comes back [49], [50]."),
+          "files and deletes the backups [17], [32]. The newest variation sends a prompt to an AI service and "
+          "runs the code that comes back [45], [46]."),
     ("p", "Defences against this fall into two groups. Static analysis and machine learning look at a file "
           "before it runs. Models trained on datasets such as EMBER [1], [2] and BODMAS [3] reach high accuracy, "
           "but their accuracy drops as malware changes over time [13], [14], and they cannot see behaviour that "
           "only appears at run time. Behavioural monitoring looks at what programs do. File integrity "
-          "monitoring (FIM) records changes to important files [45], ransomware detectors look for the traces "
-          "that mass encryption leaves [41], [42], [43], and a Security Information and Event Management (SIEM) "
-          "system collects events from many machines and raises alerts from rules [46], [47]. In most "
+          "monitoring (FIM) records changes to important files [41], ransomware detectors look for the traces "
+          "that mass encryption leaves [37], [38], [39], and a Security Information and Event Management (SIEM) "
+          "system collects events from many machines and raises alerts from rules [42], [43]. In most "
           "organisations these are separate products, and the analyst has to connect an alert on a machine to "
           "an analysis of the file that caused it."),
     ("p", "MalSight puts both groups in one platform. An orchestrator agent runs static tools and a "
@@ -62,7 +62,7 @@ CH1 = [
     ("p", "An analyst should be able to submit a suspicious file and get a verdict "
           "that names its evidence, or receive an alert from a monitored machine that already has an "
           "investigation of the file behind it attached. In both cases the result should list the ATT&CK "
-          "techniques involved [18] and the indicators to block. For ransomware it should also give measured "
+          "techniques involved [17] and the indicators to block. For ransomware it should also give measured "
           "facts: how many files were changed, how quickly, and how far their entropy rose."),
 
     ("h2", "1.2 Problem Statement"),
@@ -93,6 +93,9 @@ CH1 = [
         "each step so that the analyst can follow it live.",
         "To train and compare classifiers on EMBER 2018 and EMBER2024 with a split by time, deploy the best "
         "model, and explain each prediction with SHAP.",
+        "To decide the malware category (for example ransomware or information stealer) and the family "
+        "separately from the verdict, from rules that weigh each kind of evidence once, and to state a "
+        "confidence for each.",
         "To build a file integrity monitoring engine that keeps a baseline of watched files (hash, size, owner, "
         "entropy and real type from the file's first bytes), detects changes as they happen, signs the "
         "baseline with HMAC so that tampering with it is noticed, and maps changes to MITRE ATT&CK.",
@@ -104,16 +107,16 @@ CH1 = [
         "it with a stand-in AI service inside the VM, so that MalSight records what the sample asks, what it "
         "is told and what it does next, without connecting the VM to any network.",
         "To provide a SIEM-style console that shows file-integrity and ransomware alerts, to write the main "
-        "detections as Sigma rules mapped to ATT&CK [46], to hand files found by an alert to the agent, and "
+        "detections as Sigma rules mapped to ATT&CK [42], to hand files found by an alert to the agent, and "
         "to show each analysis-VM run in the same console.",
         "To run an approved sample in an isolated VMware VM with no network adapter, record its behaviour with "
-        "Sysmon [30] and MalSight's own event collector, pass the events to the engines, and revert the VM to "
+        "Sysmon [28] and MalSight's own event collector, pass the events to the engines, and revert the VM to "
         "a clean snapshot after every run.",
         "To measure detection rate, false alarms, time to detect and files lost with harmless simulators and "
         "normal workloads, and to produce PDF, HTML and JSON reports with indicators, ATT&CK mappings and "
         "recommended actions.",
-        "To evaluate the complete platform on real malware samples, statically and in the isolated VM, and to "
-        "report what it detected, what it missed and what went wrong.",
+        "To evaluate the complete platform on real malware samples, statically and in the isolated VM, to "
+        "report what MalSight detected, what it missed and what went wrong.",
     ]),
 
     ("h2", "1.4 Significance and Motivation"),
@@ -144,7 +147,8 @@ CH1 = [
           "Office documents, PDF files and scripts (.ps1, .js, .vbs, .bat, .cmd, .hta, .wsf); intake of "
           "encrypted ZIP files and an AES-256 quarantine vault; the orchestrator agent; XGBoost, Random Forest "
           "and LightGBM models trained on EMBER 2018 and EMBER2024 with SHAP explanations; correlation, ATT&CK "
-          "mapping and indicator extraction; the FIM engine with a signed baseline and decoy files; the "
+          "mapping and indicator extraction; a rule-based classification engine for malware category and "
+          "family; the FIM engine with a signed baseline and decoy files; the "
           "ransomware engines for monitoring and for the analysis VM; analysis of LLM-enabled malware with a "
           "stand-in AI service in the VM; Sigma rules, the alert console and the hand-off from an alert to the "
           "agent; dynamic analysis of Windows programs (.exe, .dll, .cpl) in an isolated VMware VM, with an "
@@ -171,8 +175,16 @@ CH1 = [
           "ransomware still encrypts some files before the alert; this loss is measured and reported. SHAP "
           "shows statistical attribution, not cause. The EMBER2024 model gives small unsigned benign programs a "
           "high score. This is reported as a known limitation, and the threshold was not moved to "
-          "hide it. Samples that detect the VM, wait for a network server or wait longer than the observation "
-          "time may show no behaviour. Only Windows executables are run in the VM. The live sensor has been "
+          "hide it. The same model catches about half of the EMBER2024 challenge set of evasive malware (53.4%, "
+          "or 50.4% of its Windows programs), against 94.4% of the ordinary test malware. The analysis VM has "
+          "no network, so a sample that needs the internet cannot show that behaviour, and the VM can be "
+          "recognised as VMware. Samples that detect the VM, wait for a network server or wait longer than "
+          "the observation time may show no behaviour: about half of the 43 real samples run in the VM exited "
+          "within nine seconds. " + "The classification engine names a malware category for 39 of the 53 real threats and a family for "
+          "26, but only two samples have labels from a source independent of MalSight's rules, so its "
+          "accuracy is not yet measured; its confidence thresholds are reasoned, not fitted to labelled data. "
+          "In the VM, events are linked to the sample's own process tree, so programs that it starts through "
+          "WMI, the Task Scheduler or a service, and dropped or injected programs, are not yet linked to it. Only Windows executables are run in the VM. The live sensor has been "
           "measured on Linux folders; on Windows, monitoring has been shown through the analysis VM, whose "
           "changes reach the console after each run, not while the sample runs."),
 
@@ -187,8 +199,10 @@ CH1 = [
           "monitoring mode; (11) FIM and ransomware detection inside the analysis VM; (12) a behaviour engine "
           "with its own kernel event collector, YAML rules and a risk score; (13) Sigma rules and the alert "
           "console; (14) analysis of LLM-enabled malware; (15) an evaluation on real malware, which also "
-          "added safety checks to the VM runs; and (16) a relay that replays every VM run into the monitoring "
-          "console."),
+          "added safety checks to the VM runs; (16) a relay that replays every VM run into the monitoring "
+          "console; (17) a more realistic start of samples in the VM, from the user's Temp folder under their "
+          "own names; and (18) a classification engine that decides the malware category and family "
+          "separately from the verdict, with a stated confidence."),
     ("p", "The detection engines were first measured with harmless material only: inert test programs compiled "
           "from source, crafted documents and scripts, a ransomware simulator that encrypts copies of dummy "
           "files in a test folder, and test programs that ask a stand-in AI service for harmless commands. False alarms are measured on real "
@@ -200,18 +214,14 @@ CH1 = [
           "encrypted archives were analysed inside Docker and, with approval, detonated in the isolated VM."),
 
     ("h2", "1.7 Structure of the Report"),
-    ("p", "The report has nine chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
+    ("p", "The report has six chapters. Chapter 1 introduces the problem, objectives, scope and methodology. "
           "Chapter 2 reviews the literature on static analysis, machine learning, ransomware detection, file "
           "integrity monitoring, SIEM and LLM-enabled malware, and compares existing systems. Chapter 3 lists "
           "the stakeholders and the functional and non-functional requirements of both modes. Chapter 4 "
           "presents the design: architecture, detection engines, database and the UML and data-flow diagrams. "
           "Chapter 5 is the threat model of the platform itself, including the monitoring sensor, using STRIDE, "
           "MITRE ATT&CK and OWASP. Chapter 6 describes the implementation: control flow, libraries, deployment, "
-          "tools, coding practices, version control and the final system. Chapter 7 is a short business plan. "
-          "Chapter 8 tests and evaluates the system, from use case test cases and unit tests to the evaluation "
-          "of the models, the detection engines and the whole platform on 55 real malware samples. Chapter 9 "
-          "states what was achieved, reviews the work critically, and lists the lessons learnt and future "
-          "enhancements."),
+          "tools, coding practices, version control, the classification engine and the final system."),
 
     ("h2", "1.8 Chapter Summary"),
     ("p", "This chapter introduced MalSight and explained why static analysis and behavioural monitoring each "
@@ -237,80 +247,80 @@ CH2 = [
     ("h2", "2.2 Theoretical Background"),
     ("h3", "2.2.1 Malware and Its Delivery"),
     ("p", "Malware is software written to damage systems, steal information, disrupt services or gain access "
-          "that its author is not entitled to [27]. Common classes are trojans, ransomware, worms, spyware, "
+          "that its author is not entitled to [25]. Common classes are trojans, ransomware, worms, spyware, "
           "information stealers, remote-access trojans (RATs), rootkits and loaders. Most intrusions begin with "
           "a document or script, such as a macro-enabled Office file, a PDF with JavaScript or a PowerShell "
-          "command, which downloads or unpacks a Windows executable [34]."),
+          "command, which downloads or unpacks a Windows executable [32]."),
     ("h3", "2.2.2 Static and Dynamic Analysis"),
     ("p", "Static analysis examines a file without running it: its format, headers, sections, imported "
           "functions, strings, entropy, signatures and disassembled code. It is safe and fast, but packing and "
           "encryption can hide most of what it looks for. Dynamic analysis runs the sample in an isolated "
           "machine and records the processes, files, registry keys and network connections it touches. This "
           "shows what packing hides, but it needs strict isolation, and samples that recognise a virtual "
-          "machine can stay quiet [27], [28]."),
+          "machine can stay quiet [25], [26]."),
     ("p", "Windows programs use the Portable Executable (PE) format: a DOS stub, PE and optional headers, a "
           "section table, and data directories for imports, exports, resources, TLS callbacks and Authenticode "
           "signatures. High section entropy, sections that are both writable and executable, an entry point "
           "outside the first code section and a very short import table are classic signs of packing [1], "
-          "[27]. YARA rules match byte and string patterns [22]. capa finds capabilities such as process "
+          "[25]. YARA rules match byte and string patterns [21]. capa finds capabilities such as process "
           "injection or keylogging in disassembled code and maps them to MITRE ATT&CK and the Malware Behavior "
-          "Catalog [19]. FLOSS recovers strings that a program builds on the stack or decodes at run time [20], "
-          "and Ghidra disassembles and decompiles programs [21]."),
+          "Catalog [18]. FLOSS recovers strings that a program builds on the stack or decodes at run time [19], "
+          "and Ghidra disassembles and decompiles programs [20]."),
     ("h3", "2.2.3 Machine Learning and Explainable AI"),
     ("p", "On tabular features extracted from PE files, gradient-boosted decision trees such as XGBoost [10] "
           "and LightGBM [11], and Random Forests [12], give the best results. The EMBER baseline is a LightGBM "
           "model on 2,381 features [1]. Deep models learn from the raw bytes (MalConv [5]) or from the file "
-          "drawn as an image [6], [7]. Two surveys describe the field and its open problems [39], [40]."),
+          "drawn as an image [6], [7]. Two surveys describe the field and its open problems [35], [36]."),
     ("p", "LIME explains one prediction by fitting a simple local model around it [9]. SHAP gives each feature "
           "a contribution based on Shapley values, and it has an exact and fast algorithm for tree ensembles "
           "[8]. Studies in security show that such explanations must be checked for faithfulness and stability "
-          "before analysts rely on them [16], [17]."),
+          "before analysts rely on them [15], [16]."),
     ("h3", "2.2.4 Ransomware Behaviour"),
     ("p", "Ransomware encrypts the victim's files and asks for payment for the key. To do this it must read "
           "many user files and write encrypted content back in a short time, and this leaves traces in the "
           "file system. The research literature describes three ways of writing the result: overwriting the "
           "file in place, moving it away, encrypting it and moving it back, or writing an encrypted copy and "
-          "deleting the original [41], [43]. Encrypted content has an entropy close to the maximum of 8 bits "
+          "deleting the original [37], [39]. Encrypted content has an entropy close to the maximum of 8 bits "
           "per byte, and the file no longer starts with the header of its type, for example a PDF that no "
           "longer begins with %PDF. Many families also rename files to one new extension, leave a ransom note "
           "in each folder, and delete Windows shadow copies with commands such as vssadmin delete shadows "
-          "(MITRE ATT&CK T1490, Inhibit System Recovery) [18]."),
+          "(MITRE ATT&CK T1490, Inhibit System Recovery) [17]."),
     ("p", "Entropy alone is a weak signal, because ZIP archives, JPEG photos and Office documents saved in the "
           "current format are compressed and have nearly the same entropy as encrypted data. Pont et al. "
           "showed that statistical tests of randomness cannot reliably tell encrypted files from compressed "
-          "ones [51], so a detector that relies on entropy alone raises false alarms on normal work. Some recent "
+          "ones [47], so a detector that relies on entropy alone raises false alarms on normal work. Some recent "
           "families encrypt only part of each file, for example the first 4 KB or every other block, which "
           "keeps the average entropy lower and makes the attack faster."),
     ("h3", "2.2.5 File Integrity Monitoring"),
     ("p", "File integrity monitoring records a trusted baseline of important files, usually their "
           "cryptographic hash, size, owner and modification time, and reports any later difference. Tripwire "
           "introduced this approach for Unix systems and also protected its own database, because an attacker "
-          "who can edit the baseline can hide any change [45]. Modern FIM tools combine a periodic rescan with "
+          "who can edit the baseline can hide any change [41]. Modern FIM tools combine a periodic rescan with "
           "real-time notification from the operating system (inotify on Linux, ReadDirectoryChangesW on "
           "Windows). Changes to certain locations map directly to ATT&CK techniques: a new file in a Startup "
           "folder is boot or logon autostart (T1547), and a changed hosts file or web page is data manipulation "
-          "(T1565) [18]. In SIEM products FIM is usually one more event source: every change to a watched file "
+          "(T1565) [17]. In SIEM products FIM is usually one more event source: every change to a watched file "
           "becomes an event, and rules decide which changes deserve an alert. Without such rules, ordinary "
           "updates and saves produce a stream of changes that analysts learn to ignore."),
     ("h3", "2.2.6 SIEM, Event Logs and Detection Rules"),
     ("p", "A Security Information and Event Management (SIEM) system collects log events from many machines, "
-          "stores them in one format and raises alerts when rules match [47]. On Windows the richest event "
+          "stores them in one format and raises alerts when rules match [43]. On Windows the richest event "
           "source for this purpose is Sysmon, which logs process creation with full command lines, file "
-          "creation, registry changes and network connections [30]. Event Tracing for Windows (ETW) gives "
+          "creation, registry changes and network connections [28]. Event Tracing for Windows (ETW) gives "
           "lower-level file events that also name the process responsible. Sigma is an open, vendor-neutral "
-          "format for writing detection rules once and converting them for different SIEM products [46]. "
+          "format for writing detection rules once and converting them for different SIEM products [42]. "
           "Atomic Red Team provides small, harmless tests that trigger individual ATT&CK techniques so that "
-          "such rules can be checked [48]."),
+          "such rules can be checked [44]."),
     ("h3", "2.2.7 LLM-Enabled Malware"),
     ("p", "In August 2025 ESET described PromptLock, a ransomware proof of concept that sends prompts to a "
-          "locally hosted language model through the Ollama API and runs the Lua scripts it receives [49]. In "
+          "locally hosted language model through the Ollama API and runs the Lua scripts it receives [45]. In "
           "November 2025 Google's Threat Intelligence Group reported malware families that query an LLM while "
-          "they run, for example to obtain commands or to rewrite their own code [50]. In such malware the "
+          "they run, for example to obtain commands or to rewrite their own code [46]. In such malware the "
           "harmful logic is not stored in the file. A static scanner sees only an API address, a model name "
           "and a prompt, and a sandbox without network access sees a program that waits for an answer that "
           "never comes."),
     ("p", "MITRE ATT&CK is the common language of SOC reporting for all of the above. It catalogues attacker "
-          "tactics and techniques [18]. Indicators of compromise (hashes, domains, IP addresses and URLs) are "
+          "tactics and techniques [17]. Indicators of compromise (hashes, domains, IP addresses and URLs) are "
           "used for blocking and threat hunting."),
 
     ("h2", "2.3 Review of Existing Research Works and Systems"),
@@ -336,23 +346,23 @@ CH2 = [
          "correlations", "Method, not a tool"],
         ["SHAP [8] / LIME [9]", "Model-agnostic attribution", "Feature importance for one prediction",
          "Statistical, not causal"],
-        ["CryptoLock [41]", "File type change, similarity loss and entropy, scored together",
+        ["CryptoLock [37]", "File type change, similarity loss and entropy, scored together",
          "Early behaviour-based detector; measures files lost before detection", "Windows file-system "
          "driver; no analysis of the program that caused it"],
-        ["UNVEIL [42]", "Automated sandbox with user-like files, watches file access patterns and desktop "
+        ["UNVEIL [38]", "Automated sandbox with user-like files, watches file access patterns and desktop "
          "locking", "Large-scale detection of ransomware in a sandbox", "Sandbox only; not for monitored "
          "machines"],
-        ["ShieldFS [43]", "Classifiers on file-system activity in a kernel filter, copies files before change",
+        ["ShieldFS [39]", "Classifiers on file-system activity in a kernel filter, copies files before change",
          "Detects and restores encrypted files", "Kernel driver; recovery rather than explanation"],
-        ["Redemption [44]", "Kernel module, malice score from content changes and access patterns",
+        ["Redemption [40]", "Kernel module, malice score from content changes and access patterns",
          "Real-time protection with few files lost", "Needs a kernel component on every machine"],
-        ["RTrap [53]", "Decoy files placed where ransomware reaches them first, chosen with machine learning",
+        ["RTrap [49]", "Decoy files placed where ransomware reaches them first, chosen with machine learning",
          "Detects ransomware when it touches a decoy and contains it", "Decoys must be placed well; detection "
          "only, no analysis of the program"],
-        ["CanCal [52]", "Lightweight real-time detection and response on file and process activity",
+        ["CanCal [48]", "Lightweight real-time detection and response on file and process activity",
          "Low overhead and fast response in production environments", "Industrial deployment; no explanation "
          "of the program"],
-        ["Tripwire [45]", "Signed baseline of file hashes and attributes", "Foundation of file integrity "
+        ["Tripwire [41]", "Signed baseline of file hashes and attributes", "Foundation of file integrity "
          "monitoring", "Reports changes, not whether they are malicious"],
     ], [1.15, 1.75, 1.85, 1.75]),
 
@@ -371,22 +381,22 @@ CH2 = [
           "commands at run time, so static analysis and an offline sandbox both miss what it would do."),
     ("h3", "2.3.2 Current Solutions or Approaches"),
     ("p", "Signature-based antivirus engines match known signatures and heuristics. VirusTotal combines about "
-          "seventy engines [31]. They work well for known malware, but they report a count of detections and "
+          "seventy engines [29]. They work well for known malware, but they report a count of detections and "
           "generic names but do not say why a file is harmful, and a new file is often detected by only a "
           "few engines."),
-    ("p", "Sandboxes such as CAPE [28], which grew out of Cuckoo, and commercial sandboxes run samples and "
+    ("p", "Sandboxes such as CAPE [26], which grew out of Cuckoo, and commercial sandboxes run samples and "
           "report their behaviour. They show what packing hides, but they need dedicated infrastructure, are "
           "evaded by samples that detect them, and produce long reports without priorities."),
-    ("p", "Static analysis tools such as capa [19], FLOSS [20], Ghidra [21], YARA [22], LIEF [23], Detect It "
-          "Easy [37] and oletools [24] each answer one question well. None of them produces a verdict or a "
+    ("p", "Static analysis tools such as capa [18], FLOSS [19], Ghidra [20], YARA [21], LIEF [22], Detect It "
+          "Easy [34] and oletools [23] each answer one question well. None of them produces a verdict or a "
           "report on its own."),
     ("p", "Machine-learning classifiers based on gradient-boosted trees over EMBER-style features reach a ROC "
           "AUC above 0.99 on data from their training period [1], [2]. Deep-learning and image-based methods "
           "reach high accuracy for family classification [5], [6], but they are harder to explain and to "
           "evaluate fairly."),
     ("p", "Anti-ransomware research systems watch file activity in the operating system kernel and combine "
-          "several signals, such as entropy, loss of file type and the number of files changed [41], [43], "
-          "[44]. Commercial endpoint products use similar ideas, together with protected folders and decoy "
+          "several signals, such as entropy, loss of file type and the number of files changed [37], [39], "
+          "[40]. Commercial endpoint products use similar ideas, together with protected folders and decoy "
           "files. File integrity monitoring and SIEM products, for example the open-source Wazuh, collect file "
           "changes and log events from many machines and match them against rules. They raise the alert, but "
           "the investigation of the file behind it is left to the analyst."),
@@ -406,7 +416,8 @@ CH2 = [
          "Evidence, SHAP and agent trace"],
         ["Alert leads to file analysis", "No", "No", "No", "No", "Manual", "Automatic hand-off to the agent"],
         ["Adaptive choice of tools", "No", "No", "No", "No", "No", "Yes, orchestrator agent"],
-        ["Runs offline on one workstation", "No", "Needs infrastructure", "Yes", "Yes", "Needs a server",
+        ["Runs offline on one workstation", "No", "Needs infrastructure or a cloud service", "Yes", "Yes",
+         "Needs a server",
          "Yes (Docker)"],
     ], [1.35, 0.8, 0.85, 0.75, 0.8, 0.85, 1.1]),
 
@@ -414,16 +425,16 @@ CH2 = [
     ("p", "Evaluation practice has changed. EMBER2024 splits its data by week, adds family and behaviour labels "
           "and several file types, and includes a challenge set of samples that antivirus engines first missed "
           "[2]. Explanations are also being studied more closely: SHAP and similar methods are now common, and "
-          "papers measure whether the explanations are faithful [8], [16], [17]. capa reflects a shift from "
-          "byte signatures to descriptions of what code can do, written in ATT&CK terms [19]."),
-    ("p", "On the defensive side, decoy files are used by research systems such as RTrap [53] and by several "
+          "papers measure whether the explanations are faithful [8], [15], [16]. capa reflects a shift from "
+          "byte signatures to descriptions of what code can do, written in ATT&CK terms [18]."),
+    ("p", "On the defensive side, decoy files are used by research systems such as RTrap [49] and by several "
           "commercial anti-ransomware products. A change to a file that no user opens is a strong sign of "
-          "ransomware. Detection rules are increasingly written in a portable format such as Sigma [46], kept "
-          "in version control and tested with harmless simulations such as Atomic Red Team [48]."),
-    ("p", "Language models appear on both sides. Systems that alternate reasoning with tool use [29] are being "
+          "ransomware. Detection rules are increasingly written in a portable format such as Sigma [42], kept "
+          "in version control and tested with harmless simulations such as Atomic Red Team [44]."),
+    ("p", "Language models appear on both sides. Systems that alternate reasoning with tool use [27] are being "
           "tried for triage, and the open question is how to tie each conclusion to evidence. At the same time, "
           "malware that asks a language model for its code at run time was reported in real samples in 2025 "
-          "[49], [50], and methods for analysing it are only starting to appear."),
+          "[45], [46], and methods for analysing it are only starting to appear."),
 
     ("h2", "2.4 Critical Analysis"),
     ("p", "Static machine-learning detectors are accurate on benchmark data, but four weaknesses limit their "
@@ -432,7 +443,7 @@ CH2 = [
           "scripts. And each practical tool answers one question, leaving the analyst to combine the answers."),
     ("p", "Sandboxes show behaviour but are costly to operate safely and are evaded by checks for virtual "
           "machines. Behaviour-based ransomware detectors in the research literature combine several signals "
-          "and measure how many files are lost [41], [44], which MalSight adopts. They are, however, built as "
+          "and measure how many files are lost [37], [40], which MalSight adopts. They are, however, built as "
           "kernel components for protecting one machine, and they do not explain or analyse the program that "
           "caused the alert. FIM and SIEM products have the opposite gap: they collect events from many "
           "machines but treat each rule match as the end of their work. None of the reviewed systems "
@@ -448,8 +459,8 @@ CH2 = [
           "trained on dataset features cannot see. Time-aware evaluation on EMBER2024 [2], [13] gives honest "
           "estimates of performance on new files."),
     ("p", "For behaviour, MalSight follows the ransomware literature and combines several signals, because "
-          "entropy alone is unreliable [41], [43]. It also requires the loss of the file header before an entropy rise counts. It "
-          "takes the signed baseline from Tripwire [45], decoy files from current practice, and Sigma [46] as "
+          "entropy alone is unreliable [37], [39]. It also requires the loss of the file header before an entropy rise counts. It "
+          "takes the signed baseline from Tripwire [41], decoy files from current practice, and Sigma [42] as "
           "the format for its detection rules. To these MalSight adds an orchestrator agent that chooses tools "
           "to close named evidence gaps, a hand-off from every monitoring alert to that agent, a stand-in AI "
           "service for analysing LLM-enabled malware without a network, and a visible record of every "
@@ -467,21 +478,21 @@ CH2 = [
          "SHAP"],
         ["Dynamic analysis in a sandbox", "Shows what the program actually does", "Slow; evasive samples stay "
          "quiet; risk if isolation fails", "Approval-gated runs in an isolated VM with no network"],
-        ["Entropy-based ransomware detection [41]", "Simple and fast", "ZIP, JPEG and Office files have high "
-         "entropy too", "Used only with header loss and other signals [43]"],
-        ["Decoy files [42], [44]", "A touch is almost certainly malicious", "Malware can learn to avoid them",
+        ["Entropy-based ransomware detection [37]", "Simple and fast", "ZIP, JPEG and Office files have high "
+         "entropy too", "Used only with header loss and other signals [39]"],
+        ["Decoy files [38], [40]", "A touch is almost certainly malicious", "Malware can learn to avoid them",
          "Planted in both modes; one signal among several"],
-        ["File integrity monitoring [45]", "Detects any change to watched files", "Reports changes, not intent",
+        ["File integrity monitoring [41]", "Detects any change to watched files", "Reports changes, not intent",
          "HMAC-signed baseline, changes mapped to ATT&CK"],
-        ["SIEM rules in Sigma [46]", "Portable, shared by the industry", "Alert does not explain the file",
+        ["SIEM rules in Sigma [42]", "Portable, shared by the industry", "Alert does not explain the file",
          "Three Sigma rules; alert handed to the agent"],
     ], [1.45, 1.45, 1.65, 1.95]),
     ("p", "Three lessons about method come out of this comparison. Evaluation should use a later time period "
           "than the training data and fix the threshold on validation data, never on the test set [13], [14]. "
           "False alarms should be measured on ordinary work and real benign software as well as on held-out "
           "dataset rows. For ransomware, the time to detect and the number of files lost before the alert are "
-          "as important as the detection rate [41], [44], and detection rules are best tested with harmless "
-          "simulations of each technique [48], keeping live malware inside an isolated machine."),
+          "as important as the detection rate [37], [40], and detection rules are best tested with harmless "
+          "simulations of each technique [44], keeping live malware inside an isolated machine."),
 
     ("h2", "2.7 Conclusion"),
     ("p", "This chapter reviewed malware analysis, datasets, machine-learning detectors, explainability, "
@@ -508,7 +519,6 @@ REFERENCES = [
     'L. Breiman, "Random forests," Machine Learning, vol. 45, no. 1, pp. 5-32, 2001.',
     'F. Pendlebury, F. Pierazzi, R. Jordaney, J. Kinder, and L. Cavallaro, "TESSERACT: Eliminating experimental bias in malware classification across space and time," in Proc. 28th USENIX Security Symposium, 2019.',
     'D. Arp, E. Quiring, F. Pendlebury, A. Warnecke, F. Pierazzi, C. Wressnegger, L. Cavallaro, and K. Rieck, "Dos and don\'ts of machine learning in computer security," in Proc. 31st USENIX Security Symposium, 2022.',
-    'D. Arp, M. Spreitzenbarth, M. Hubner, H. Gascon, and K. Rieck, "DREBIN: Effective and explainable detection of Android malware in your pocket," in Proc. Network and Distributed System Security Symposium (NDSS), 2014.',
     'A. Warnecke, D. Arp, C. Wressnegger, and K. Rieck, "Evaluating explanation methods for deep learning in security," in Proc. IEEE European Symposium on Security and Privacy (EuroS&P), 2020.',
     'W. Guo, D. Mu, J. Xu, P. Su, G. Wang, and X. Xing, "LEMNA: Explaining deep learning based security applications," in Proc. ACM Conf. Computer and Communications Security (CCS), 2018.',
     'B. E. Strom, A. Applebaum, D. P. Miller, K. C. Nickels, A. G. Pennington, and C. B. Thomas, "MITRE ATT&CK: Design and philosophy," The MITRE Corporation, Tech. Rep., 2018.',
@@ -518,7 +528,6 @@ REFERENCES = [
     'VirusTotal, "YARA: The pattern matching swiss knife for malware researchers." [Online]. Available: https://virustotal.github.io/yara/',
     'R. Thomas, "LIEF: Library to instrument executable formats." [Online]. Available: https://lief.re',
     'P. Lagadec, "oletools: Python tools to analyze MS OLE2 files and MS Office documents." [Online]. Available: https://github.com/decalage2/oletools',
-    'D. Stevens, "PDF tools (pdfid, pdf-parser)." [Online]. Available: https://blog.didierstevens.com/programs/pdf-tools/',
     'A. Shostack, Threat Modeling: Designing for Security. Indianapolis, IN, USA: Wiley, 2014.',
     'M. Sikorski and A. Honig, Practical Malware Analysis: The Hands-On Guide to Dissecting Malicious Software. San Francisco, CA, USA: No Starch Press, 2012.',
     'K. O\'Reilly et al., "CAPE: Malware configuration and payload extraction (CAPEv2)." [Online]. Available: https://github.com/kevoreilly/CAPEv2',
@@ -529,9 +538,7 @@ REFERENCES = [
     'National Institute of Standards and Technology, "Guide for conducting risk assessments," NIST SP 800-30 Rev. 1, 2012.',
     'M. Souppaya and K. Scarfone, "Guide to malware incident prevention and handling for desktops and laptops," NIST SP 800-83 Rev. 1, 2013.',
     'Government of Pakistan, "Prevention of Electronic Crimes Act, 2016," Act No. XL of 2016.',
-    'R. Harang and E. M. Rudd, "SOREL-20M: A large scale benchmark dataset for malicious PE detection," arXiv:2012.07634, 2020.',
-    'H. Ianovsky (horsicq), "Detect It Easy (DIE)." [Online]. Available: https://github.com/horsicq/Detect-It-Easy',
-    'S. Ramirez, "FastAPI." [Online]. Available: https://fastapi.tiangolo.com',
+    'horsicq, "Detect It Easy (DIE)," GitHub repository. [Online]. Available: https://github.com/horsicq/Detect-It-Easy',
     'E. Raff and C. Nicholas, "A survey of machine learning methods and challenges for Windows malware classification," arXiv:2006.09271, 2020.',
     'D. Ucci, L. Aniello, and R. Baldoni, "Survey of machine learning techniques for malware analysis," Computers & Security, vol. 81, pp. 123-147, 2019.',
     'N. Scaife, H. Carter, P. Traynor, and K. R. B. Butler, "CryptoLock (and drop it): Stopping ransomware attacks on user data," in Proc. 36th IEEE Int. Conf. Distributed Computing Systems (ICDCS), 2016, pp. 303-312.',

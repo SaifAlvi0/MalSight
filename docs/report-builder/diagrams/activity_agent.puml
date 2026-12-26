@@ -1,0 +1,35 @@
+@startuml activity_agent
+!include common.iuml
+start
+repeat
+  :Assess evidence (separation,
+  coverage, volume);
+  if (Sufficient?) then (yes)
+    break
+  endif
+  :Choose tools for the named gaps
+  (cheapest first, at most 3);
+  if (Tools left?) then (yes)
+    :Run escalation tools;
+  elseif (Behaviour needed and
+  run approved?) then (yes)
+    :Check disk space and isolation,
+    run in the VM, score behaviour,
+    power off and revert;
+  else (no)
+    :Record gaps;
+    break
+  endif
+repeat while (Rounds left?) is (yes)
+if (Windows program?) then (yes)
+  :Build features, classify
+  (XGBoost), explain (SHAP);
+endif
+:Correlate evidence, model and
+rules into verdict and score;
+:Map ATT&CK, extract IOCs,
+name the family;
+:Write the narrative and
+store the result;
+stop
+@enduml

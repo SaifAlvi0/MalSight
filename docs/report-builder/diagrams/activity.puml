@@ -2,41 +2,27 @@
 !include common.iuml
 start
 :Receive file or encrypted .zip;
-:Validate name, size and archive limits;
+:Check name, size and
+archive limits;
 if (Archive?) then (yes)
-  :Open members in memory\n(zip-bomb and path checks);
+  :Open members in memory
+  (zip-bomb and path checks);
 endif
 :Identify by magic bytes;
-:Hash (MD5, SHA-1, SHA-256, TLSH, ssdeep);
-:Seal into quarantine vault (AES-256-GCM);
-:Route to pipeline\n(PE, Office, PDF or Script);
+:Hash (MD5, SHA-1, SHA-256,
+TLSH, ssdeep);
+:Seal in the vault
+(AES-256-GCM);
+:Route to a pipeline
+(PE, Office, PDF, script);
 if (Supported format?) then (no)
   :Reject with reason;
   stop
+else (yes)
 endif
-:Run baseline tools of the pipeline;
-repeat
-  :Assess evidence\n(separation, coverage, volume);
-  if (Sufficient?) then (yes)
-    break
-  endif
-  :Choose tools that close the named gaps\n(cheapest first, at most 3);
-  if (Tools left?) then (yes)
-    :Run escalation tools;
-  elseif (Behaviour needed and\ndynamic approved?) then (yes)
-    :Check disk space and isolation,\ndetonate in the isolated VM,\nscore behaviour, revert;
-  else (no)
-    :Record gaps;
-    break
-  endif
-repeat while (Iteration budget left?) is (yes)
-if (Windows program?) then (yes)
-  :Build feature vector;
-  :Classify (XGBoost) and explain (SHAP);
-endif
-:Correlate evidence, model and rules\ninto verdict and threat score;
-:Map ATT&CK techniques, extract IOCs,\ninfer behavioural family;
-:Write narrative grounded in evidence;
-:Store results and show report;
+:Run the pipeline's
+baseline tools;
+:Continue with the agent loop
+(next figure);
 stop
 @enduml

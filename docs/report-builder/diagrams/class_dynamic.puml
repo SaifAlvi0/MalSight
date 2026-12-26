@@ -1,0 +1,72 @@
+@startuml class_dynamic
+!include common.iuml
+hide empty members
+hide circle
+skinparam linetype ortho
+skinparam nodesep 18
+skinparam ranksep 34
+skinparam classAttributeIconSize 0
+
+class OrchestratorAgent
+class AnalysisRunner
+abstract class DynamicBackend {
+  +available()
+  {abstract} +detonate(ctx)
+}
+class ProjectionBackend
+class VMwareBackend {
+  +detonate(ctx)
+}
+class Vmrun {
+  +revert(snapshot)
+  +start() / stop()
+  +force_off()
+  +copy_in() / run()
+}
+class BehaviourEngine {
+  rules : 15 YAML rules
+  +analyse(telemetry)
+}
+class BehaviourResult {
+  score : 0-100
+  verdict : str
+  confidence : float
+  rules_fired : list
+}
+class LlmLab {
+  +start() / stop()
+  +analyse(events)
+}
+class EvidenceStore {
+  +add(prompt, answer)
+  +verify() : bool
+}
+class MonitorService {
+  +register(sensor)
+  +ingest(events)
+  +handoff(file)
+}
+class RansomwareDetector {
+  window : 10 s
+  threshold : 0.60
+  +observe(event)
+}
+class Baseline {
+  files : dict
+  signature : HMAC
+  +compare(snapshot)
+}
+
+OrchestratorAgent --> DynamicBackend : if approved
+DynamicBackend <|-- ProjectionBackend
+DynamicBackend <|-- VMwareBackend
+VMwareBackend *-- Vmrun
+VMwareBackend --> BehaviourEngine
+BehaviourEngine ..> BehaviourResult
+VMwareBackend --> LlmLab : AI named
+LlmLab *-- EvidenceStore
+VMwareBackend ....> MonitorService : VM relay
+MonitorService *-- RansomwareDetector
+MonitorService --> Baseline : checks digest
+MonitorService --> AnalysisRunner : hand-off
+@enduml

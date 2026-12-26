@@ -1,9 +1,9 @@
 """Build the FYP-II report in the layout of the department's final report
-template: the full report (front pages, contents, Chapters 1-9, references)
+template: the full report (front pages, contents, Chapters 1-6, references)
 and each chapter as its own file.
 
-    python build.py                 full report and all nine chapters
-    python build.py 3 8 --pdf       only Chapters 3 and 8, each also as PDF
+    python build.py                 full report and all six chapters
+    python build.py 3 8 --pdf       only Chapters 3 and 5, each also as PDF
     python build.py --full --pdf    only the full report, also as PDF
 
 Page numbers in the table of contents and the lists of figures and tables
@@ -23,9 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from docx.enum.text import WD_ALIGN_PARAGRAPH  # noqa: E402
 from docx.shared import Inches, Pt  # noqa: E402
 
-import ch1_2, ch3, ch4, ch5, ch6, ch7, ch8, ch9, docbuild, front  # noqa: E402
+import ch1_2, ch3, ch4, ch5, ch6, docbuild, front  # noqa: E402
 
-for module in (docbuild, ch1_2, ch3, ch4, ch5, ch6, ch7, ch8, ch9, front):
+for module in (docbuild, ch1_2, ch3, ch4, ch5, ch6, front):
     importlib.reload(module)
 
 OUT = os.environ.get("MALSIGHT_REPORT_OUT", r"D:\FYP approved\FYP-II")
@@ -38,9 +38,6 @@ CHAPTERS = [
     ("Chapter 04 System Design", ch4.ch4_blocks),
     ("Chapter 05 Threat Modeling and Security Analysis", ch5.ch5_blocks),
     ("Chapter 06 Implementation", ch6.ch6_blocks),
-    ("Chapter 07 Business Plan", ch7.ch7_blocks),
-    ("Chapter 08 Testing and Evaluation", ch8.ch8_blocks),
-    ("Chapter 09 Conclusion and Future Enhancements", ch9.ch9_blocks),
 ]
 
 
